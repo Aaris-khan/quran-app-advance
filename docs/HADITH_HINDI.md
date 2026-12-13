@@ -17,8 +17,8 @@ Long press still selects text for copying.
 
 The original volume covers 1–2,000 in this edition. The existing download for
 that volume still works. A second download covers 2,001–3,000 and links 77,422 Arabic
-words to 80,965 Hindi fragments. The 3,001–3,999 download links 85,671 Arabic word
-positions to 90,147 Hindi fragments and includes 6,281 tap explanations.
+words to 80,971 Hindi fragments. The 3,001–3,999 download links 85,671 Arabic word
+positions to 90,173 Hindi fragments and includes 6,289 tap explanations.
 The other volumes cover 4,000–7,008. Readings 4,000, 5,000 and 6,000
 are separate downloads so adjacent volumes can be updated independently.
 Numbering can vary across editions. Other records keep their existing Arabic reader.
@@ -167,6 +167,16 @@ is the narrator's name and in 2,661 it means charity. The tests check all seven
 repeated replies **जिब्रील** in 2,968, the five mentions of **मैंने नमाज़ पढ़ी** in
 2,982, both **मुझे चादर ओढ़ा दो** requests in 2,999 and both references to
 **दज्जाल** in 3,000, including the last Arabic word.
+
+The checks across 3,000–4,000 cover the three separate **मैंने … देखा** pairs
+in 3,000 and the two comparisons with **على** in 3,162. In 3,346 **أبي**
+selects **मेरे पिता के** and **منزله** selects **उनके घर**. Compare the name
+**صدقة** in 3,062 with charity in 3,435 and obligatory alms in 4,000. Compare
+the name **قُرَّة** in 3,511 with the Quran reciters **القراء** in 3,781.
+
+In 3,986–3,989 and 3,992 the question and negation **क्या … नहीं** share a
+link separate from **तुम … राज़ी … हो**. In 4,000 **فادعهم** owns both
+**तो उन्हें** and **दावत दो**. The intervening **इस बात की** links to **إلى**.
 
 The 3,001–3,999 checks distinguish seven replies of **हाँ** in 3,598, three
 mentions of **आँसू** in 3,826 and the two routes **कदा** and **कुदा** in 3,944.
