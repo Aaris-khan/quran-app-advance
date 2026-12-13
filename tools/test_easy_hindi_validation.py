@@ -17,8 +17,32 @@ from easy_hindi_notes import lexical, enrich, key
 from easy_hindi_clauses import refine
 
 
+CLARITY_101 = ROOT / 'docs/easy-hindi-reviews/juz-20-30-clarity-2026-12-13-fixture-cases.json'
+CLARITY_101_SHA256 = 'ee43e4c83b32add0305e0f4ef1777c92d27d6d51770706f7bc9b909929d3c19b'
+
+
+def clarity_101_rows(path, raw, rows):
+    """Replay the exact wording deltas after all previous fixture transitions."""
+    record = CLARITY_101.read_bytes()
+    assert hashlib.sha256(record).hexdigest() == CLARITY_101_SHA256, 'Changed 1.3.101 expectations'
+    fixture = json.loads(record)['files'].get(path.relative_to(ROOT).as_posix())
+    if fixture is None:
+        return rows
+    assert hashlib.sha256(raw).hexdigest() == fixture['sha256'], 'Changed historical fixture'
+    seen = set()
+    for change in fixture['changes']:
+        i, before, after = change['index'], change['before'], change['after']
+        assert 0 <= i < len(rows) and i not in seen and rows[i] == before, 'Unexpected predecessor'
+        assert before.keys() == after.keys() and before['ref'] == after['ref']
+        assert before.get('word') == after.get('word'), 'Arabic owner changed'
+        assert len(before.get('pieces', [])) == len(after.get('pieces', [])), 'Selection count changed'
+        seen.add(i)
+        rows[i] = after
+    return rows
+
+
 def reviewed_fixture_rows(path, *, transitions=None, raw=None):
-    """Keep the sealed cases and apply only the 1.3.99 and 1.3.100 wording changes."""
+    """Keep sealed audit inputs and apply the published clarity changes."""
     raw = path.read_bytes() if raw is None else raw
     rows = inherited_fixture_rows(path, transitions=transitions, raw=raw)
     audit = ROOT / 'docs/easy-hindi-reviews'
@@ -35,7 +59,7 @@ def reviewed_fixture_rows(path, *, transitions=None, raw=None):
             '344b4d5c3facf3d87d199181915fcd77ea291a77c08a85d76f9813e9e340cb5d',
     }
     if path not in hashes:
-        return rows
+        return clarity_101_rows(path, raw, rows)
     assert hashlib.sha256(raw).hexdigest() == hashes[path], 'Changed historical clarity fixture'
     # Preserve the Arabic owners, shared highlights, literal pieces and case count.
     def update(index, ref, word, field, before, after, piece=0):
@@ -2481,6 +2505,99 @@ class JuzTenToTwentyClarity(unittest.TestCase):
                 self.assertIn(fragment, token['contextMeaning'])
                 ids = [t['linkId'] for c in clauses for t in c['hiTokens'] if fragment in t['text']]
                 self.assertEqual(ids, [token['id']])
+
+
+class JuzTwentyToThirtyClarity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = {
+            row['ref']: row for surah in range(27, 115)
+            for row in json.loads((ROOT / f'data/easy-hindi/{surah:03}.json').read_text())
+            if tuple(map(int, row['ref'].split(':'))) >= (27, 56)
+        }
+
+    def test_scope_and_speech_across_ayah_boundaries(self):
+        self.assertEqual(len(self.rows), 3022)
+        self.assertEqual(sum(len(c['arTokens']) for r in self.rows.values() for c in r['clauses']), 28317)
+        stack = []
+        for ref, row in self.rows.items():
+            for char in row['fullAyahEasy']:
+                if char in '“‘':
+                    self.assertEqual(char, '‘' if stack else '“', ref)
+                    stack.append('’' if char == '‘' else '”')
+                elif char in '”’':
+                    self.assertTrue(stack, ref)
+                    self.assertEqual(stack.pop(), char, ref)
+        self.assertEqual(stack, [])
+        self.assertIn('सच कर दिखाया।” बेशक हम', self.rows['37:105']['fullAyahEasy'])
+        self.assertIn('“क्यों नहीं!” पहरेदार कहेंगे', self.rows['40:50']['fullAyahEasy'])
+        self.assertIn('क्या पहली बार पैदा करने से हम थक गए?', self.rows['50:15']['fullAyahEasy'])
+        self.assertIn('कि मैं अपने हिसाब का सामना करूँगा।', self.rows['69:20']['fullAyahEasy'])
+        self.assertEqual(self.rows['80:41']['fullAyahEasy'], 'कालापन उन्हें ढक रहा होगा।')
+
+    def test_distinct_owners_of_repeated_arabic_and_hindi(self):
+        for ref, fragment, owners in [
+                ('36:14', 'बस्ती वालों ने', ['w5']),
+                ('36:14', 'रसूलों ने', ['w8']),
+                ('40:50', 'पहरेदार', ['w1', 'w9']),
+                ('40:50', 'आग में पड़े लोग', ['w7']),
+                ('48:27', 'कुछ', ['w14', 'w16']),
+                ('57:14', 'मुनाफ़िक़', ['w1']),
+                ('60:10', 'दे दो', ['w27', 'w36']),
+                ('60:10', 'उनके मेहर', ['w37']),
+                ('75:16', 'साथ-साथ', ['w3']),
+                ('75:16', 'क़ुरआन को', ['w6']),
+                ('96:11', 'नमाज़ पढ़ने वाला', ['w3']),
+                ('96:13', 'रोकने वाले ने', ['w3'])]:
+            with self.subTest(ref=ref, fragment=fragment):
+                tokens = [t for c in self.rows[ref]['clauses'] for t in c['hiTokens']]
+                self.assertEqual([t['linkId'] for t in tokens if fragment in t['text']], owners)
+
+    def test_all_101_fixture_changes_replay_and_keep_their_word(self):
+        def lexical_chars(value):
+            return ''.join(c for c in value if unicodedata.category(c)[0] in 'LMN')
+
+        record = json.loads(CLARITY_101.read_bytes())
+        self.assertEqual(record['edition'], '1.3.101')
+        self.assertEqual(sum(len(v['changes']) for v in record['files'].values()), 149)
+        for name, fixture in record['files'].items():
+            path = ROOT / name
+            cases = reviewed_fixture_rows(path)
+            self.assertEqual(len(cases), len(json.loads(path.read_bytes())))
+            for change in fixture['changes']:
+                case = cases[change['index']]
+                self.assertEqual(case, change['after'])
+                ref = case['ref']
+                if ref in self.rows:
+                    row = self.rows[ref]
+                else:
+                    # The combined Juz 17–20 suite also uses wording from 1.3.100.
+                    surah, number = map(int, ref.split(':'))
+                    self.assertTrue(21 <= surah <= 29)
+                    row = json.loads((ROOT / f'data/easy-hindi/{surah:03}.json').read_text())[number - 1]
+                text = row['fullAyahEasy']
+                if 'word' not in case:
+                    self.assertEqual(text, case['text'])
+                    continue
+                word = 'w' + str(case['word'])
+                token, = [t for c in row['clauses'] for t in c['arTokens'] if t['id'] == word]
+                if 'base' in case:
+                    self.assertEqual(token['baseMeaning'], case['base'])
+                if 'context' in case:
+                    self.assertEqual(token['contextMeaning'], case['context'])
+                if 'noteContains' in case:
+                    parts = case['noteContains']
+                    for part in parts if isinstance(parts, list) else [parts]:
+                        self.assertIn(part, token['teacherNote'])
+                if 'hindi' in case:
+                    selected = ''.join(t['text'] for c in row['clauses'] for t in c['hiTokens']
+                                       if word == t['linkId'] or word in t.get('sharedWordIds', []))
+                    self.assertEqual(lexical_chars(selected), lexical_chars(case['hindi']), ref)
+                    self.assertEqual([v['word'] for v in change['before'].get('reverse', [])],
+                                     [v['word'] for v in case.get('reverse', [])])
+                for piece in case.get('pieces', [case] if 'anchor' in case else case.get('reverse', [])):
+                    self.assertEqual(text.count(piece['anchor']), 1)
+                    self.assertEqual(piece['anchor'].count(piece['text']), 1)
 
 
 class JuzSeventeenReaderDataGate(unittest.TestCase):

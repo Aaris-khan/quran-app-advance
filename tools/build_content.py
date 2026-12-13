@@ -70,6 +70,12 @@ def align_source_words(body, candidates, arabic, reviewed=None):
             if (key, canonical, source) != ('28315', 'ٱفْتَرَىٰهُ', 'افْتَرَاهُ ۖ'):
                 raise ValueError('Reviewed source Arabic mismatch: 11:13')
             source = source.replace('اهُ', 'ىٰهُ')
+        # The first source key in 80:25 omits the hamza above the alif.
+        # Do not fold hamza elsewhere, or accept a different vowel or key.
+        if reviewed['ref'] == '80:25' and first == last == 1:
+            if (key, canonical, source) != ('75552', 'أَنَّا', 'اَنَّا'):
+                raise ValueError('Reviewed source Arabic mismatch: 80:25')
+            source = 'أ' + source[1:]
         if shadow(canonical) != shadow(source):
             raise ValueError('Reviewed source Arabic mismatch: ' + reviewed['ref'])
         result.append((first, last, key))
@@ -217,6 +223,12 @@ def build():
                     phrase_words.update(range(first, last + 1))
                     source_arabic = ' '.join(token[2] for token in body[first - 1:last])
                     for lang in ('en', 'hi', 'ur'):
+                        # A reviewed phrase can cover the whole joined key plus
+                        # a preposition (Hindi 37:130). Emit it only once below.
+                        if any(p['language'] == lang and first <= p['sourceWord'] <= last
+                               and p['firstWord'] <= first and last <= p['lastWord']
+                               for p in reviewed_phrases.get(ref, [])):
+                            continue
                         value = usable_source_value(glosses[lang].get(key))
                         if value is not None:
                             db.execute('INSERT INTO source_gloss_span VALUES(?,?,?,?,?,?,?)',
@@ -232,7 +244,9 @@ def build():
             if (not valid or position not in by_position or not 1 <= first < last <= len(body)
                     or not first <= position <= last):
                 raise ValueError('Reviewed source phrase has no aligned span: ' + ref)
-            key = by_position[position][0]
+            key, key_first, key_last = by_position[position]
+            if not first <= key_first <= key_last <= last:
+                raise ValueError('Reviewed phrase splits a joined source key: ' + ref)
             source_arabic = ' '.join(token[2] for token in body[first - 1:last])
             if (shadow(source_arabic) != shadow(phrase['arabic'])
                     or glosses[lang].get(key) != phrase['gloss']):
@@ -340,8 +354,8 @@ def build():
         "SELECT count(*) FROM word WHERE mapping_state IN "
         "('SOURCE_ALIGNED_TEXT_ONLY','SOURCE_ALIGNED_PHRASE_TEXT_ONLY')"
     ).fetchone()[0]
-    if text_only_audio_words != 99:
-        raise ValueError(f'Expected 99 text-aligned words deferred from audio v1, found {text_only_audio_words}')
+    if text_only_audio_words != 107:
+        raise ValueError(f'Expected 107 text-aligned words deferred from audio v1, found {text_only_audio_words}')
     if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
         raise ValueError('SQLite integrity validation failed')
     if db.execute('PRAGMA foreign_key_check').fetchall():
@@ -349,7 +363,7 @@ def build():
     db.execute('VACUUM')
     db.close()
     temporary.replace(output)
-    manifest = {'schema_version':2,'pack_id':'quran-core-1','content_version':'1.1.2',
+    manifest = {'schema_version':2,'pack_id':'quran-core-1','content_version':'1.1.3',
                 'quran_source_sha256':RAW_SHA,'sqlite_sha256':digest(output),
                 'audio_alignment_sha256':audio_alignment_sha256,'audio_alignment_words':audio_words,
                 'audio_deferred_text_aligned_words':text_only_audio_words,

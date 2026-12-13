@@ -205,6 +205,14 @@ public class ReaderHitTest {
         return field.get(obj);
     }
 
+    // Selections persist on both taps and holds. Only a hold shows “और समझें”.
+    // These views are measured off-window, so isShown() would always be false.
+    private static boolean detailsVisible(LinkedAyahTranslation linked) throws Exception {
+        android.view.View panel = (android.view.View) privateField(linked, "explanation");
+        TextView details = (TextView) privateField(linked, "details");
+        return panel.getVisibility() == TextView.VISIBLE && details.getVisibility() == TextView.VISIBLE;
+    }
+
     private static List<String> selectedHindi(LinkedAyahTranslation linked) throws Exception {
         TextView translated = (TextView) privateField(linked, "translation");
         Spanned text = (Spanned) translated.getText();
@@ -513,6 +521,27 @@ public class ReaderHitTest {
                 o(29,40,10,p("ऐसे थे जिन्हें तेज़ चीख़", "ऐसे थे जिन्हें")),
                 o(29,40,16,p("जिन्हें ज़मीन में", "जिन्हें"))
         ));
+    }
+
+    @Test public void juzTwentyToThirtyDistinguishesSpeakersAndRepeatedPhrases() throws Exception {
+        for (int width : new int[] {360, 510}) verifyLiteralPhrases(List.of(
+                o(40,50,1,p("पहरेदार पूछेंगे")),
+                o(40,50,7,p("आग में पड़े लोग कहेंगे")),
+                o(40,50,9,p("पहरेदार कहेंगे")),
+                o(48,27,14,p("कुछ अपने सिर", "कुछ"),p("मुँडवाए हुए")),
+                o(48,27,15,p("अपने सिर")),
+                o(48,27,16,p("और कुछ अपने बाल छोटे करवाए हुए")),
+                o(60,10,27,p("और उन मर्दों को"),p("वह माल दे दो", "दे दो")),
+                o(60,10,36,p("इन औरतों को"),p("उनके मेहर दे दो", "दे दो")),
+                o(69,20,4,p("सामना करूँगा")),
+                o(74,30,2,p("उन्नीस")),
+                o(74,30,3,p("उन्नीस")),
+                o(75,16,3,p("उसके साथ-साथ")),
+                o(75,16,6,p("क़ुरआन को")),
+                o(80,41,1,p("उन्हें ढक रहा होगा")),
+                o(96,11,3,p("वह नमाज़ पढ़ने वाला"),p("पर हो", "हो")),
+                o(96,13,3,p("रोकने वाले ने झुठलाया"))
+        ), width);
     }
 
     @Test public void juzTwentyToThirtyKeepsCompleteHindiMeanings() throws Exception {
@@ -1359,7 +1388,7 @@ public class ReaderHitTest {
                     assertSame("Notes and Recall actions receive the exact member ID",member,opened.get().words.get(0));
                     checks++;
                 }
-                // Re-opening an unrelated word after a pinned phrase must not reuse its first member.
+                // Re-opening an unrelated word after a held phrase must not reuse its first member.
                 linked.select(words.get(0),true,true);
                 details.performClick();
                 assertSame(words.get(0),opened.get().words.get(0));
@@ -1599,7 +1628,7 @@ public class ReaderHitTest {
             selected = (ContentStore.Word) privateField(linked, "selectedWord");
             assertNotNull("Holding में selects a word", selected);
             assertEquals("Holding में keeps the exact word; expanded=" + expanded, "Q:3:13:W:25", selected.id);
-            assertEquals("Holding pins the selection", true, privateField(linked, "pinned"));
+            assertEquals("Holding shows details", true, detailsVisible(linked));
             assertEquals("Holding exposes the details action", TextView.VISIBLE,
                     ((TextView) privateField(linked, "details")).getVisibility());
             assertHindiFragment(linked, hindi, anchor, "में");
@@ -1896,7 +1925,7 @@ public class ReaderHitTest {
                 selected = (ContentStore.Word) privateField(linked, "selectedWord");
                 assertNotNull(selected);
                 assertEquals("Holding तो keeps the exact Arabic particle", "Q:3:101:W:13", selected.id);
-                assertEquals("Holding pins the selection", true, privateField(linked, "pinned"));
+                assertEquals("Holding shows details", true, detailsVisible(linked));
                 assertEquals(TextView.VISIBLE, ((TextView) privateField(linked, "details")).getVisibility());
                 assertEquals(expected, selectedHindiCharacters(linked));
             }
@@ -2196,7 +2225,7 @@ public class ReaderHitTest {
                 selected = (ContentStore.Word) privateField(linked, "selectedWord");
                 assertNotNull("Holding से selects a word", selected);
                 assertEquals("Holding से keeps its exact Arabic word", "Q:4:24:W:24", selected.id);
-                assertEquals("Holding pins the selection", true, privateField(linked, "pinned"));
+                assertEquals("Holding shows details", true, detailsVisible(linked));
                 assertEquals("Holding exposes the details action", TextView.VISIBLE,
                         ((TextView) privateField(linked, "details")).getVisibility());
                 assertHindiFragment(linked, hindi, "जिससे तुम शादी", "जिससे");
@@ -2331,7 +2360,7 @@ public class ReaderHitTest {
                     for (ContinuedReader reader : page.values()) {
                         assertNull(privateField(reader.linked, "selectedWord"));
                         assertTrue(selectedHindiCharacters(reader.linked).isEmpty());
-                        assertEquals(false, privateField(reader.linked, "pinned"));
+                        assertEquals(false, detailsVisible(reader.linked));
                     }
                     checks++;
                 }
@@ -2381,7 +2410,7 @@ public class ReaderHitTest {
                 assertEquals("Navigation selects exactly once", callbacks + 1, probe.totalCallbacks);
                 assertSame("Navigation cannot clear the new source selection", expected, privateField(source.linked, "selectedWord"));
                 assertArabicUnderlinedWords(source.arabic, List.of(expected));
-                assertEquals("Navigation preserves the requested hold state", hold, privateField(source.linked, "pinned"));
+                assertEquals("Navigation preserves the requested hold state", hold, detailsVisible(source.linked));
                 assertFalse("The continued predicate is visibly selected", selectedHindiCharacters(child.linked).isEmpty());
                 scroll.scrollBy(0, 25);
                 assertNull("A later user-style scroll still clears the selection", privateField(source.linked, "selectedWord"));
@@ -2638,7 +2667,7 @@ public class ReaderHitTest {
                     assertEquals(label + " has no callback", beforeCallbacks, selection.callbacks);
                     assertSame(label + " preserves selection", beforeWord, privateField(linked, "selectedWord"));
                     assertEquals(label + " preserves painted selection", beforePaint, selectedHindiCharacters(linked));
-                    assertEquals(label + " cannot pin a word", false, privateField(linked, "pinned"));
+                    assertEquals(label + " cannot show details", false, detailsVisible(linked));
                     checks++;
                     caseChecks++;
                 }
@@ -2791,7 +2820,7 @@ public class ReaderHitTest {
                 selected = (ContentStore.Word) privateField(linked, "selectedWord");
                 assertNotNull("Holding को selects a word", selected);
                 assertEquals("Holding keeps the same exact word", "Q:4:149:W:8", selected.id);
-                assertEquals("Holding pins the selection", true, privateField(linked, "pinned"));
+                assertEquals("Holding shows details", true, detailsVisible(linked));
                 assertEquals("Holding exposes details", TextView.VISIBLE,
                         ((TextView) privateField(linked, "details")).getVisibility());
                 assertHindiFragment(linked, hindi, "किसी बुराई को माफ़", "को");
@@ -2938,7 +2967,7 @@ public class ReaderHitTest {
                     String label = word.id + " at " + width + " expanded=" + expanded + " hold=" + hold;
                     assertEquals(label + " emits one fresh callback", callbacks + 1, selection.totalCallbacks);
                     assertSame(label + " selects exactly the authored word", word, privateField(linked, "selectedWord"));
-                    assertEquals(label + " only a hold pins", hold, privateField(linked, "pinned"));
+                    assertEquals(label + " only a hold shows details", hold, detailsVisible(linked));
                     assertArabicUnderlinedWords(arabic, List.of(word));
                     assertEquals(label + " retains one individual word card", List.of(word), linked.detailsSelection().words);
                     String hindi = ((TextView) privateField(linked, "translation")).getText().toString();
@@ -3388,7 +3417,7 @@ public class ReaderHitTest {
                             for (ContinuedReader reader : page.values()) {
                                 assertNull(privateField(reader.linked, "selectedWord"));
                                 assertTrue(selectedHindiCharacters(reader.linked).isEmpty());
-                                assertEquals(false, privateField(reader.linked, "pinned"));
+                                assertEquals(false, detailsVisible(reader.linked));
                             }
                             checks++;
                         }
@@ -3821,7 +3850,7 @@ public class ReaderHitTest {
                             for (ContinuedReader reader : page.values()) {
                                 assertNull(privateField(reader.linked, "selectedWord"));
                                 assertTrue(selectedHindiCharacters(reader.linked).isEmpty());
-                                assertEquals(false, privateField(reader.linked, "pinned"));
+                                assertEquals(false, detailsVisible(reader.linked));
                             }
                             checks++;
                         }
@@ -3876,7 +3905,7 @@ public class ReaderHitTest {
                 assertEquals("Programmatic navigation dispatches only one new selection", callbacks + 1, probe.totalCallbacks);
                 assertSame("The navigation scroll cannot clear the new source selection", expected, privateField(source.linked, "selectedWord"));
                 assertArabicUnderlinedWords(source.arabic, List.of(expected));
-                assertEquals("Navigation preserves exact hold/pin state", hold, privateField(source.linked, "pinned"));
+                assertEquals("Navigation preserves exact hold state", hold, detailsVisible(source.linked));
                 assertTrue("Unrelated intervening ayah stays clear", selectedHindiCharacters(page.get("16:6").linked).isEmpty());
                 assertFalse(selectedHindiCharacters(child.linked).isEmpty());
                 scroll.scrollBy(0, 25);
@@ -4053,7 +4082,7 @@ public class ReaderHitTest {
         assertSame(label + " selects the exact earlier identity", expected, privateField(source.linked, "selectedWord"));
         assertArabicUnderlinedWords(source.arabic, List.of(expected));
         assertSecondReviewHindiPieces(source.linked, oracle.getJSONArray("sourcePieces"), label + " source");
-        assertEquals(label + " pins only for a hold", held, privateField(source.linked, "pinned"));
+        assertEquals(label + " shows details only for a hold", held, detailsVisible(source.linked));
         assertEquals(label + " source details have no neighbor", List.of(expected), source.linked.detailsSelection().words);
         Map<String, JSONArray> expectedChildren = new HashMap<>();
         JSONArray children = oracle.getJSONArray("children");
@@ -4070,7 +4099,7 @@ public class ReaderHitTest {
                     selectedHindiCharacters(child.linked).isEmpty());
             assertNull(label + " invents no local word " + entry.getKey(), privateField(child.linked, "selectedWord"));
             assertEquals(label + " leaves local Arabic clear " + entry.getKey(), -1, privateField(child.arabic, "linkedStart"));
-            assertEquals(label + " leaves local pin clear " + entry.getKey(), false, privateField(child.linked, "pinned"));
+            assertEquals(label + " leaves local details hidden " + entry.getKey(), false, detailsVisible(child.linked));
         }
     }
 
@@ -4195,7 +4224,7 @@ public class ReaderHitTest {
                             for (ContinuedReader reader : page.values()) {
                                 assertNull(privateField(reader.linked, "selectedWord"));
                                 assertTrue(selectedHindiCharacters(reader.linked).isEmpty());
-                                assertEquals(false, privateField(reader.linked, "pinned"));
+                                assertEquals(false, detailsVisible(reader.linked));
                             }
                             checks++;
                         }
@@ -4277,7 +4306,7 @@ public class ReaderHitTest {
                     assertTrue("Displayed legacy source does not open a sheet", opened.isEmpty());
                     assertSame(expected, privateField(source.linked, "selectedWord"));
                     assertArabicUnderlinedWords(source.arabic, List.of(expected));
-                    assertEquals(hold, privateField(source.linked, "pinned"));
+                    assertEquals(hold, detailsVisible(source.linked));
                 } else {
                     assertEquals("Unaligned previous or unreviewed scope keeps its exact fallback", List.of(expected.id), opened);
                     assertNull(privateField(source.linked, "selectedWord"));
@@ -4332,7 +4361,7 @@ public class ReaderHitTest {
                 assertEquals("Programmatic navigation dispatches only one new selection", callbacks + 1, probe.totalCallbacks);
                 assertSame("The navigation scroll cannot clear the new source selection", expected, privateField(source.linked, "selectedWord"));
                 assertArabicUnderlinedWords(source.arabic, List.of(expected));
-                assertEquals("Navigation preserves exact hold/pin state", hold, privateField(source.linked, "pinned"));
+                assertEquals("Navigation preserves exact hold state", hold, detailsVisible(source.linked));
                 assertFalse("Both continued verses retain visible selection state", selectedHindiCharacters(page.get("18:2").linked).isEmpty());
                 assertFalse(selectedHindiCharacters(child.linked).isEmpty());
                 scroll.scrollBy(0, 25);
@@ -4539,7 +4568,7 @@ public class ReaderHitTest {
                             assertNull(label + " clears the local word selection", privateField(linked, "selectedWord"));
                             assertTrue(label + " leaves no local Hindi highlight", selectedHindiCharacters(linked).isEmpty());
                             assertEquals(label + " leaves no Arabic underline", -1, privateField(arabic, "linkedStart"));
-                            assertEquals(label + " cannot pin a neighboring word", false, privateField(linked, "pinned"));
+                            assertEquals(label + " cannot show neighboring details", false, detailsVisible(linked));
                             tokenCount++;
                             checks++;
                         }
@@ -5444,12 +5473,12 @@ public class ReaderHitTest {
                 Matcher tokens = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+").matcher(oracle.getString("text"));
                 while (tokens.find()) {
                     linked.clearSelection();
-                    boolean pinned = state > 2;
+                    boolean initialHold = state > 2;
                     if (state != 0) {
                         int seedPosition = seeds.getInt((state - 1) % 2);
                         ContentStore.Word seed = words.stream().filter(word -> word.position == seedPosition
                                 && word.id.contains(":W:")).findFirst().orElseThrow();
-                        assertTrue(linked.select(seed, true, pinned));
+                        assertTrue(linked.select(seed, true, initialHold));
                         TextView note = (TextView) privateField(linked, "note");
                         assertEquals("The actual selected neighbor exposes the clause explanation", TextView.VISIBLE, note.getVisibility());
                         assertTrue("The displayed clause note explains why the remembering verb is neutral",
@@ -5476,7 +5505,7 @@ public class ReaderHitTest {
                     assertEquals(label + " keeps the previous Hindi highlight", previousHindi, selectedHindiCharacters(linked));
                     assertEquals(label + " keeps the Arabic underline start", previousStart, privateField(arabic, "linkedStart"));
                     assertEquals(label + " keeps the Arabic underline end", previousEnd, privateField(arabic, "linkedEnd"));
-                    assertEquals(label + " keeps pin state", pinned, privateField(linked, "pinned"));
+                    assertEquals(label + " keeps details visibility", initialHold, detailsVisible(linked));
                     assertEquals(label + " keeps its collapsed or expanded clause layout",
                             expectedLayout, hindi.getText().toString());
                     checks++;
@@ -5487,7 +5516,7 @@ public class ReaderHitTest {
         assertEquals("Only the three exact Para 19 reminder clauses are exempt",
                 Set.of("26:10", "27:7", "27:54"), reviewedRefs);
         assertEquals("Six supplied lexical runs, two widths, five states, and tap/hold", 120, checks);
-        System.out.printf("Fresh Para 19 supplied verbs: %d exact fragments, %d no-op checks at both widths, clear/selected/pinned states%n",
+        System.out.printf("Fresh Para 19 supplied verbs: %d exact fragments, %d no-op checks at both widths, clear/selected/held states%n",
                 cases.length(), checks);
     }
 
@@ -5658,12 +5687,12 @@ public class ReaderHitTest {
                 Matcher tokens = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+").matcher(oracle.getString("text"));
                 while (tokens.find()) {
                     linked.clearSelection();
-                    boolean pinned = state > 2;
+                    boolean initialHold = state > 2;
                     if (state != 0) {
                         int seedPosition = seeds.getInt((state - 1) % 2);
                         ContentStore.Word seed = words.stream().filter(word -> word.position == seedPosition
                                 && word.id.contains(":W:")).findFirst().orElseThrow();
-                        assertTrue(linked.select(seed, true, pinned));
+                        assertTrue(linked.select(seed, true, initialHold));
                     }
                     // Selection opens the production clauses; clearing closes
                     // them. Verify both real layouts rather than force an
@@ -5686,7 +5715,7 @@ public class ReaderHitTest {
                     assertEquals(label + " keeps the previous Hindi highlight", previousHindi, selectedHindiCharacters(linked));
                     assertEquals(label + " keeps the Arabic underline start", previousStart, privateField(arabic, "linkedStart"));
                     assertEquals(label + " keeps the Arabic underline end", previousEnd, privateField(arabic, "linkedEnd"));
-                    assertEquals(label + " keeps pin state", pinned, privateField(linked, "pinned"));
+                    assertEquals(label + " keeps details visibility", initialHold, detailsVisible(linked));
                     assertEquals(label + " keeps its collapsed or expanded clause layout",
                             expectedLayout, hindi.getText().toString());
                     checks++;
@@ -5695,7 +5724,7 @@ public class ReaderHitTest {
             linked.clearSelection();
         }
         assertEquals("21 supplied lexical runs, two widths, five states, and tap/hold", 420, checks);
-        System.out.printf("Fresh Para 20 supplied verbs: %d exact fragments, %d no-op checks at both widths, clear/selected/pinned states%n",
+        System.out.printf("Fresh Para 20 supplied verbs: %d exact fragments, %d no-op checks at both widths, clear/selected/held states%n",
                 cases.length(), checks);
     }
 
@@ -6097,7 +6126,7 @@ public class ReaderHitTest {
             assertSame("Explicit independent reverse target " + expected.id + " for " + tokens.group()
                     + " in " + anchor + " at " + width + " expanded=" + expanded + " hold=" + hold,
                     expected, privateField(linked, "selectedWord"));
-            assertEquals("Independent long press pins its expected word", hold, privateField(linked, "pinned"));
+            assertEquals("Independent long press shows details for its word", hold, detailsVisible(linked));
             if (requireExactArabicWords) {
                 assertArabicUnderlinedWords((QuranText) privateField(linked, "arabic"), expectedArabic);
                 LinkedAyahTranslation.DetailsSelection details = linked.detailsSelection();
@@ -6171,7 +6200,7 @@ public class ReaderHitTest {
                             "Phrase reverse " + expected.id + " at " + width + " expanded=" + expanded);
                     assertSame("Independent phrase reverse target for " + tokens.group() + " at " + width
                             + " expanded=" + expanded + " hold=" + hold, expected, privateField(linked, "selectedWord"));
-                    assertEquals("Long press pins the precise word", hold, privateField(linked, "pinned"));
+                    assertEquals("Long press shows details for the word", hold, detailsVisible(linked));
                     TextView note = (TextView) privateField(linked, "note");
                     assertEquals(expected.id, TextView.VISIBLE, note.getVisibility());
                     count++;
@@ -6620,7 +6649,7 @@ public class ReaderHitTest {
                         for (ContinuedReader reader : page.values()) {
                             assertNull(privateField(reader.linked, "selectedWord"));
                             assertTrue(selectedHindiCharacters(reader.linked).isEmpty());
-                            assertEquals(false, privateField(reader.linked, "pinned"));
+                            assertEquals(false, detailsVisible(reader.linked));
                         }
                         checks++;
                     }
@@ -6994,7 +7023,7 @@ public class ReaderHitTest {
                         hindiSelection.assertGesture(before, expected, hold,
                                 "Complete reverse " + expected.id + " at " + width + " expanded=" + expanded + " hold=" + hold);
                         assertSame(expected.id + " Hindi touch on " + tokens.group(), expected, privateField(linked, "selectedWord"));
-                        assertEquals("Only a Hindi hold pins " + expected.id, hold, privateField(linked, "pinned"));
+                        assertEquals("Only a Hindi hold shows details for " + expected.id, hold, detailsVisible(linked));
                         assertArabicUnderlinedWords((QuranText) privateField(linked, "arabic"), expectedArabic);
                         assertEquals("Reverse Hindi tap paints only its owner's Hindi spans " + expected.id,
                                 expectedHindi, selectedHindi(linked));
@@ -7134,7 +7163,7 @@ public class ReaderHitTest {
         // Only these three explicitly reviewed remembering directives supply
         // an absent Arabic verb. Their actual Arabic time/name fragments keep
         // exact local owners, and dedicated tests require visible explanations
-        // and no-op taps/holds from clear, selected and pinned reader states.
+        // and no-op taps/holds from clear, selected and held reader states.
         if (segment.link != null || !segment.owners.isEmpty() || segment.continuedFrom != null) return false;
         int first = clause.links.get(0).firstWord, last = clause.links.get(clause.links.size() - 1).lastWord;
         boolean exact = switch (words.get(0).id) {
@@ -7197,7 +7226,7 @@ public class ReaderHitTest {
         // 66:4 supplies the understood consequence of the repentance condition.
         // These three Hindi words have no independent Arabic source word. Only
         // this exact explained fragment is neutral; a dedicated test checks
-        // fresh taps/holds from clear, selected and pinned states.
+        // fresh taps/holds from clear, selected and held states.
         return words.get(0).id.equals("Q:66:4:W:1")
                 && clause.links.get(0).firstWord == 1
                 && clause.links.get(clause.links.size() - 1).lastWord == 7
@@ -7363,7 +7392,7 @@ public class ReaderHitTest {
                         assertHindiFragment(continued, continuedHindi, "तब भी उसकी पाकी बयान करो", oracle[2]);
                         assertNull("Arabic selection in the source never invents a local continued word",
                                 privateField(continued, "selectedWord"));
-                        assertEquals("Only a source hold pins the source word", hold, privateField(source, "pinned"));
+                        assertEquals("Only a source hold shows source details", hold, detailsVisible(source));
                         tapArabicNoteFixture(sourceAyah, neighbor, sourceArabic);
                         assertTrue("The neighboring source word clears all continued Hindi paint",
                                 selectedHindiCharacters(continued).isEmpty());
@@ -7387,8 +7416,8 @@ public class ReaderHitTest {
                             assertNull("The continued gesture leaves no local selected word", privateField(continued, "selectedWord"));
                             assertEquals("The continued gesture leaves no local Arabic underline", -1,
                                     privateField(continuedArabic, "linkedStart"));
-                            assertEquals("Only the continued hold pins the actual earlier source", hold,
-                                    privateField(source, "pinned"));
+                            assertEquals("Only the continued hold shows earlier source details", hold,
+                                    detailsVisible(source));
                             LinkedAyahTranslation.DetailsSelection details = source.detailsSelection();
                             assertNotNull("The source details remain exact", details);
                             assertEquals("No neighboring source word enters details", List.of(expected), details.words);
@@ -7493,12 +7522,12 @@ public class ReaderHitTest {
                 TextView hindi = (TextView) privateField(linked, "translation");
                 for (int state = 0; state < 5; state++) for (boolean hold : new boolean[] {false, true}) {
                     linked.clearSelection();
-                    boolean pinned = state > 2;
+                    boolean initialHold = state > 2;
                     if (state != 0) {
                         int position = seeds[(state - 1) % 2];
                         ContentStore.Word seed = words.stream().filter(word -> word.position == position
                                 && word.id.contains(":W:")).findFirst().orElseThrow();
-                        assertTrue(linked.select(seed, true, pinned));
+                        assertTrue(linked.select(seed, true, initialHold));
                     }
                     String fragment = oracle.getString("text");
                     int first = hindiFragmentStart(hindi, oracle.getString("anchor"), fragment);
@@ -7524,7 +7553,7 @@ public class ReaderHitTest {
                     assertEquals(label + " preserves Hindi paint", beforeHindi, selectedHindiCharacters(linked));
                     assertEquals(label + " preserves Arabic start", beforeStart, privateField(arabic, "linkedStart"));
                     assertEquals(label + " preserves Arabic end", beforeEnd, privateField(arabic, "linkedEnd"));
-                    assertEquals(label + " preserves the pin state", pinned, privateField(linked, "pinned"));
+                    assertEquals(label + " preserves the details visibility", initialHold, detailsVisible(linked));
                     checks++;
                 }
                 linked.clearSelection();
@@ -7533,7 +7562,7 @@ public class ReaderHitTest {
         assertEquals("The neutral inventory cannot spread beyond its three exact ayahs",
                 Set.of("30:30", "30:35", "30:41"), seen);
         assertEquals("Three supplied words, two widths, five selection states and both gestures", 60, checks);
-        System.out.println("Para 21 supplied Hindi preserved selection, paint and pin state: " + checks);
+        System.out.println("Para 21 supplied Hindi preserved selection, paint and details visibility: " + checks);
     }
 
     @Test public void juzTwentyTwoReviewedLiteralTargetsAtBothWidths() throws Exception {
@@ -7706,7 +7735,7 @@ public class ReaderHitTest {
                         assertEquals(label + " preserves exact Hindi paint", beforePaint, selectedHindiCharacters(linked));
                         assertEquals(label + " preserves Arabic underline start", beforeStart, privateField(arabic, "linkedStart"));
                         assertEquals(label + " preserves Arabic underline end", beforeEnd, privateField(arabic, "linkedEnd"));
-                        assertEquals(label + " cannot pin a neighbor", false, privateField(linked, "pinned"));
+                        assertEquals(label + " cannot show neighboring details", false, detailsVisible(linked));
                         assertTrue(label + " cannot navigate to an invented source", opened.isEmpty());
                         checks++;
                     }
@@ -7768,7 +7797,7 @@ public class ReaderHitTest {
                 assertNull(label + " clears local selection", privateField(linked, "selectedWord"));
                 assertTrue(label + " leaves no local Hindi paint", selectedHindiCharacters(linked).isEmpty());
                 assertEquals(label + " leaves no local Arabic underline", -1, privateField(arabic, "linkedStart"));
-                assertEquals(label + " leaves no local pin", false, privateField(linked, "pinned"));
+                assertEquals(label + " leaves local details hidden", false, detailsVisible(linked));
                 checks++;
             }
             linked.clearSelection();
@@ -7821,7 +7850,7 @@ public class ReaderHitTest {
         for (int width : new int[] {360, 510}) for (int i = 0; i < cases.length(); i++)
             checks += verifySecondReviewNeutral(cases.getJSONObject(i), width, context, store);
         assertEquals("23 lexical targets, two widths, five selection states and tap/hold", 460, checks);
-        System.out.println("Para 23 supplied speech/comparisons preserve exact selection, highlight, note and pin state: " + checks);
+        System.out.println("Para 23 supplied speech/comparisons preserve exact selection, highlight, note and details visibility: " + checks);
     }
 
     @Test public void juzTwentyThreeShortHindiTapAndHoldKeepExactTarget() throws Exception {
@@ -7849,7 +7878,7 @@ public class ReaderHitTest {
                     assertEquals("से selects مِنَ, not the neighboring sky noun", "Q:36:28:W:9", selected.id);
                     assertHindiFragment(linked, hindi, "आसमान से", "से");
                     assertArabicUnderlinedWord(arabic, "مِّنَ");
-                    assertEquals("Only a hold pins the selection", hold, privateField(linked, "pinned"));
+                    assertEquals("Only a hold shows details", hold, detailsVisible(linked));
                 }
             }
             linked.clearSelection();
@@ -7922,7 +7951,7 @@ public class ReaderHitTest {
                         if (expanded) linked.select(seed, true, false);
                         touchHindiFragment(hindi, oracle.getString("anchor"), oracle.getString("text"), hold, width);
                         assertSame("Hindi note belongs to the exact primary word", target, privateField(linked, "selectedWord"));
-                        assertEquals(hold, privateField(linked, "pinned"));
+                        assertEquals(hold, detailsVisible(linked));
                         assertJuzTwentyThreeNotes(linked, oracle);
                         checks++;
                     }
@@ -8204,7 +8233,7 @@ public class ReaderHitTest {
                             privateField(linked, "selectedWord"));
                     assertHindiFragment(linked, hindi, "अपने खोलों से", "से");
                     assertArabicUnderlinedWord(arabic, expected.arabic);
-                    assertEquals("Only a hold pins the selection", hold, privateField(linked, "pinned"));
+                    assertEquals("Only a hold shows details", hold, detailsVisible(linked));
                 }
             }
             linked.clearSelection();
@@ -8264,7 +8293,7 @@ public class ReaderHitTest {
                         assertHindiFragment(continued, hindi, expected[3], expected[4]);
                         assertNull("No word in the later ayah is selected", privateField(continued, "selectedWord"));
                         assertEquals("No local Arabic underline", -1, privateField(continuedArabic, "linkedStart"));
-                        assertEquals("Only a hold pins the earlier word", hold, privateField(source, "pinned"));
+                        assertEquals("Only a hold shows earlier word details", hold, detailsVisible(source));
                         source.clearSelection();
                         assertTrue("The continued paint clears with its source", selectedHindiCharacters(continued).isEmpty());
                     }
@@ -8708,7 +8737,7 @@ public class ReaderHitTest {
                                                 + " at " + width + " expanded=" + expanded);
                                 assertSame("Opening Hindi token keeps its primary Bismillah identity: " + tokens.group(),
                                         word, privateField(linked, "selectedWord"));
-                                assertEquals("Opening tap/hold pin state", hold, privateField(linked, "pinned"));
+                                assertEquals("Opening tap/hold details visibility", hold, detailsVisible(linked));
                                 assertEquals("Exact disjoint opening reverse highlight " + word.id,
                                         expected, selectedHindiCharacters(linked));
                                 assertArabicUnderlinedWord(arabic, word.arabic);
@@ -9037,9 +9066,20 @@ public class ReaderHitTest {
         assertEquals("Earlier overlays preserve every inherited case", 1527, rows.length());
         JSONObject sourceHashes = overlay.getJSONObject("reviewedSourceSha256");
         assertEquals("Exactly the two reviewed Para 17 source files are bound", 2, sourceHashes.length());
+        // The original source digests are sealed by the overlay hash above.
+        // The 1.3.100 record authenticates the subsequent live files, including
+        // the changed selections in this combined Para 17–20 suite.
+        byte[] revision = Files.readAllBytes(REPO.resolve(
+                "docs/easy-hindi-reviews/juz-10-20-clarity-2026-12-13.json"));
+        assertEquals("Known 1.3.100 publication",
+                "88b1f82eb292252891e59ab0544f23fccdba947cdd4e5146a6b2e0acc94b39f2",
+                ReadingAlignment.sha256(revision));
+        JSONObject liveHashes = new JSONObject(new String(revision, java.nio.charset.StandardCharsets.UTF_8))
+                .getJSONObject("sha256");
         for (String source : List.of("source-vault/easy-hindi/surah-021.json", "source-vault/easy-hindi/surah-022.json")) {
-            assertEquals("A retained oracle successor belongs to the exact reviewed source " + source,
-                    sourceHashes.getString(source), ReadingAlignment.sha256(Files.readAllBytes(REPO.resolve(source))));
+            assertTrue(sourceHashes.has(source));
+            assertEquals("The successor belongs to the published source " + source,
+                    liveHashes.getString(source), ReadingAlignment.sha256(Files.readAllBytes(REPO.resolve(source))));
         }
         JSONArray transitions = overlay.getJSONArray("transitions");
         assertEquals("Exactly eight independently reviewed historical cases change", 8, transitions.length());
@@ -9070,7 +9110,7 @@ public class ReaderHitTest {
         }
         assertEquals("Only the eight approved indices can change", Set.of(0, 81, 82, 102, 115, 147, 149, 167), replaced);
         assertEquals("All historical cases survive the fourth overlay", 1527, rows.length());
-        return rows;
+        return applyClarityCases(REPO.relativize(casesPath), Files.readAllBytes(casesPath), rows);
     }
 
     private static JSONArray reviewedParaNineteenHistoricalCases(Path casesPath) throws Exception {
@@ -9285,11 +9325,51 @@ public class ReaderHitTest {
                 applyPara24FreshFixtureTransitions(directory, file, relative, bytes,
                         applyPara25FreshFixtureTransitions(directory, file, relative, bytes,
                                 applyPara27FreshFixtureTransitions(directory, file, relative, bytes, rows))))))))));
-        return applyParaThreeFreshFixtureTransitions(relative, bytes,
+        rows = applyParaThreeFreshFixtureTransitions(relative, bytes,
                 applyParaFourFreshFixtureTransitions(relative, bytes,
                         applyParaTwoFreshFixtureTransitions(relative, bytes,
                                 applyParaSixFreshFixtureTransitions(relative, bytes,
                                         applyParaSevenFreshFixtureTransitions(relative, bytes, rows)))));
+        return applyClarityCases(relative, bytes, rows);
+    }
+
+    private static JSONArray applyClarityCases(Path relative, byte[] bytes, JSONArray rows) throws Exception {
+        // Earlier audit files stay immutable. Only replace reviewed Hindi wording
+        // after validating the original bytes, predecessor and exact Arabic owner.
+        byte[] record = Files.readAllBytes(REPO.resolve(
+                "docs/easy-hindi-reviews/juz-20-30-clarity-2026-12-13-fixture-cases.json"));
+        assertEquals("Known 1.3.101 fixture changes",
+                "ee43e4c83b32add0305e0f4ef1777c92d27d6d51770706f7bc9b909929d3c19b",
+                ReadingAlignment.sha256(record));
+        JSONObject files = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8))
+                .getJSONObject("files");
+        JSONObject fixture = files.optJSONObject(relative.toString());
+        if (fixture == null) return rows;
+        assertEquals(fixture.getString("sha256"), ReadingAlignment.sha256(bytes));
+        JSONArray changes = fixture.getJSONArray("changes");
+        Set<Integer> seen = new HashSet<>();
+        for (int i = 0; i < changes.length(); i++) {
+            JSONObject delta = changes.getJSONObject(i);
+            int index = delta.getInt("index");
+            JSONObject before = delta.getJSONObject("before"), after = delta.getJSONObject("after");
+            assertTrue("Unique case in " + relative, seen.add(index));
+            assertTrue("Exact predecessor " + relative + " #" + index,
+                    sameReviewedJson(before, rows.getJSONObject(index)));
+            assertEquals(before.getString("ref"), after.getString("ref"));
+            assertEquals(before.optInt("word", -1), after.optInt("word", -1));
+            if (before.has("pieces")) {
+                assertEquals(before.getJSONArray("pieces").length(), after.getJSONArray("pieces").length());
+            }
+            if (before.has("reverse")) {
+                JSONArray oldTaps = before.getJSONArray("reverse"), newTaps = after.getJSONArray("reverse");
+                assertEquals(oldTaps.length(), newTaps.length());
+                for (int n = 0; n < oldTaps.length(); n++) {
+                    assertEquals(oldTaps.getJSONObject(n).getInt("word"), newTaps.getJSONObject(n).getInt("word"));
+                }
+            }
+            rows.put(index, after);
+        }
+        return rows;
     }
 
     private static JSONArray applyParaThreeFreshFixtureTransitions(Path relative,
@@ -10345,7 +10425,7 @@ public class ReaderHitTest {
                 assertTrue(label + " leaves no local Hindi paint", selectedHindiCharacters(linked).isEmpty());
                 assertEquals(label + " clears local Arabic start", -1, privateField(arabic, "linkedStart"));
                 assertEquals(label + " clears local Arabic end", -1, privateField(arabic, "linkedEnd"));
-                assertEquals(label + " cannot pin a neighboring local word", false, privateField(linked, "pinned"));
+                assertEquals(label + " cannot show neighboring details", false, detailsVisible(linked));
                 assertSame(label + " resolves the actual callback to the earlier word", expected, privateField(priorLinked, "selectedWord"));
                 assertArabicUnderlinedWords(priorArabic, List.of(expected));
                 assertSecondReviewHindiPieces(priorLinked, oracle.getJSONArray("sourcePieces"), label);
@@ -10428,12 +10508,12 @@ public class ReaderHitTest {
             Matcher tokens = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+").matcher(oracle.getString("text"));
             while (tokens.find()) {
                 linked.clearSelection();
-                boolean pinned = state > 2;
+                boolean initialHold = state > 2;
                 if (state != 0) {
                     int seedPosition = seeds.getInt((state - 1) % 2);
                     ContentStore.Word seed = words.stream().filter(word -> word.position == seedPosition
                             && word.id.contains(":W:")).findFirst().orElseThrow();
-                    assertTrue(linked.select(seed, true, pinned));
+                    assertTrue(linked.select(seed, true, initialHold));
                 }
                 Object previousWord = privateField(linked, "selectedWord");
                 Set<Integer> previousHindi = selectedHindiCharacters(linked);
@@ -10458,7 +10538,7 @@ public class ReaderHitTest {
                 assertEquals(label + " preserves Hindi paint", previousHindi, selectedHindiCharacters(linked));
                 assertEquals(label + " preserves Arabic start", previousStart, privateField(arabic, "linkedStart"));
                 assertEquals(label + " preserves Arabic end", previousEnd, privateField(arabic, "linkedEnd"));
-                assertEquals(label + " preserves pin state", pinned, privateField(linked, "pinned"));
+                assertEquals(label + " preserves details visibility", initialHold, detailsVisible(linked));
                 if (paraFour || paraFifteen || paraTwentyThree) {
                     assertEquals(label + " preserves the reading note", previousNote, visibleNote.getText().toString());
                     assertEquals(label + " preserves note visibility", previousNoteVisibility, visibleNote.getVisibility());
@@ -10490,7 +10570,7 @@ public class ReaderHitTest {
         for (int width : new int[] {360, 510}) for (int i = 0; i < cases.length(); i++)
             checks += verifySecondReviewNeutral(cases.getJSONObject(i), width, context, store);
         assertEquals("Six lexical targets, two widths, five selection states and two gestures", 120, checks);
-        System.out.println("Para 27 supplied ellipses preserve selection, highlight and pin state: " + checks);
+        System.out.println("Para 27 supplied ellipses preserve selection, highlight and details visibility: " + checks);
     }
 
     private static void assertSecondReviewNotes(LinkedAyahTranslation linked, JSONObject oracle,
@@ -10545,7 +10625,7 @@ public class ReaderHitTest {
                         selection.assertGesture(callbacks, target, hold, "Second-review sentence note " + target.id);
                         assertSame(target, privateField(linked, "selectedWord"));
                         assertArabicUnderlinedWords(arabic, List.of(target));
-                        assertEquals(hold, privateField(linked, "pinned"));
+                        assertEquals(hold, detailsVisible(linked));
                         assertSecondReviewNotes(linked, oracle, clause); checks++;
                     }
                 }
@@ -10659,7 +10739,7 @@ public class ReaderHitTest {
                             selection.assertGesture(before, target, hold, "Para 27 independent clause-note gesture " + target.id);
                             assertSame("Hindi note belongs to the independently expected word", target, privateField(linked, "selectedWord"));
                             assertArabicUnderlinedWords(arabic, List.of(target));
-                            assertEquals("Only a hold pins a Para 27 note", hold, privateField(linked, "pinned"));
+                            assertEquals("Only a hold shows Para 27 details", hold, detailsVisible(linked));
                             assertJuzTwentySevenNotes(linked, oracle, expectedCard.teacherNote, expectedClause.note);
                             checks++;
                         }
@@ -10798,11 +10878,11 @@ public class ReaderHitTest {
             linked.setContinuationListener(target -> fail("Neutral text cannot open an earlier word"));
             TextView hindi = (TextView) privateField(linked, "translation");
             for (boolean expanded : new boolean[] {false, true})
-                for (boolean pinned : expanded ? new boolean[] {false, true} : new boolean[] {false})
+                for (boolean initialHold : expanded ? new boolean[] {false, true} : new boolean[] {false})
                     for (boolean hold : new boolean[] {false, true})
                         for (String fragment : new String[] {"तो", "बेहतर", "है"}) {
                             linked.clearSelection();
-                            if (expanded) assertTrue(linked.select(words.get(words.size() - 1), true, pinned));
+                            if (expanded) assertTrue(linked.select(words.get(words.size() - 1), true, initialHold));
                             Object previousWord = privateField(linked, "selectedWord");
                             Set<Integer> previousHindi = selectedHindiCharacters(linked);
                             Object previousStart = privateField(arabic, "linkedStart");
@@ -10810,7 +10890,7 @@ public class ReaderHitTest {
                             int callbacks = selection.totalCallbacks;
                             touchHindiFragment(hindi, "तो बेहतर है", fragment, hold, width);
                             String label = "66:4 " + fragment + " at " + width + " expanded=" + expanded
-                                    + " pinned=" + pinned + " hold=" + hold;
+                                    + " initialHold=" + initialHold + " hold=" + hold;
                             assertEquals(label + " has no callback", callbacks, selection.totalCallbacks);
                             assertSame(label + " preserves the previous word", previousWord,
                                     privateField(linked, "selectedWord"));
@@ -10818,7 +10898,7 @@ public class ReaderHitTest {
                                     selectedHindiCharacters(linked));
                             assertEquals(label + " preserves Arabic start", previousStart, privateField(arabic, "linkedStart"));
                             assertEquals(label + " preserves Arabic end", previousEnd, privateField(arabic, "linkedEnd"));
-                            assertEquals(label + " preserves pin state", pinned, privateField(linked, "pinned"));
+                            assertEquals(label + " preserves details visibility", initialHold, detailsVisible(linked));
                             gestures++;
                         }
             linked.clearSelection();
@@ -10925,11 +11005,11 @@ public class ReaderHitTest {
     }
 
     @Test public void productionTapAndLinkedSpansForEveryJuzTwentyToThirtyBodyAndOpeningWord() throws Exception {
-        verifyTraversal(27, 56, 114, 6, 3022, 28317, 348, 510);
+        verifyTraversal(27, 56, 114, 6, 3022, 28317, 348, 510, true);
     }
 
     @Test public void productionTapAndLinkedSpansForEveryJuzTwentyToThirtyWordAtNarrowWidth() throws Exception {
-        verifyTraversal(27, 56, 114, 6, 3022, 28317, 348, 360);
+        verifyTraversal(27, 56, 114, 6, 3022, 28317, 348, 360, true);
     }
 
     private void verifyTraversal(int firstSurah, int firstAyah, int lastSurah, int lastAyah,
@@ -11076,8 +11156,8 @@ public class ReaderHitTest {
                             touchJuzTwentyOneSourceWord(ayah, word, text, hold);
                             assertEquals("Every Para 6 Arabic gesture emits one fresh callback " + word.id,
                                     callbacks + 1, hindiSelection.totalCallbacks);
-                            assertEquals("Only a Para 6 Arabic hold pins " + word.id,
-                                    hold, privateField(linked, "pinned"));
+                            assertEquals("Only a Para 6 Arabic hold shows details for " + word.id,
+                                    hold, detailsVisible(linked));
                             assertArabicUnderlinedWords(text, List.of(word));
                             assertEquals("The individual Para 6 Arabic card contains one exact word " + word.id,
                                     List.of(word), linked.detailsSelection().words);
@@ -11201,39 +11281,22 @@ public class ReaderHitTest {
         // six supplied remembering words retain separate exact gesture tests.
         if (nineteenthJuzOnly) assertEquals("5,656 local body targets and two openings in Para 19",
                 5680, hindiTouches);
-        // Fresh Para 20 recount: 1,011 + 2,968 + 1,374 local body runs,
-        // plus two twelve-run Bismillah openings. The 21 supplied runs have
-        // separate exact neutral tap/hold checks and no invented owner.
-        if (twentiethJuzOnly) assertEquals("5,353 local body targets and two openings in Para 20",
-                5377, hindiTouches);
-        // Para 21 has 5,410 local body runs plus four twelve-run openings.
-        // Four continued runs and three supplied words have separate exact
-        // navigation/paired-highlight and neutral-gesture checks above.
-        // Para 22's independent 169-row count receipt records six exact deltas:
-        // 33:37 -2, 33:53 -1, 34:40 +1, 35:15 +4, 35:18 +1, 36:9 +1.
-        // The 5,462 local body targets plus 36 unchanged opening targets are
-        // separate from the 17 neutral and two continued Hindi lexical runs.
-        if (juz21or22) assertEquals("Every linked Hindi word in the reviewed juz",
-                firstSurah == 29 ? 5458 : 5498, hindiTouches);
-        // Four continued fragments (five Hindi runs) navigate to their real
-        // prior-ayah words in the separate continuation gesture test above.
-        // The fresh 41:49 wording adds one local Hindi run (20 -> 21).
-        if (twentyFifthJuzOnly) assertEquals("5,685 local body runs and four openings in Para 25",
-                5733, hindiTouches);
-        // Para 26 has 5,735 locally owned body runs and six twelve-run openings.
-        // Eight continued and 43 supplied runs have exact independent gestures.
-        if (twentySixthJuzOnly) assertEquals("5,735 local body targets and six openings in Para 26",
-                5807, hindiTouches);
-        // Fresh Para 27 reread: 5,672 local body runs plus six twelve-run
-        // openings. Fifteen continued and six neutral lexical runs have their
-        // own independent exact callback/no-op gesture checks above.
-        if (twentySeventhJuzOnly) assertEquals("5,672 local body targets and six openings in Para 27",
-                5744, hindiTouches);
-        // Fresh Para 28 review: 5,729 locally owned body runs plus nine
-        // twelve-run Bismillahs. Six continued runs and three neutral runs
-        // have independent exact callback/no-op gesture checks.
-        if (twentyEighthJuzOnly) assertEquals("5,729 local body targets and nine openings in Para 28",
-                5837, hindiTouches);
+        // Edition 1.3.101. Counts include linked opening runs. Supplied text
+        // and links to an earlier ayah have separate gesture expectations.
+        if (twentiethJuzOnly) assertEquals("Para 20 Hindi targets", 5409, hindiTouches);
+        if (twentyFirstJuzOnly) assertEquals("Para 21 Hindi targets", 5462, hindiTouches);
+        if (twentySecondJuzOnly) assertEquals("Para 22 Hindi targets", 5516, hindiTouches);
+        if (twentyThirdJuzOnly) assertEquals("Para 23 Hindi targets", 5729, hindiTouches);
+        if (twentyFourthJuzOnly) assertEquals("Para 24 Hindi targets", 5347, hindiTouches);
+        if (twentyFifthJuzOnly) assertEquals("Para 25 Hindi targets", 5745, hindiTouches);
+        if (twentySixthJuzOnly) assertEquals("Para 26 Hindi targets", 5825, hindiTouches);
+        if (twentySeventhJuzOnly) assertEquals("Para 27 Hindi targets", 5762, hindiTouches);
+        if (twentyEighthJuzOnly) assertEquals("Para 28 Hindi targets", 5861, hindiTouches);
+        if (twentyNinthJuzOnly) assertEquals("Para 29 Hindi targets", 6019, hindiTouches);
+        if (thirtiethJuzOnly) assertEquals("Para 30 Hindi targets", 5678, hindiTouches);
+        if (firstSurah == 27 && firstAyah == 56 && lastSurah == 114 && lastAyah == 6) {
+            assertEquals("All Hindi targets in Juz 20 through 30", 62353, hindiTouches);
+        }
         assertEquals(expectedAyahs, ayahCount);
         assertEquals(expectedBody, bodyCount);
         assertEquals(expectedOpening, openingCount);
@@ -11362,7 +11425,7 @@ public class ReaderHitTest {
                 assertEquals("The added Hindi conjunction has no Arabic selection callback", beforeCallbacks, selection.callbacks);
                 assertSame("A neutral conjunction keeps the existing selection", beforeWord, privateField(linked, "selectedWord"));
                 assertEquals("A neutral conjunction adds no highlight", beforePaint, selectedHindiCharacters(linked));
-                assertEquals("A neutral conjunction cannot pin a word", false, privateField(linked, "pinned"));
+                assertEquals("A neutral conjunction cannot show details", false, detailsVisible(linked));
             }
             linked.clearSelection();
         }
@@ -11447,7 +11510,7 @@ public class ReaderHitTest {
                                     assertEquals(label + " preserves painted selection", beforePaint, selectedHindiCharacters(linked));
                                     assertEquals(label + " preserves Arabic underline start", beforeArabicStart, privateField(arabic, "linkedStart"));
                                     assertEquals(label + " preserves Arabic underline end", beforeArabicEnd, privateField(arabic, "linkedEnd"));
-                                    assertEquals(label + " cannot pin a word", false, privateField(linked, "pinned"));
+                                    assertEquals(label + " cannot show details", false, detailsVisible(linked));
                                     checks++;
                                 }
                             }

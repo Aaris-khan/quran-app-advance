@@ -43,6 +43,18 @@ class RevisionControls(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, 'revision record changed'):
                 C.revision_record(root, C.REVISION_100, C.REVISION_100_SHA256)
 
+    def test_juz_20_to_30_checks_all_three_predecessor_formats(self):
+        record = C.revision_record(C.ROOT, C.REVISION_101, C.REVISION_101_SHA256)
+        self.assertEqual(record['edition'], '1.3.101')
+        for surah in ('27', '28', '29'):
+            paths = [p for p in record['sha256'] if p.endswith(f'{int(surah):03}.json')]
+            self.assertEqual(len(paths), 3)
+            for path in paths:
+                before = json.loads(C.git(C.ROOT, 'show', C.EDITION_100 + ':' + path))
+                after = json.loads(C.safe_bytes(C.ROOT, path))
+                self.assertEqual(C.changed_ayahs(before, after, surah), record['changedAyahs'][surah])
+        self.assertGreaterEqual(min(record['changedAyahs']['27']), 56)
+
     def test_inherited_surah_requires_the_correct_predecessor(self):
         # A valid current file cannot excuse changing an earlier, unlisted ayah.
         old = [{'ref': '8:' + str(i)} for i in range(1, 51)]

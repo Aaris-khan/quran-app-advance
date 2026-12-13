@@ -75,6 +75,16 @@ hashes and exact changes, then compares the live files to that intermediate
 edition. The remaining 1.3.100 files are checked against the original
 publication. Neither edition changes the earlier review evidence.
 
+## Edition 1.3.101
+
+The [Juz 20–30 review](easy-hindi-reviews/juz-20-30-clarity-2026-12-13.md)
+covers 27:56 through 114:6. The nine files for surahs 27–29 overlap the
+1.3.100 inventory. The checker authenticates their intermediate rows at
+`e96c19a8e527bb740a34b376c418209961ab1cd8` against the 1.3.100 record.
+It checks the exact 1.3.101 changes against those rows and compares the
+remaining revised files against the sealed publication. The older records
+and the original Para 1 evidence remain unchanged.
+
 ## CI boundaries
 
 The standard offline workflow retains the original Para 1 integration replay,
@@ -86,7 +96,7 @@ from that pinned publication. Full checkout history is available in these two
 jobs so the ancestry assertions can be verified.
 
 The current checkout rebuilds its own content, runs the successor preservation
-gate and its 18 controls, and retains the current source parity,
+gate and its 19 controls, and retains the current source parity,
 validation, core, Android, native reader and packaging checks. Its actual
 federated search host harness runs beside the Hadith runtime harness using the
 same previously verified host JARs, inside the existing offline network

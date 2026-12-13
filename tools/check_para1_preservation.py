@@ -33,6 +33,9 @@ REVISION_SHA256 = 'e24d70df130451c479653034d26bf6d1d5efe8f2c5c6bf5b3e9f18c8b728e
 EDITION_99 = 'e3e3aff7404d70fdc631bb711a7df917e9187b1e'
 REVISION_100 = 'docs/easy-hindi-reviews/juz-10-20-clarity-2026-12-13.json'
 REVISION_100_SHA256 = '88b1f82eb292252891e59ab0544f23fccdba947cdd4e5146a6b2e0acc94b39f2'
+EDITION_100 = 'e96c19a8e527bb740a34b376c418209961ab1cd8'
+REVISION_101 = 'docs/easy-hindi-reviews/juz-20-30-clarity-2026-12-13.json'
+REVISION_101_SHA256 = '2517ba090853d3376be1222e45386af7ea1f0bf86e7fa7bea29531d2ef5355b1'
 BASELINE = REVIEW + '/scope-baseline.json'
 VERIFIER = REVIEW + '/verify.py'
 CONTENT_FAMILIES = (
@@ -202,17 +205,36 @@ def check_revision(root, publication):
     checked = check_edition(first, lambda p: safe_bytes(publication, p), edition_99)
     assert set(CURRENT_PARA1) <= set(checked), 'Para 1 revision inventory'
     require_ancestor(root, EDITION_99, 'HEAD', 'Hindi 1.3.99 must be an ancestor of HEAD')
-    latest = revision_record(root, REVISION_100, REVISION_100_SHA256)
-    changes = latest['changedAyahs']
+    second = revision_record(root, REVISION_100, REVISION_100_SHA256)
+    changes = second['changedAyahs']
     assert set(changes) == {str(i) for i in range(8, 30)}, 'Juz 10–20 revision surahs'
     assert min(changes['8']) >= 41 and max(changes['29']) <= 45, 'revision exceeds Juz 10–20'
-    current = check_edition(latest, lambda p: overlap[p] if p in overlap else safe_bytes(publication, p),
+
+    # Authenticate surahs 27–29 at 1.3.100 before checking the second
+    # reading of Juz 20. Other surahs were last published in 1.3.98.
+    require_ancestor(root, EDITION_100, 'HEAD', 'Hindi 1.3.100 must be an ancestor of HEAD')
+    middle = {}
+
+    def edition_100(path):
+        if path.endswith(('027.json', '028.json', '029.json')):
+            middle[path] = git(root, 'show', EDITION_100 + ':' + path)
+            return middle[path]
+        return safe_bytes(root, path)
+
+    previous = check_edition(second, lambda p: overlap[p] if p in overlap else safe_bytes(publication, p),
+                             edition_100)
+    assert set(checked) & set(previous) == set(overlap) and len(overlap) == 6, 'Hindi revision overlap'
+    latest = revision_record(root, REVISION_101, REVISION_101_SHA256)
+    changes = latest['changedAyahs']
+    assert all(27 <= int(s) <= 114 for s in changes) and min(changes['27']) >= 56, 'revision exceeds Juz 20–30'
+    assert sum(map(len, changes.values())) == 226, 'Juz 20–30 revision count'
+    current = check_edition(latest, lambda p: middle[p] if p in middle else safe_bytes(publication, p),
                             lambda p: safe_bytes(root, p))
-    assert set(checked) & set(current) == set(overlap) and len(overlap) == 6, 'Hindi revision overlap'
+    assert set(previous) & set(current) == set(middle) and len(middle) == 9, 'Juz 20 revision overlap'
     manifest = json.loads(safe_bytes(root, 'data/easy-hindi/manifest.json'))
     assert manifest['version'] == latest['edition'], 'unexpected Hindi edition'
     check_runtime_pack(root)
-    return {**checked, **current}
+    return {**checked, **previous, **current}
 
 
 def check_current_content(root, baseline, protected, revised=frozenset()):
@@ -224,7 +246,7 @@ def check_current_content(root, baseline, protected, revised=frozenset()):
     for path, (_, _, oid) in expected.items():
         if path in revised:
             # The complete file and its exact differences from the sealed copy
-            # were checked across both revisions. No directory exemptions.
+            # were checked across all revisions. No directory exemptions.
             continue
         content = safe_bytes(root, path)
         assert hashlib.sha256(content).hexdigest() == baseline['unchangedFiles'][path], (path, 'current content scope hash')

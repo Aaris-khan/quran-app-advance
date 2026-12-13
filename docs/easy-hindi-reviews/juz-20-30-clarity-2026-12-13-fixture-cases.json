@@ -1,0 +1,3390 @@
+{
+  "edition": "1.3.101",
+  "files": {
+    "docs/easy-hindi-reviews/juz-21-deep-review-2026-12-09/literal-cases.json": {
+      "sha256": "97bc2748cdce06b4f651cc615305ee4738c5794d9a7fb8df7dfff7be47ea32f6",
+      "changes": [
+        {
+          "index": 125,
+          "before": {
+            "ref": "32:10",
+            "word": 7,
+            "pieces": [
+              {
+                "anchor": "क्या हम सचमुच नए",
+                "text": "सचमुच"
+              },
+              {
+                "anchor": "पैदा होंगे? बल्कि",
+                "text": "होंगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "32:10",
+            "word": 7,
+            "pieces": [
+              {
+                "anchor": "क्या हम सचमुच नए",
+                "text": "सचमुच"
+              },
+              {
+                "anchor": "पैदा होंगे?” बल्कि",
+                "text": "होंगे"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-23-24-review/literal-cases.json": {
+      "sha256": "bacc560a7d4e5bb40824f4d15aa85cc68edd26c88dda8b1442183f1903e34334",
+      "changes": [
+        {
+          "index": 73,
+          "before": {
+            "ref": "37:164",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "और हममें से हर एक",
+                "text": "और"
+              },
+              {
+                "anchor": "और हममें से हर एक",
+                "text": "हर एक"
+              }
+            ]
+          },
+          "after": {
+            "ref": "37:164",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "और हम फ़रिश्तों में से हर एक",
+                "text": "और"
+              },
+              {
+                "anchor": "और हम फ़रिश्तों में से हर एक",
+                "text": "हर एक"
+              }
+            ]
+          }
+        },
+        {
+          "index": 74,
+          "before": {
+            "ref": "37:164",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "और हममें से हर एक",
+                "text": "हममें से"
+              }
+            ]
+          },
+          "after": {
+            "ref": "37:164",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "और हम फ़रिश्तों में से हर एक",
+                "text": "हम फ़रिश्तों में से"
+              }
+            ]
+          }
+        },
+        {
+          "index": 75,
+          "before": {
+            "ref": "37:164",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "और हममें से हर एक",
+                "text": "हर एक"
+              }
+            ]
+          },
+          "after": {
+            "ref": "37:164",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "और हम फ़रिश्तों में से हर एक",
+                "text": "हर एक"
+              }
+            ]
+          }
+        },
+        {
+          "index": 119,
+          "before": {
+            "ref": "38:41",
+            "word": 7,
+            "pieces": [
+              {
+                "anchor": "पुकारा कि शैतान ने मुझे",
+                "text": "कि"
+              },
+              {
+                "anchor": "पुकारा कि शैतान ने मुझे",
+                "text": "मुझे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "38:41",
+            "word": 7,
+            "pieces": [
+              {
+                "anchor": "पुकारा कि “शैतान ने मुझे",
+                "text": "कि"
+              },
+              {
+                "anchor": "पुकारा कि “शैतान ने मुझे",
+                "text": "मुझे"
+              }
+            ]
+          }
+        },
+        {
+          "index": 408,
+          "before": {
+            "ref": "41:35",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "और यह केवल उन्हीं को",
+                "text": "और"
+              },
+              {
+                "anchor": "और यह केवल उन्हीं को",
+                "text": "केवल"
+              }
+            ]
+          },
+          "after": {
+            "ref": "41:35",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "और यह ख़ूबी केवल उन्हीं को",
+                "text": "और"
+              },
+              {
+                "anchor": "और यह ख़ूबी केवल उन्हीं को",
+                "text": "केवल"
+              }
+            ]
+          }
+        },
+        {
+          "index": 409,
+          "before": {
+            "ref": "41:35",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "और यह केवल उन्हीं को",
+                "text": "यह"
+              },
+              {
+                "anchor": "मिलती है जो सब्र",
+                "text": "मिलती है"
+              }
+            ]
+          },
+          "after": {
+            "ref": "41:35",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "और यह ख़ूबी केवल उन्हीं को",
+                "text": "यह ख़ूबी"
+              },
+              {
+                "anchor": "मिलती है जो सब्र",
+                "text": "मिलती है"
+              }
+            ]
+          }
+        },
+        {
+          "index": 410,
+          "before": {
+            "ref": "41:35",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "और यह केवल उन्हीं को",
+                "text": "केवल"
+              }
+            ]
+          },
+          "after": {
+            "ref": "41:35",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "और यह ख़ूबी केवल उन्हीं को",
+                "text": "केवल"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-23-fresh-reread-2026-12-09/literal-cases.json": {
+      "sha256": "4ee7401771ad206e454dcb503d2856a86cf039322184b5160b9ab2f689912ed1",
+      "changes": [
+        {
+          "index": 89,
+          "before": {
+            "ref": "37:94",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो वे उनकी",
+                "text": "वे"
+              },
+              {
+                "anchor": "ओर दौड़ते हुए आ",
+                "text": "दौड़ते हुए"
+              }
+            ]
+          },
+          "after": {
+            "ref": "37:94",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो वे इब्राहीम की",
+                "text": "वे"
+              },
+              {
+                "anchor": "ओर दौड़ते हुए आ",
+                "text": "दौड़ते हुए"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-23-fresh-reread-2026-12-09/reverse-cases.json": {
+      "sha256": "4cc999e2eb41939f766a0fbed8f72452c3d145ccbde13f95891048e6b469de99",
+      "changes": [
+        {
+          "index": 92,
+          "before": {
+            "ref": "37:94",
+            "word": 1,
+            "anchor": "तो वे उनकी",
+            "text": "वे"
+          },
+          "after": {
+            "ref": "37:94",
+            "word": 1,
+            "anchor": "तो वे इब्राहीम की",
+            "text": "वे"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-deep-review-2026-12-08/continuation-notes-cases.json": {
+      "sha256": "5b3b7be3f6a96253833eade6b23c83c28022e67f7187b6577c05618e0cd6629b",
+      "changes": [
+        {
+          "index": 54,
+          "before": {
+            "ref": "41:35",
+            "word": 2,
+            "noteContains": "41:34"
+          },
+          "after": {
+            "ref": "41:35",
+            "word": 2,
+            "noteContains": "बुराई का जवाब भलाई से देने की ख़ूबी"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-deep-review-2026-12-08/literal-cases.json": {
+      "sha256": "73824d5bb9ecca7510a71927217af7ebfaa4f6f4d3cd7beb05c3e7e6ebbb9ac4",
+      "changes": [
+        {
+          "index": 83,
+          "before": {
+            "ref": "40:28",
+            "word": 9,
+            "pieces": [
+              {
+                "anchor": "कहा, क्या तुम एक",
+                "text": "क्या तुम"
+              },
+              {
+                "anchor": "इसलिए मार डालोगे कि",
+                "text": "मार डालोगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "40:28",
+            "word": 9,
+            "pieces": [
+              {
+                "anchor": "कहा, “क्या तुम एक",
+                "text": "क्या तुम"
+              },
+              {
+                "anchor": "इसलिए मार डालोगे कि",
+                "text": "मार डालोगे"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-deep-review-2026-12-08/note-cases.json": {
+      "sha256": "f370e5c561e004f0249d1ea848849335add0c17eb20e281746ad1657fe82d412",
+      "changes": [
+        {
+          "index": 17,
+          "before": {
+            "ref": "40:50",
+            "word": 1,
+            "base": "उन्होंने कहा",
+            "context": "वे कहेंगे",
+            "noteContains": "जहन्नम के पहरेदार"
+          },
+          "after": {
+            "ref": "40:50",
+            "word": 1,
+            "base": "उन्होंने कहा",
+            "context": "पहरेदार पूछेंगे",
+            "noteContains": "जहन्नम के पहरेदार"
+          }
+        },
+        {
+          "index": 18,
+          "before": {
+            "ref": "40:50",
+            "word": 7,
+            "base": "उन्होंने कहा",
+            "context": "वे कहेंगे",
+            "noteContains": "आग में पड़े लोग"
+          },
+          "after": {
+            "ref": "40:50",
+            "word": 7,
+            "base": "उन्होंने कहा",
+            "context": "आग में पड़े लोग कहेंगे",
+            "noteContains": "आग में पड़े लोग"
+          }
+        },
+        {
+          "index": 19,
+          "before": {
+            "ref": "40:50",
+            "word": 9,
+            "base": "उन्होंने कहा",
+            "context": "वे कहेंगे",
+            "noteContains": "जहन्नम के पहरेदार"
+          },
+          "after": {
+            "ref": "40:50",
+            "word": 9,
+            "base": "उन्होंने कहा",
+            "context": "पहरेदार कहेंगे",
+            "noteContains": "जहन्नम के पहरेदार"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-deep-review-2026-12-08/reverse-cases.json": {
+      "sha256": "a4f4a7622a6ea9499ee6603ea8b3d06b32df9568d8185f436811e6d86b15cee5",
+      "changes": [
+        {
+          "index": 94,
+          "before": {
+            "ref": "40:28",
+            "word": 9,
+            "anchor": "कहा, क्या तुम एक",
+            "text": "क्या तुम"
+          },
+          "after": {
+            "ref": "40:28",
+            "word": 9,
+            "anchor": "कहा, “क्या तुम एक",
+            "text": "क्या तुम"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-fresh-reread-2026-12-09/native-card-cases.json": {
+      "sha256": "d5987ebd22c8f9be5da5a7bda103558ae22cf278624375e4dd3365b8d54144f5",
+      "changes": [
+        {
+          "index": 57,
+          "before": {
+            "ref": "40:37",
+            "word": 8,
+            "base": "मैं उसे ज़रूर समझता हूँ",
+            "context": "मैं तो उसे समझता हूँ",
+            "noteContains": "झूठा"
+          },
+          "after": {
+            "ref": "40:37",
+            "word": 8,
+            "base": "मैं उसे समझता हूँ",
+            "context": "मैं मूसा को समझता हूँ",
+            "noteContains": "फ़िरऔन यहाँ मूसा का ज़िक्र कर रहा है"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-fresh-reread-2026-12-09/native-literal-cases.json": {
+      "sha256": "b9a7f6ddd3ff0c9f0ca36b3e98ed0ddb468e74ed579bd5149a2bdd742cc06e99",
+      "changes": [
+        {
+          "index": 78,
+          "before": {
+            "ref": "40:37",
+            "word": 8,
+            "pieces": [
+              {
+                "anchor": "और मैं तो उसे",
+                "text": "मैं तो उसे"
+              },
+              {
+                "anchor": "समझता हूँ",
+                "text": "समझता हूँ"
+              }
+            ]
+          },
+          "after": {
+            "ref": "40:37",
+            "word": 8,
+            "pieces": [
+              {
+                "anchor": "और मैं तो मूसा को",
+                "text": "मैं तो मूसा को"
+              },
+              {
+                "anchor": "समझता हूँ",
+                "text": "समझता हूँ"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-24-fresh-reread-2026-12-09/native-reverse-cases.json": {
+      "sha256": "8edd38822c2770e5f6029435bb0e178c5f8864e4726f9443270a463269272306",
+      "changes": [
+        {
+          "index": 106,
+          "before": {
+            "ref": "40:37",
+            "word": 7,
+            "anchor": "और मैं तो उसे",
+            "text": "मैं"
+          },
+          "after": {
+            "ref": "40:37",
+            "word": 7,
+            "anchor": "और मैं तो मूसा को",
+            "text": "मैं"
+          }
+        },
+        {
+          "index": 107,
+          "before": {
+            "ref": "40:37",
+            "word": 7,
+            "anchor": "और मैं तो उसे",
+            "text": "तो"
+          },
+          "after": {
+            "ref": "40:37",
+            "word": 7,
+            "anchor": "और मैं तो मूसा को",
+            "text": "तो"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-25-26-review/literal-cases.json": {
+      "sha256": "92eaae844ff6b88a71c8ff4cf04652f948b0e54cb8884f4e6e3b2a0d4d2c7c40",
+      "changes": [
+        {
+          "index": 237,
+          "before": {
+            "ref": "43:59",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "वह तो बस एक बंदे",
+                "text": "तो बस"
+              }
+            ]
+          },
+          "after": {
+            "ref": "43:59",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "ईसा तो बस एक बंदे",
+                "text": "तो बस"
+              }
+            ]
+          }
+        },
+        {
+          "index": 238,
+          "before": {
+            "ref": "43:59",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "वह तो बस एक बंदे",
+                "text": "वह"
+              }
+            ]
+          },
+          "after": {
+            "ref": "43:59",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "ईसा तो बस एक बंदे",
+                "text": "ईसा"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-25-26-review/note-cases.json": {
+      "sha256": "ecdc973e20bd371bba6335bff2053c824556c07ef1afce3860fa734349d724f1",
+      "changes": [
+        {
+          "index": 73,
+          "before": {
+            "ref": "47:16",
+            "word": 15,
+            "base": "उसने कहा",
+            "context": "उन्होंने कहा था",
+            "noteContains": "आदर वाला"
+          },
+          "after": {
+            "ref": "47:16",
+            "word": 15,
+            "base": "उसने कहा",
+            "context": "नबी ने कहा था",
+            "noteContains": "अभी नबी से सुनी थीं"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-26-deep-review-2026-12-09/literal-cases.json": {
+      "sha256": "4326584fd5e0c28b8568760b60fa95fe6323772f8a081dc00c91dda3995643f3",
+      "changes": [
+        {
+          "index": 4,
+          "before": {
+            "ref": "46:10",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "कहो, सोचो तो, अगर",
+                "text": "सोचो तो"
+              }
+            ]
+          },
+          "after": {
+            "ref": "46:10",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "कहो, “सोचो तो, अगर",
+                "text": "सोचो तो"
+              }
+            ]
+          }
+        },
+        {
+          "index": 60,
+          "before": {
+            "ref": "47:22",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "अगर हुकूमत पाओ",
+                "text": "हुकूमत पाओ"
+              },
+              {
+                "anchor": "क्या तुमसे यह",
+                "text": "तुम"
+              }
+            ]
+          },
+          "after": {
+            "ref": "47:22",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "अगर मुँह फेर लो",
+                "text": "मुँह फेर लो"
+              },
+              {
+                "anchor": "क्या तुमसे यह",
+                "text": "तुम"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-26-deep-review-2026-12-09/note-cases.json": {
+      "sha256": "78cc3d0ee62fa1927b5ae2d8c23352b0404015e90c02fbb509478f2eeb3c436a",
+      "changes": [
+        {
+          "index": 56,
+          "before": {
+            "ref": "47:22",
+            "word": 4,
+            "base": "तुम सत्ता सँभालो / मुँह फेरो",
+            "context": "तुम हुकूमत पाओ",
+            "noteContains": "मुँह फेरना भी"
+          },
+          "after": {
+            "ref": "47:22",
+            "word": 4,
+            "base": "तुम मुँह फेरो या सत्ता सँभालो",
+            "context": "तुम मुँह फेर लो",
+            "noteContains": "दूसरी व्याख्या में इसका अर्थ सत्ता सँभालना"
+          }
+        },
+        {
+          "index": 144,
+          "before": {
+            "ref": "50:15",
+            "word": 1,
+            "base": "क्या हम थक गए / असमर्थ रहे",
+            "context": "तो क्या हमारे बस में नहीं था",
+            "noteContains": "दोबारा पैदा करने"
+          },
+          "after": {
+            "ref": "50:15",
+            "word": 1,
+            "base": "क्या हम थक गए या असमर्थ रहे",
+            "context": "तो क्या हम थक गए",
+            "noteContains": "दोबारा पैदा करने"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-26-deep-review-2026-12-09/reverse-cases.json": {
+      "sha256": "31491f5ed916aaa765d141d5c6059cf9c7428e0b9892dce4987154be6e5a62e5",
+      "changes": [
+        {
+          "index": 3,
+          "before": {
+            "ref": "46:10",
+            "word": 2,
+            "anchor": "कहो, सोचो तो, अगर",
+            "text": "सोचो"
+          },
+          "after": {
+            "ref": "46:10",
+            "word": 2,
+            "anchor": "कहो, “सोचो तो, अगर",
+            "text": "सोचो"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-28-focused-audit-2026-12-06/literal-cases.json": {
+      "sha256": "c6419e7f9075bf78882bf7333ab978bd7417015e245fa29c1b6ca3729ce16441",
+      "changes": [
+        {
+          "index": 25,
+          "before": {
+            "ref": "51:40",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो हमने उसे",
+                "text": "हमने"
+              },
+              {
+                "anchor": "फिर उन्हें समंदर",
+                "text": "फिर उन्हें"
+              },
+              {
+                "anchor": "फेंक दिया",
+                "text": "फेंक दिया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "51:40",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो हमने फ़िरऔन को",
+                "text": "हमने"
+              },
+              {
+                "anchor": "फिर उन्हें समंदर",
+                "text": "फिर उन्हें"
+              },
+              {
+                "anchor": "फेंक दिया",
+                "text": "फेंक दिया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 182,
+          "before": {
+            "ref": "53:13",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "उन्होंने उसे एक और बार",
+                "text": "उन्होंने उसे"
+              },
+              {
+                "anchor": "बार देखा",
+                "text": "देखा"
+              }
+            ]
+          },
+          "after": {
+            "ref": "53:13",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "नबी ने जिब्रील को एक और बार",
+                "text": "नबी ने जिब्रील को"
+              },
+              {
+                "anchor": "बार देखा",
+                "text": "देखा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 335,
+          "before": {
+            "ref": "54:37",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "और यक़ीनन उन्होंने उनके",
+                "text": "उन्होंने"
+              },
+              {
+                "anchor": "को अपने हवाले कराने",
+                "text": "अपने"
+              },
+              {
+                "anchor": "को अपने हवाले कराने",
+                "text": "हवाले कराने"
+              },
+              {
+                "anchor": "उन पर ज़ोर डाला",
+                "text": "उन पर ज़ोर डाला"
+              }
+            ]
+          },
+          "after": {
+            "ref": "54:37",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "और यक़ीनन क़ौम के लोगों ने लूत के",
+                "text": "क़ौम के लोगों ने"
+              },
+              {
+                "anchor": "को अपने हवाले कराने",
+                "text": "अपने"
+              },
+              {
+                "anchor": "को अपने हवाले कराने",
+                "text": "हवाले कराने"
+              },
+              {
+                "anchor": "उन पर ज़ोर डाला",
+                "text": "उन पर ज़ोर डाला"
+              }
+            ]
+          }
+        },
+        {
+          "index": 337,
+          "before": {
+            "ref": "54:37",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उन्होंने उनके मेहमानों को",
+                "text": "उनके मेहमानों"
+              }
+            ]
+          },
+          "after": {
+            "ref": "54:37",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "क़ौम के लोगों ने लूत के मेहमानों को",
+                "text": "लूत के मेहमानों"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1065,
+          "before": {
+            "ref": "59:9",
+            "word": 11,
+            "pieces": [
+              {
+                "anchor": "और जो उन्हें दिया गया",
+                "text": "और"
+              },
+              {
+                "anchor": "महसूस नहीं करते",
+                "text": "नहीं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "59:9",
+            "word": 11,
+            "pieces": [
+              {
+                "anchor": "और जो हिजरत करके आने वालों को दिया गया",
+                "text": "और"
+              },
+              {
+                "anchor": "महसूस नहीं करते",
+                "text": "नहीं"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1068,
+          "before": {
+            "ref": "59:9",
+            "word": 16,
+            "pieces": [
+              {
+                "anchor": "और जो उन्हें दिया गया",
+                "text": "जो"
+              },
+              {
+                "anchor": "दिया गया उसके बारे में",
+                "text": "उसके बारे में"
+              }
+            ]
+          },
+          "after": {
+            "ref": "59:9",
+            "word": 16,
+            "pieces": [
+              {
+                "anchor": "और जो हिजरत करके आने वालों को दिया गया",
+                "text": "जो"
+              },
+              {
+                "anchor": "दिया गया उसके बारे में",
+                "text": "उसके बारे में"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1069,
+          "before": {
+            "ref": "59:9",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "जो उन्हें दिया गया",
+                "text": "उन्हें दिया गया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "59:9",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "जो हिजरत करके आने वालों को दिया गया",
+                "text": "हिजरत करके आने वालों को दिया गया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1092,
+          "before": {
+            "ref": "59:12",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उनके साथ ये नहीं निकलेंगे",
+                "text": "ये"
+              },
+              {
+                "anchor": "उनके साथ ये नहीं निकलेंगे",
+                "text": "निकलेंगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "59:12",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उनके साथ ईमान का दिखावा करने वाले नहीं निकलेंगे",
+                "text": "ईमान का दिखावा करने वाले"
+              },
+              {
+                "anchor": "उनके साथ ईमान का दिखावा करने वाले नहीं निकलेंगे",
+                "text": "निकलेंगे"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1249,
+          "before": {
+            "ref": "60:10",
+            "word": 28,
+            "pieces": [
+              {
+                "anchor": "उन्हें वह माल दे दो जो",
+                "text": "वह माल"
+              },
+              {
+                "anchor": "वह माल दे दो जो",
+                "text": "जो"
+              }
+            ]
+          },
+          "after": {
+            "ref": "60:10",
+            "word": 28,
+            "pieces": [
+              {
+                "anchor": "उन मर्दों को वह माल दे दो जो",
+                "text": "वह माल"
+              },
+              {
+                "anchor": "वह माल दे दो जो",
+                "text": "जो"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1252,
+          "before": {
+            "ref": "60:10",
+            "word": 37,
+            "pieces": [
+              {
+                "anchor": "उन्हें उनके मेहर दे दो",
+                "text": "उनके मेहर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "60:10",
+            "word": 37,
+            "pieces": [
+              {
+                "anchor": "इन औरतों को उनके मेहर दे दो",
+                "text": "उनके मेहर"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-28-focused-audit-2026-12-06/note-cases.json": {
+      "sha256": "5ac8ca892873355f2cc23cb3a40a18df7eda015904ec9d9dbe6c2d2cc6a10729",
+      "changes": [
+        {
+          "index": 77,
+          "before": {
+            "ref": "53:13",
+            "word": 2,
+            "base": "उन्होंने उसे देखा",
+            "context": "उन्होंने उसे देखा",
+            "noteContains": "दिल से देखने की दूसरी व्याख्या"
+          },
+          "after": {
+            "ref": "53:13",
+            "word": 2,
+            "base": "उन्होंने उसे देखा",
+            "context": "नबी ने जिब्रील को देखा",
+            "noteContains": "दिल से देखने की दूसरी व्याख्या"
+          }
+        },
+        {
+          "index": 487,
+          "before": {
+            "ref": "59:9",
+            "word": 17,
+            "base": "उन्हें दिया गया",
+            "context": "उन्हें दिया गया",
+            "noteContains": "आने वाले मुहाजिरों से"
+          },
+          "after": {
+            "ref": "59:9",
+            "word": 17,
+            "base": "उन्हें दिया गया",
+            "context": "हिजरत करके आने वालों को दिया गया",
+            "noteContains": "माल पाने वाले हिजरत करके आए लोग"
+          }
+        },
+        {
+          "index": 513,
+          "before": {
+            "ref": "59:12",
+            "word": 4,
+            "base": "वे निकलेंगे",
+            "context": "ये निकलेंगे",
+            "noteContains": "वादा करने वाले मुनाफ़िक़ों"
+          },
+          "after": {
+            "ref": "59:12",
+            "word": 4,
+            "base": "वे निकलेंगे",
+            "context": "ईमान का दिखावा करने वाले निकलेंगे",
+            "noteContains": "साथ निकलने का वादा करने वाले"
+          }
+        },
+        {
+          "index": 542,
+          "before": {
+            "ref": "59:16",
+            "word": 8,
+            "base": "उसने इनकार किया",
+            "context": "उसने इनकार कर दिया",
+            "noteContains": "कर्ता यहाँ उकसावे में आया इंसान"
+          },
+          "after": {
+            "ref": "59:16",
+            "word": 8,
+            "base": "उसने इनकार किया",
+            "context": "इंसान ने इनकार कर दिया",
+            "noteContains": "इंसान के इनकार"
+          }
+        },
+        {
+          "index": 673,
+          "before": {
+            "ref": "62:7",
+            "word": 2,
+            "base": "वे उसकी चाह करते हैं",
+            "context": "वे उसकी चाह करेंगे",
+            "noteContains": "पिछली आयत की मौत"
+          },
+          "after": {
+            "ref": "62:7",
+            "word": 2,
+            "base": "वे उसकी चाह करते हैं",
+            "context": "वे मौत की चाह करेंगे",
+            "noteContains": "मौत की चाह"
+          }
+        },
+        {
+          "index": 778,
+          "before": {
+            "ref": "66:3",
+            "word": 11,
+            "base": "और उसे जानकारी दे दी",
+            "context": "और उन्हें ख़बर दे दी",
+            "noteContains": "वह नबी हैं"
+          },
+          "after": {
+            "ref": "66:3",
+            "word": 11,
+            "base": "और उसे जानकारी दे दी",
+            "context": "और नबी को ख़बर दे दी",
+            "noteContains": "नबी को बता दिया"
+          }
+        },
+        {
+          "index": 780,
+          "before": {
+            "ref": "66:3",
+            "word": 20,
+            "base": "उसने उसे बताया",
+            "context": "उन्होंने उसे बताई",
+            "noteContains": "स्त्री कर्म का हा"
+          },
+          "after": {
+            "ref": "66:3",
+            "word": 20,
+            "base": "उसने उसे बताया",
+            "context": "नबी ने अपनी उस बीवी को बताया",
+            "noteContains": "उसी बीवी से बात की"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-28-focused-audit-2026-12-06/reverse-cases.json": {
+      "sha256": "5647d6f4525ee2745232de9591a6b46c9316836875fc765df7f226a168c59d93",
+      "changes": [
+        {
+          "index": 95,
+          "before": {
+            "ref": "53:13",
+            "anchor": "उन्होंने उसे एक और बार",
+            "text": "उसे",
+            "word": 2
+          },
+          "after": {
+            "ref": "53:13",
+            "anchor": "नबी ने जिब्रील को एक और बार",
+            "text": "जिब्रील को",
+            "word": 2
+          }
+        },
+        {
+          "index": 216,
+          "before": {
+            "ref": "54:37",
+            "anchor": "उनके मेहमानों को",
+            "text": "मेहमानों",
+            "word": 4
+          },
+          "after": {
+            "ref": "54:37",
+            "anchor": "लूत के मेहमानों को",
+            "text": "मेहमानों",
+            "word": 4
+          }
+        },
+        {
+          "index": 846,
+          "before": {
+            "ref": "59:9",
+            "anchor": "जो उन्हें दिया गया",
+            "text": "जो",
+            "word": 16
+          },
+          "after": {
+            "ref": "59:9",
+            "anchor": "जो हिजरत करके आने वालों को दिया गया",
+            "text": "जो",
+            "word": 16
+          }
+        },
+        {
+          "index": 847,
+          "before": {
+            "ref": "59:9",
+            "anchor": "जो उन्हें दिया गया",
+            "text": "उन्हें",
+            "word": 17
+          },
+          "after": {
+            "ref": "59:9",
+            "anchor": "जो हिजरत करके आने वालों को दिया गया",
+            "text": "हिजरत करके आने वालों को",
+            "word": 17
+          }
+        },
+        {
+          "index": 879,
+          "before": {
+            "ref": "59:12",
+            "anchor": "उनके साथ ये नहीं निकलेंगे",
+            "text": "नहीं",
+            "word": 3
+          },
+          "after": {
+            "ref": "59:12",
+            "anchor": "उनके साथ ईमान का दिखावा करने वाले नहीं निकलेंगे",
+            "text": "नहीं",
+            "word": 3
+          }
+        },
+        {
+          "index": 880,
+          "before": {
+            "ref": "59:12",
+            "anchor": "उनके साथ ये नहीं निकलेंगे",
+            "text": "ये",
+            "word": 4
+          },
+          "after": {
+            "ref": "59:12",
+            "anchor": "उनके साथ ईमान का दिखावा करने वाले नहीं निकलेंगे",
+            "text": "ईमान का दिखावा करने वाले",
+            "word": 4
+          }
+        },
+        {
+          "index": 915,
+          "before": {
+            "ref": "59:16",
+            "anchor": "फिर जब उसने इनकार कर दिया",
+            "text": "उसने",
+            "word": 8
+          },
+          "after": {
+            "ref": "59:16",
+            "anchor": "फिर जब इंसान ने इनकार कर दिया",
+            "text": "इंसान ने",
+            "word": 8
+          }
+        },
+        {
+          "index": 1036,
+          "before": {
+            "ref": "60:10",
+            "anchor": "उन्हें उनके मेहर दे दो",
+            "text": "मेहर",
+            "word": 37
+          },
+          "after": {
+            "ref": "60:10",
+            "anchor": "इन औरतों को उनके मेहर दे दो",
+            "text": "मेहर",
+            "word": 37
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-deep-review-2026-12-08/reviewer-a-literal-cases.json": {
+      "sha256": "1517afba3ed10d0ff4638963bcf4f9b96d47a7a9badb039af5ab9094ee6dde7a",
+      "changes": [
+        {
+          "index": 1,
+          "before": {
+            "ref": "51:40",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो हमने उसे",
+                "text": "तो हमने उसे"
+              },
+              {
+                "anchor": "फौजों को पकड़ा",
+                "text": "पकड़ा"
+              }
+            ]
+          },
+          "after": {
+            "ref": "51:40",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो हमने फ़िरऔन को",
+                "text": "तो हमने फ़िरऔन को"
+              },
+              {
+                "anchor": "फौजों को पकड़ा",
+                "text": "पकड़ा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2,
+          "before": {
+            "ref": "51:40",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो हमने उसे",
+                "text": "हमने"
+              },
+              {
+                "anchor": "फिर उन्हें समंदर",
+                "text": "फिर उन्हें"
+              },
+              {
+                "anchor": "में फेंक दिया",
+                "text": "फेंक दिया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "51:40",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो हमने फ़िरऔन को",
+                "text": "हमने"
+              },
+              {
+                "anchor": "फिर उन्हें समंदर",
+                "text": "फिर उन्हें"
+              },
+              {
+                "anchor": "में फेंक दिया",
+                "text": "फेंक दिया"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-deep-review-2026-12-08/reviewer-a-reverse-cases.json": {
+      "sha256": "bf4a30db7edd3578c5ebb4da71b187c664922fe2054774219d5f7bfa272012bf",
+      "changes": [
+        {
+          "index": 2,
+          "before": {
+            "ref": "51:40",
+            "word": 1,
+            "anchor": "तो हमने उसे",
+            "text": "तो"
+          },
+          "after": {
+            "ref": "51:40",
+            "word": 1,
+            "anchor": "तो हमने फ़िरऔन को",
+            "text": "तो"
+          }
+        },
+        {
+          "index": 3,
+          "before": {
+            "ref": "51:40",
+            "word": 1,
+            "anchor": "तो हमने उसे",
+            "text": "हमने"
+          },
+          "after": {
+            "ref": "51:40",
+            "word": 1,
+            "anchor": "तो हमने फ़िरऔन को",
+            "text": "हमने"
+          }
+        },
+        {
+          "index": 4,
+          "before": {
+            "ref": "51:40",
+            "word": 1,
+            "anchor": "तो हमने उसे",
+            "text": "उसे"
+          },
+          "after": {
+            "ref": "51:40",
+            "word": 1,
+            "anchor": "तो हमने फ़िरऔन को",
+            "text": "फ़िरऔन को"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-deep-review-2026-12-08/reviewer-b-literal-cases.json": {
+      "sha256": "85678fd96fce19e48d061bfc0f85bdf6eb3392190ed0468633e139c683f79ed6",
+      "changes": [
+        {
+          "index": 22,
+          "before": {
+            "ref": "56:87",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "उसे लौटा देते, अगर",
+                "text": "उसे लौटा देते"
+              }
+            ]
+          },
+          "after": {
+            "ref": "56:87",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "उसकी जान लौटा देते, अगर",
+                "text": "उसकी जान लौटा देते"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-deep-review-2026-12-08/reviewer-b-note-cases.json": {
+      "sha256": "7d8dfa6643fa98fc6323148962600662165f77bcb7b8d4a24eb7d35beebf6884",
+      "changes": [
+        {
+          "index": 16,
+          "before": {
+            "ref": "56:87",
+            "word": 1,
+            "base": "तुम उसे लौटाते हो",
+            "context": "उसे लौटा देते",
+            "noteContains": "सवाल यहाँ पूरा होता है"
+          },
+          "after": {
+            "ref": "56:87",
+            "word": 1,
+            "base": "तुम उसे लौटाते हो",
+            "context": "उसकी जान लौटा देते",
+            "noteContains": "जान को लौटाने का सवाल"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-second-review-2026-12-08/reviewer-a-literal-cases.json": {
+      "sha256": "55c698f2632ce7dfac94abfe3b984f93e1b8ae853acbac7b9b41721e64d5b5b5",
+      "changes": [
+        {
+          "index": 1,
+          "before": {
+            "ref": "51:39",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो उसने अपनी ताक़त",
+                "text": "उसने"
+              },
+              {
+                "anchor": "और कहा, “जादूगर",
+                "text": "और कहा"
+              }
+            ]
+          },
+          "after": {
+            "ref": "51:39",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "तो फ़िरऔन ने अपनी ताक़त",
+                "text": "फ़िरऔन ने"
+              },
+              {
+                "anchor": "और कहा, “जादूगर",
+                "text": "और कहा"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-27-second-review-2026-12-08/reviewer-a-reverse-cases.json": {
+      "sha256": "b7bfac956b5ccb4272d98a1bd9e6dbd49bf7d76fc8638685de187f8305917ccd",
+      "changes": [
+        {
+          "index": 2,
+          "before": {
+            "ref": "51:39",
+            "word": 1,
+            "anchor": "तो उसने अपनी ताक़त",
+            "text": "उसने"
+          },
+          "after": {
+            "ref": "51:39",
+            "word": 1,
+            "anchor": "तो फ़िरऔन ने अपनी ताक़त",
+            "text": "फ़िरऔन ने"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-28-followup-2026-12-08/literal-cases.json": {
+      "sha256": "05e0bd261c8ad2fa4c94304c68bff725e1173a29357a4c6847c4dda139a3e8d5",
+      "changes": [
+        {
+          "index": 24,
+          "before": {
+            "ref": "66:3",
+            "word": 11,
+            "pieces": [
+              {
+                "anchor": "दी और अल्लाह ने उन्हें",
+                "text": "और"
+              },
+              {
+                "anchor": "अल्लाह ने उन्हें उस बात की",
+                "text": "उन्हें"
+              },
+              {
+                "anchor": "उस बात की ख़बर दे दी",
+                "text": "ख़बर दे दी"
+              }
+            ]
+          },
+          "after": {
+            "ref": "66:3",
+            "word": 11,
+            "pieces": [
+              {
+                "anchor": "दी और अल्लाह ने नबी को",
+                "text": "और"
+              },
+              {
+                "anchor": "अल्लाह ने नबी को उस बात की",
+                "text": "नबी को"
+              },
+              {
+                "anchor": "उस बात की ख़बर दे दी",
+                "text": "ख़बर दे दी"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-28-followup-2026-12-08/reverse-cases.json": {
+      "sha256": "9ab9a6754eee03e5efb22ca95e707f7cdc8b6fefe11414d4ade9bc6f00ef7afe",
+      "changes": [
+        {
+          "index": 25,
+          "before": {
+            "ref": "66:3",
+            "word": 11,
+            "anchor": "अल्लाह ने उन्हें उस बात की",
+            "text": "उन्हें"
+          },
+          "after": {
+            "ref": "66:3",
+            "word": 11,
+            "anchor": "अल्लाह ने नबी को उस बात की",
+            "text": "नबी को"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-29-30-review/literal-cases.json": {
+      "sha256": "dc4a31b8dda5dbb35a08d8205f89dc108a8c743a548edded2fcb768581ee1088",
+      "changes": [
+        {
+          "index": 101,
+          "before": {
+            "ref": "67:16",
+            "word": 9,
+            "pieces": [
+              {
+                "anchor": "और अचानक वह",
+                "text": "और अचानक"
+              }
+            ]
+          },
+          "after": {
+            "ref": "67:16",
+            "word": 9,
+            "pieces": [
+              {
+                "anchor": "और अचानक ज़मीन",
+                "text": "और अचानक"
+              }
+            ]
+          }
+        },
+        {
+          "index": 102,
+          "before": {
+            "ref": "67:16",
+            "word": 10,
+            "pieces": [
+              {
+                "anchor": "और अचानक वह",
+                "text": "वह"
+              }
+            ]
+          },
+          "after": {
+            "ref": "67:16",
+            "word": 10,
+            "pieces": [
+              {
+                "anchor": "और अचानक ज़मीन",
+                "text": "ज़मीन"
+              }
+            ]
+          }
+        },
+        {
+          "index": 282,
+          "before": {
+            "ref": "68:19",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "आफ़त उस पर आ पड़ी",
+                "text": "उस पर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "68:19",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "आफ़त उस बाग़ पर आ पड़ी",
+                "text": "उस बाग़ पर"
+              }
+            ]
+          }
+        },
+        {
+          "index": 283,
+          "before": {
+            "ref": "68:19",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "एक आफ़त उस पर",
+                "text": "एक आफ़त"
+              }
+            ]
+          },
+          "after": {
+            "ref": "68:19",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "एक आफ़त उस बाग़ पर",
+                "text": "एक आफ़त"
+              }
+            ]
+          }
+        },
+        {
+          "index": 286,
+          "before": {
+            "ref": "68:20",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो सुबह वह",
+                "text": "तो सुबह वह"
+              },
+              {
+                "anchor": "हो गया",
+                "text": "हो गया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "68:20",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो सुबह वह बाग़",
+                "text": "तो सुबह वह बाग़"
+              },
+              {
+                "anchor": "हो गया",
+                "text": "हो गया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 548,
+          "before": {
+            "ref": "69:20",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "सामना करना पड़ेगा",
+                "text": "सामना करना पड़ेगा"
+              }
+            ]
+          },
+          "after": {
+            "ref": "69:20",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "सामना करूँगा",
+                "text": "सामना करूँगा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1026,
+          "before": {
+            "ref": "73:16",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "तो हमने उसे बहुत",
+                "text": "तो हमने उसे"
+              },
+              {
+                "anchor": "पकड़ लिया।",
+                "text": "पकड़ लिया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "73:16",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "तो हमने फ़िरऔन को बहुत",
+                "text": "तो हमने फ़िरऔन को"
+              },
+              {
+                "anchor": "पकड़ लिया।",
+                "text": "पकड़ लिया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1141,
+          "before": {
+            "ref": "74:30",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "उस पर",
+                "text": "उस पर"
+              },
+              {
+                "anchor": "हैं",
+                "text": "हैं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "74:30",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "उस पर",
+                "text": "उस पर"
+              },
+              {
+                "anchor": "तैनात हैं",
+                "text": "तैनात हैं"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1165,
+          "before": {
+            "ref": "74:35",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "बेशक वह",
+                "text": "बेशक वह"
+              }
+            ]
+          },
+          "after": {
+            "ref": "74:35",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "बेशक वह आग",
+                "text": "बेशक वह आग"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1226,
+          "before": {
+            "ref": "75:16",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "इसे",
+                "text": "इसे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "75:16",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "क़ुरआन को",
+                "text": "क़ुरआन को"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1418,
+          "before": {
+            "ref": "77:50",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो इसके बाद",
+                "text": "तो"
+              },
+              {
+                "anchor": "वे किस बात पर",
+                "text": "किस"
+              },
+              {
+                "anchor": "वे किस बात पर",
+                "text": "पर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "77:50",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो इस क़ुरआन के बाद",
+                "text": "तो"
+              },
+              {
+                "anchor": "वे किस बात पर",
+                "text": "किस"
+              },
+              {
+                "anchor": "वे किस बात पर",
+                "text": "पर"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1419,
+          "before": {
+            "ref": "77:50",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "इसके बाद",
+                "text": "इसके बाद"
+              }
+            ]
+          },
+          "after": {
+            "ref": "77:50",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "इस क़ुरआन के बाद",
+                "text": "इस क़ुरआन के बाद"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1659,
+          "before": {
+            "ref": "79:20",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "फिर उन्होंने उसे",
+                "text": "फिर उन्होंने उसे"
+              },
+              {
+                "anchor": "निशानी दिखाई",
+                "text": "दिखाई"
+              }
+            ]
+          },
+          "after": {
+            "ref": "79:20",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "फिर मूसा ने फ़िरऔन को",
+                "text": "फिर मूसा ने फ़िरऔन को"
+              },
+              {
+                "anchor": "निशानी दिखाई",
+                "text": "दिखाई"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1662,
+          "before": {
+            "ref": "79:21",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो उसने झुठलाया",
+                "text": "तो उसने झुठलाया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "79:21",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "तो फ़िरऔन ने झुठलाया",
+                "text": "तो फ़िरऔन ने झुठलाया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1663,
+          "before": {
+            "ref": "79:21",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "तो उसने",
+                "text": "उसने"
+              },
+              {
+                "anchor": "और नाफ़रमानी की",
+                "text": "और नाफ़रमानी की"
+              }
+            ]
+          },
+          "after": {
+            "ref": "79:21",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "तो फ़िरऔन ने",
+                "text": "फ़िरऔन ने"
+              },
+              {
+                "anchor": "और नाफ़रमानी की",
+                "text": "और नाफ़रमानी की"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1689,
+          "before": {
+            "ref": "79:27",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उसने उसे बनाया",
+                "text": "उसने उसे बनाया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "79:27",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "अल्लाह ने उसे बनाया",
+                "text": "अल्लाह ने उसे बनाया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1842,
+          "before": {
+            "ref": "80:23",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "अभी तक उसने",
+                "text": "अभी तक"
+              },
+              {
+                "anchor": "पूरा नहीं किया",
+                "text": "नहीं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "80:23",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "अभी तक इंसान ने",
+                "text": "अभी तक"
+              },
+              {
+                "anchor": "पूरा नहीं किया",
+                "text": "नहीं"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1843,
+          "before": {
+            "ref": "80:23",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "अभी तक उसने",
+                "text": "उसने"
+              },
+              {
+                "anchor": "वह पूरा नहीं",
+                "text": "पूरा"
+              },
+              {
+                "anchor": "नहीं किया जिसका",
+                "text": "किया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "80:23",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "अभी तक इंसान ने",
+                "text": "इंसान ने"
+              },
+              {
+                "anchor": "वह पूरा नहीं",
+                "text": "पूरा"
+              },
+              {
+                "anchor": "नहीं किया जिसका",
+                "text": "किया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1844,
+          "before": {
+            "ref": "80:23",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उसने वह पूरा",
+                "text": "वह"
+              },
+              {
+                "anchor": "किया जिसका अल्लाह",
+                "text": "जिसका"
+              }
+            ]
+          },
+          "after": {
+            "ref": "80:23",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "इंसान ने वह पूरा",
+                "text": "वह"
+              },
+              {
+                "anchor": "किया जिसका अल्लाह",
+                "text": "जिसका"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1899,
+          "before": {
+            "ref": "80:41",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "उन्हें ढक रही होगी",
+                "text": "उन्हें ढक रही होगी"
+              }
+            ]
+          },
+          "after": {
+            "ref": "80:41",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "उन्हें ढक रहा होगा",
+                "text": "उन्हें ढक रहा होगा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 1976,
+          "before": {
+            "ref": "81:23",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "उन्होंने उसे",
+                "text": "उन्होंने उसे"
+              },
+              {
+                "anchor": "देखा है",
+                "text": "देखा है"
+              }
+            ]
+          },
+          "after": {
+            "ref": "81:23",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "नबी ने जिब्रील को",
+                "text": "नबी ने जिब्रील को"
+              },
+              {
+                "anchor": "देखा है",
+                "text": "देखा है"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2188,
+          "before": {
+            "ref": "83:33",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "उन पर निगरान",
+                "text": "उन पर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "83:33",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "ईमान वालों पर निगरान",
+                "text": "ईमान वालों पर"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2361,
+          "before": {
+            "ref": "86:8",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "लाने की ताक़त",
+                "text": "की"
+              }
+            ]
+          },
+          "after": {
+            "ref": "86:8",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "करने की ताक़त",
+                "text": "की"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2362,
+          "before": {
+            "ref": "86:8",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "उसे वापस लाने",
+                "text": "उसे वापस लाने"
+              }
+            ]
+          },
+          "after": {
+            "ref": "86:8",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "इंसान को दोबारा ज़िंदा करने",
+                "text": "इंसान को दोबारा ज़िंदा करने"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2641,
+          "before": {
+            "ref": "91:14",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "लेकिन उन्होंने उसे झुठलाया",
+                "text": "उन्होंने"
+              },
+              {
+                "anchor": "और ऊँटनी की टाँगों की नसें काटकर उसे मार डाला",
+                "text": "और ऊँटनी की टाँगों की नसें काटकर उसे मार डाला"
+              }
+            ]
+          },
+          "after": {
+            "ref": "91:14",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "लेकिन उन्होंने रसूल को झुठलाया",
+                "text": "उन्होंने"
+              },
+              {
+                "anchor": "और ऊँटनी की टाँगों की नसें काटकर उसे मार डाला",
+                "text": "और ऊँटनी की टाँगों की नसें काटकर उसे मार डाला"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2720,
+          "before": {
+            "ref": "96:11",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "अगर वह सही",
+                "text": "वह"
+              },
+              {
+                "anchor": "हो",
+                "text": "हो"
+              }
+            ]
+          },
+          "after": {
+            "ref": "96:11",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "अगर वह नमाज़ पढ़ने वाला सही",
+                "text": "वह नमाज़ पढ़ने वाला"
+              },
+              {
+                "anchor": "हो",
+                "text": "हो"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2722,
+          "before": {
+            "ref": "96:13",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उसने",
+                "text": "उसने"
+              },
+              {
+                "anchor": "और मुँह फेर लिया",
+                "text": "और मुँह फेर लिया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "96:13",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "रोकने वाले ने",
+                "text": "रोकने वाले ने"
+              },
+              {
+                "anchor": "और मुँह फेर लिया",
+                "text": "और मुँह फेर लिया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 2732,
+          "before": {
+            "ref": "97:1",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "हमने",
+                "text": "हमने"
+              },
+              {
+                "anchor": "उसे उतारा",
+                "text": "उसे उतारा"
+              }
+            ]
+          },
+          "after": {
+            "ref": "97:1",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "हमने",
+                "text": "हमने"
+              },
+              {
+                "anchor": "क़ुरआन को उतारा",
+                "text": "क़ुरआन को उतारा"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-29-30-review/note-cases.json": {
+      "sha256": "14a1d0966c4fcbeeffee897f0320898811e22ee13bd6d1af91f7f6f7046bcc40",
+      "changes": [
+        {
+          "index": 76,
+          "before": {
+            "ref": "67:16",
+            "word": 10,
+            "base": "वह",
+            "context": "वह",
+            "noteContains": "हिया का सर्वनाम ज़मीन की ओर"
+          },
+          "after": {
+            "ref": "67:16",
+            "word": 10,
+            "base": "वह",
+            "context": "ज़मीन",
+            "noteContains": "हिलने वाली ज़मीन"
+          }
+        },
+        {
+          "index": 214,
+          "before": {
+            "ref": "68:19",
+            "word": 2,
+            "base": "उस पर",
+            "context": "उस पर",
+            "noteContains": "हा पिछले बाग़ की ओर"
+          },
+          "after": {
+            "ref": "68:19",
+            "word": 2,
+            "base": "उस पर",
+            "context": "उस बाग़ पर",
+            "noteContains": "आफ़त उनके बाग़ पर आई"
+          }
+        },
+        {
+          "index": 217,
+          "before": {
+            "ref": "68:20",
+            "word": 1,
+            "base": "तो सुबह वह हो गई",
+            "context": "तो सुबह वह हो गया",
+            "noteContains": "हिंदी में बाग़ के लिए हो गया"
+          },
+          "after": {
+            "ref": "68:20",
+            "word": 1,
+            "base": "फिर वह सुबह को हो गया",
+            "context": "तो सुबह वह बाग़ हो गया",
+            "noteContains": "उसी बाग़ की सुबह की हालत"
+          }
+        },
+        {
+          "index": 410,
+          "before": {
+            "ref": "69:20",
+            "word": 4,
+            "base": "मिलने / सामना करने वाला",
+            "context": "सामना करना पड़ेगा",
+            "noteContains": "अपने हिसाब का सामना"
+          },
+          "after": {
+            "ref": "69:20",
+            "word": 4,
+            "base": "मिलने / सामना करने वाला",
+            "context": "सामना करूँगा",
+            "noteContains": "अपने हिसाब के सामने आने"
+          }
+        },
+        {
+          "index": 855,
+          "before": {
+            "ref": "75:16",
+            "word": 6,
+            "base": "इसके साथ / इसके बारे में",
+            "context": "इसे",
+            "noteContains": "दूसरा बिही"
+          },
+          "after": {
+            "ref": "75:16",
+            "word": 6,
+            "base": "इसके साथ / इसके बारे में",
+            "context": "क़ुरआन को",
+            "noteContains": "दूसरी बार आए बिही"
+          }
+        },
+        {
+          "index": 1052,
+          "before": {
+            "ref": "77:50",
+            "word": 3,
+            "base": "उसके बाद",
+            "context": "इसके बाद",
+            "noteContains": "इस क़ुरआन की ओर"
+          },
+          "after": {
+            "ref": "77:50",
+            "word": 3,
+            "base": "उसके बाद",
+            "context": "इस क़ुरआन के बाद",
+            "noteContains": "इशारा क़ुरआन की ओर"
+          }
+        },
+        {
+          "index": 1292,
+          "before": {
+            "ref": "79:20",
+            "word": 1,
+            "base": "तो उसने उसे दिखाया",
+            "context": "फिर उन्होंने उसे दिखाई",
+            "noteContains": "दिखाने वाले मूसा और हु में जिसे दिखाई गई वह फ़िरऔन"
+          },
+          "after": {
+            "ref": "79:20",
+            "word": 1,
+            "base": "तो उसने उसे दिखाया",
+            "context": "फिर मूसा ने फ़िरऔन को दिखाई",
+            "noteContains": "आख़िर का सर्वनाम फ़िरऔन के लिए है"
+          }
+        },
+        {
+          "index": 1295,
+          "before": {
+            "ref": "79:21",
+            "word": 1,
+            "base": "तो उसने झुठलाया",
+            "context": "तो उसने झुठलाया",
+            "noteContains": "झुठलाने वाला फ़िरऔन"
+          },
+          "after": {
+            "ref": "79:21",
+            "word": 1,
+            "base": "तो उसने झुठलाया",
+            "context": "तो फ़िरऔन ने झुठलाया",
+            "noteContains": "झुठलाने वाला फ़िरऔन"
+          }
+        },
+        {
+          "index": 1322,
+          "before": {
+            "ref": "79:27",
+            "word": 6,
+            "base": "उसने उसे बनाया",
+            "context": "उसने उसे बनाया",
+            "noteContains": "बनाने वाला अल्लाह"
+          },
+          "after": {
+            "ref": "79:27",
+            "word": 6,
+            "base": "उसने उसे बनाया",
+            "context": "अल्लाह ने उसे बनाया",
+            "noteContains": "बनाने वाला अल्लाह"
+          }
+        },
+        {
+          "index": 1476,
+          "before": {
+            "ref": "80:23",
+            "word": 3,
+            "base": "वह पूरा करता है",
+            "context": "उसने पूरा किया",
+            "noteContains": "नकार अलग शब्द में है"
+          },
+          "after": {
+            "ref": "80:23",
+            "word": 3,
+            "base": "वह पूरा करता है",
+            "context": "इंसान ने पूरा किया",
+            "noteContains": "पिछले शब्द के नकार के साथ"
+          }
+        },
+        {
+          "index": 1532,
+          "before": {
+            "ref": "80:41",
+            "word": 1,
+            "base": "उन्हें ढकती है",
+            "context": "उन्हें ढक रही होगी",
+            "noteContains": "हा पिछले चेहरों की ओर"
+          },
+          "after": {
+            "ref": "80:41",
+            "word": 1,
+            "base": "उन्हें ढकती है",
+            "context": "उन्हें ढक रहा होगा",
+            "noteContains": "कालापन उन्हीं को ढक रहा होगा"
+          }
+        },
+        {
+          "index": 1609,
+          "before": {
+            "ref": "81:23",
+            "word": 2,
+            "base": "उसने उसे देखा",
+            "context": "उन्होंने उसे देखा है",
+            "noteContains": "नबी मुहम्मद के जिब्रील को देखने"
+          },
+          "after": {
+            "ref": "81:23",
+            "word": 2,
+            "base": "उसने उसे देखा",
+            "context": "नबी ने जिब्रील को देखा है",
+            "noteContains": "नबी मुहम्मद ने जिब्रील को देखा"
+          }
+        },
+        {
+          "index": 1856,
+          "before": {
+            "ref": "86:8",
+            "word": 3,
+            "base": "उसे वापस लाना",
+            "context": "उसे वापस लाने",
+            "noteContains": "पानी को उसके निकलने की जगह लौटाने"
+          },
+          "after": {
+            "ref": "86:8",
+            "word": 3,
+            "base": "उसे वापस लाना",
+            "context": "इंसान को दोबारा ज़िंदा करने",
+            "noteContains": "पानी को उसकी जगह लौटाने"
+          }
+        },
+        {
+          "index": 2086,
+          "before": {
+            "ref": "96:11",
+            "word": 3,
+            "base": "वह था / हो",
+            "context": "वह ... हो",
+            "noteContains": "नमाज़ पढ़ने वाला"
+          },
+          "after": {
+            "ref": "96:11",
+            "word": 3,
+            "base": "वह था / हो",
+            "context": "वह नमाज़ पढ़ने वाला हो",
+            "noteContains": "नमाज़ पढ़ने वाले बंदे"
+          }
+        },
+        {
+          "index": 2097,
+          "before": {
+            "ref": "97:1",
+            "word": 2,
+            "base": "हमने उसे उतारा",
+            "context": "हमने ... उसे उतारा",
+            "noteContains": "हू क़ुरआन"
+          },
+          "after": {
+            "ref": "97:1",
+            "word": 2,
+            "base": "हमने उसे उतारा",
+            "context": "हमने क़ुरआन को उतारा",
+            "noteContains": "सर्वनाम जुड़ा है। यहाँ वह क़ुरआन के लिए"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-29-30-review/reverse-cases.json": {
+      "sha256": "18861b348bc8e6a527770532d2d773b363976f119ed2a51f00a2231f635629f6",
+      "changes": [
+        {
+          "index": 128,
+          "before": {
+            "ref": "67:16",
+            "anchor": "और अचानक वह",
+            "text": "और अचानक",
+            "word": 9
+          },
+          "after": {
+            "ref": "67:16",
+            "anchor": "और अचानक ज़मीन",
+            "text": "और अचानक",
+            "word": 9
+          }
+        },
+        {
+          "index": 129,
+          "before": {
+            "ref": "67:16",
+            "anchor": "और अचानक वह",
+            "text": "वह",
+            "word": 10
+          },
+          "after": {
+            "ref": "67:16",
+            "anchor": "और अचानक ज़मीन",
+            "text": "ज़मीन",
+            "word": 10
+          }
+        },
+        {
+          "index": 355,
+          "before": {
+            "ref": "68:19",
+            "anchor": "आफ़त उस पर आ पड़ी",
+            "text": "उस पर",
+            "word": 2
+          },
+          "after": {
+            "ref": "68:19",
+            "anchor": "आफ़त उस बाग़ पर आ पड़ी",
+            "text": "उस बाग़ पर",
+            "word": 2
+          }
+        },
+        {
+          "index": 356,
+          "before": {
+            "ref": "68:19",
+            "anchor": "एक आफ़त उस पर",
+            "text": "एक",
+            "word": 3
+          },
+          "after": {
+            "ref": "68:19",
+            "anchor": "एक आफ़त उस बाग़ पर",
+            "text": "एक",
+            "word": 3
+          }
+        },
+        {
+          "index": 626,
+          "before": {
+            "ref": "69:20",
+            "anchor": "करना",
+            "text": "करना",
+            "word": 4
+          },
+          "after": {
+            "ref": "69:20",
+            "anchor": "करूँगा",
+            "text": "करूँगा",
+            "word": 4
+          }
+        },
+        {
+          "index": 1176,
+          "before": {
+            "ref": "75:16",
+            "word": 3,
+            "anchor": "इसके साथ अपनी ज़बान",
+            "text": "के साथ"
+          },
+          "after": {
+            "ref": "75:16",
+            "word": 3,
+            "anchor": "उसके साथ-साथ अपनी ज़बान",
+            "text": "साथ-साथ"
+          }
+        },
+        {
+          "index": 1358,
+          "before": {
+            "ref": "77:50",
+            "word": 3,
+            "anchor": "इसके बाद वे",
+            "text": "इसके"
+          },
+          "after": {
+            "ref": "77:50",
+            "word": 3,
+            "anchor": "इस क़ुरआन के बाद वे",
+            "text": "क़ुरआन"
+          }
+        },
+        {
+          "index": 1677,
+          "before": {
+            "ref": "79:20",
+            "anchor": "फिर उन्होंने उसे",
+            "text": "उन्होंने",
+            "word": 1
+          },
+          "after": {
+            "ref": "79:20",
+            "anchor": "फिर मूसा ने फ़िरऔन को",
+            "text": "मूसा ने",
+            "word": 1
+          }
+        },
+        {
+          "index": 1678,
+          "before": {
+            "ref": "79:20",
+            "anchor": "फिर उन्होंने उसे",
+            "text": "उसे",
+            "word": 1
+          },
+          "after": {
+            "ref": "79:20",
+            "anchor": "फिर मूसा ने फ़िरऔन को",
+            "text": "फ़िरऔन को",
+            "word": 1
+          }
+        },
+        {
+          "index": 1681,
+          "before": {
+            "ref": "79:21",
+            "anchor": "तो उसने",
+            "text": "उसने",
+            "word": 1
+          },
+          "after": {
+            "ref": "79:21",
+            "anchor": "तो फ़िरऔन ने",
+            "text": "फ़िरऔन ने",
+            "word": 1
+          }
+        },
+        {
+          "index": 1723,
+          "before": {
+            "ref": "79:27",
+            "anchor": "उसने उसे बनाया",
+            "text": "उसने",
+            "word": 6
+          },
+          "after": {
+            "ref": "79:27",
+            "anchor": "अल्लाह ने उसे बनाया",
+            "text": "अल्लाह ने",
+            "word": 6
+          }
+        },
+        {
+          "index": 1724,
+          "before": {
+            "ref": "79:27",
+            "anchor": "उसने उसे बनाया",
+            "text": "उसे",
+            "word": 6
+          },
+          "after": {
+            "ref": "79:27",
+            "anchor": "अल्लाह ने उसे बनाया",
+            "text": "उसे",
+            "word": 6
+          }
+        },
+        {
+          "index": 1947,
+          "before": {
+            "ref": "80:23",
+            "anchor": "अभी तक उसने",
+            "text": "अभी",
+            "word": 2
+          },
+          "after": {
+            "ref": "80:23",
+            "anchor": "अभी तक इंसान ने",
+            "text": "अभी",
+            "word": 2
+          }
+        },
+        {
+          "index": 1948,
+          "before": {
+            "ref": "80:23",
+            "anchor": "अभी तक उसने",
+            "text": "तक",
+            "word": 2
+          },
+          "after": {
+            "ref": "80:23",
+            "anchor": "अभी तक इंसान ने",
+            "text": "तक",
+            "word": 2
+          }
+        },
+        {
+          "index": 1950,
+          "before": {
+            "ref": "80:23",
+            "anchor": "अभी तक उसने",
+            "text": "उसने",
+            "word": 3
+          },
+          "after": {
+            "ref": "80:23",
+            "anchor": "अभी तक इंसान ने",
+            "text": "इंसान ने",
+            "word": 3
+          }
+        },
+        {
+          "index": 1951,
+          "before": {
+            "ref": "80:23",
+            "anchor": "उसने वह पूरा",
+            "text": "वह",
+            "word": 4
+          },
+          "after": {
+            "ref": "80:23",
+            "anchor": "इंसान ने वह पूरा",
+            "text": "वह",
+            "word": 4
+          }
+        },
+        {
+          "index": 2044,
+          "before": {
+            "ref": "80:41",
+            "anchor": "ढक रही होगी",
+            "text": "होगी",
+            "word": 1
+          },
+          "after": {
+            "ref": "80:41",
+            "anchor": "ढक रहा होगा",
+            "text": "होगा",
+            "word": 1
+          }
+        },
+        {
+          "index": 2158,
+          "before": {
+            "ref": "81:23",
+            "anchor": "उन्होंने उसे",
+            "text": "उन्होंने",
+            "word": 2
+          },
+          "after": {
+            "ref": "81:23",
+            "anchor": "नबी ने जिब्रील को",
+            "text": "नबी ने",
+            "word": 2
+          }
+        },
+        {
+          "index": 2159,
+          "before": {
+            "ref": "81:23",
+            "anchor": "उन्होंने उसे",
+            "text": "उसे",
+            "word": 2
+          },
+          "after": {
+            "ref": "81:23",
+            "anchor": "नबी ने जिब्रील को",
+            "text": "जिब्रील को",
+            "word": 2
+          }
+        },
+        {
+          "index": 2398,
+          "before": {
+            "ref": "83:33",
+            "anchor": "उन पर निगरान",
+            "text": "पर",
+            "word": 3
+          },
+          "after": {
+            "ref": "83:33",
+            "anchor": "ईमान वालों पर निगरान",
+            "text": "पर",
+            "word": 3
+          }
+        },
+        {
+          "index": 2542,
+          "before": {
+            "ref": "86:8",
+            "anchor": "लाने की ताक़त",
+            "text": "की",
+            "word": 2
+          },
+          "after": {
+            "ref": "86:8",
+            "anchor": "करने की ताक़त",
+            "text": "की",
+            "word": 2
+          }
+        },
+        {
+          "index": 2543,
+          "before": {
+            "ref": "86:8",
+            "anchor": "उसे वापस लाने",
+            "text": "उसे",
+            "word": 3
+          },
+          "after": {
+            "ref": "86:8",
+            "anchor": "इंसान को दोबारा ज़िंदा करने",
+            "text": "इंसान को",
+            "word": 3
+          }
+        },
+        {
+          "index": 2793,
+          "before": {
+            "ref": "91:14",
+            "word": 1,
+            "anchor": "लेकिन उन्होंने उसे झुठलाया",
+            "text": "उन्होंने"
+          },
+          "after": {
+            "ref": "91:14",
+            "word": 1,
+            "anchor": "लेकिन उन्होंने रसूल को झुठलाया",
+            "text": "उन्होंने"
+          }
+        },
+        {
+          "index": 2870,
+          "before": {
+            "ref": "96:13",
+            "word": 3,
+            "anchor": "अगर उसने झुठलाया",
+            "text": "उसने"
+          },
+          "after": {
+            "ref": "96:13",
+            "word": 3,
+            "anchor": "अगर रोकने वाले ने झुठलाया",
+            "text": "रोकने वाले ने"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-29-deep-review-2026-12-08/literal-cases.json": {
+      "sha256": "0db743bb7f4c484bd34e3c2ea0e55c8bf488b1ed833dd60381a5ef5766a960a1",
+      "changes": [
+        {
+          "index": 89,
+          "before": {
+            "ref": "77:32",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "बेशक वह महल",
+                "text": "बेशक वह"
+              }
+            ]
+          },
+          "after": {
+            "ref": "77:32",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "बेशक वह आग महल",
+                "text": "बेशक वह आग"
+              }
+            ]
+          }
+        },
+        {
+          "index": 90,
+          "before": {
+            "ref": "77:32",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "बेशक वह महल",
+                "text": "वह"
+              },
+              {
+                "anchor": "फेंकती है",
+                "text": "फेंकती है"
+              }
+            ]
+          },
+          "after": {
+            "ref": "77:32",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "बेशक वह आग महल",
+                "text": "वह आग"
+              },
+              {
+                "anchor": "फेंकती है",
+                "text": "फेंकती है"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-29-deep-review-2026-12-08/reverse-cases.json": {
+      "sha256": "0f3e8d2e17bae1f762fe63cfb47d297c67549000d01e47ce108dd3eb558cdcc1",
+      "changes": [
+        {
+          "index": 103,
+          "before": {
+            "ref": "77:32",
+            "word": 1,
+            "anchor": "बेशक वह महल",
+            "text": "वह"
+          },
+          "after": {
+            "ref": "77:32",
+            "word": 1,
+            "anchor": "बेशक वह आग महल",
+            "text": "वह आग"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-29-line-review-2026-12-08/full-text-cases.json": {
+      "sha256": "33d070d179fcfe42e3cd8e2e046b84be03e26e401dca50bfbc2c4dbdebb4da5b",
+      "changes": [
+        {
+          "index": 15,
+          "before": {
+            "ref": "73:16",
+            "text": "फिर फ़िरऔन ने रसूल की बात नहीं मानी, तो हमने उसे बहुत सख़्ती से पकड़ लिया।"
+          },
+          "after": {
+            "ref": "73:16",
+            "text": "फिर फ़िरऔन ने रसूल की बात नहीं मानी, तो हमने फ़िरऔन को बहुत सख़्ती से पकड़ लिया।"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-17-20-literal-cases.json": {
+      "sha256": "80d869badd499edd427c1063041e25d5810f2a0e8cad5ed689b683598d788f0a",
+      "changes": [
+        {
+          "index": 23,
+          "before": {
+            "ref": "21:26",
+            "word": 7,
+            "hindi": "वे बंदे हैं",
+            "base": "बंदे"
+          },
+          "after": {
+            "ref": "21:26",
+            "word": 7,
+            "hindi": "वे फ़रिश्ते बंदे हैं",
+            "base": "बंदे"
+          }
+        },
+        {
+          "index": 122,
+          "before": {
+            "ref": "22:15",
+            "word": 16,
+            "hindi": "अपना दम घोंट ले",
+            "base": "काट दे",
+            "noteContains": [
+              "व्यंग्यपूर्ण चुनौती"
+            ]
+          },
+          "after": {
+            "ref": "22:15",
+            "word": 16,
+            "hindi": "उसे काट भी दे",
+            "base": "काटना",
+            "noteContains": [
+              "यह विरोधी को चुनौती है"
+            ]
+          }
+        },
+        {
+          "index": 222,
+          "before": {
+            "ref": "23:27",
+            "word": 17,
+            "hindi": "जोड़ीदार",
+            "base": "दो जोड़ीदार / जोड़े के दो सदस्य"
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 17,
+            "hindi": "एक जोड़ा",
+            "base": "दो जोड़ीदार / जोड़े के दो सदस्य"
+          }
+        },
+        {
+          "index": 223,
+          "before": {
+            "ref": "23:27",
+            "word": 18,
+            "hindi": "दो-दो",
+            "base": "दो",
+            "noteContains": [
+              "दो अलग जोड़े नहीं"
+            ]
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 18,
+            "hindi": "दो जीव, यानी",
+            "base": "दो",
+            "noteContains": [
+              "जोड़े के दोनों सदस्यों"
+            ]
+          }
+        },
+        {
+          "index": 298,
+          "before": {
+            "ref": "23:110",
+            "word": 4,
+            "hindi": "उनके पीछे तुम भूल गए",
+            "noteContains": [
+              "ईमान वालों के जानबूझकर भुलाने"
+            ]
+          },
+          "after": {
+            "ref": "23:110",
+            "word": 4,
+            "hindi": "उनका मज़ाक उड़ाते-उड़ाते तुम भूल गए",
+            "noteContains": [
+              "मज़ाक उड़ाने वाले ख़ुद अल्लाह को याद करना भूल गए"
+            ]
+          }
+        },
+        {
+          "index": 399,
+          "before": {
+            "ref": "24:33",
+            "word": 46,
+            "hindi": "उनके मजबूर किए जाने उनके लिए",
+            "base": "उन औरतों के मजबूर किए जाने",
+            "noteContains": [
+              "मजबूर करने वाले को माफ़ी का वादा नहीं"
+            ],
+            "reverse": [
+              {
+                "anchor": "अल्लाह उनके लिए बहुत माफ़ करने वाला",
+                "text": "उनके लिए",
+                "word": 46
+              }
+            ]
+          },
+          "after": {
+            "ref": "24:33",
+            "word": 46,
+            "hindi": "उनके मजबूर किए जाने उन औरतों के लिए",
+            "base": "उन औरतों के मजबूर किए जाने",
+            "noteContains": [
+              "मजबूर करने वाले को माफ़ी का वादा नहीं"
+            ],
+            "reverse": [
+              {
+                "anchor": "अल्लाह उन औरतों के लिए बहुत माफ़ करने वाला",
+                "text": "उन औरतों के लिए",
+                "word": 46
+              }
+            ]
+          }
+        },
+        {
+          "index": 568,
+          "before": {
+            "ref": "25:32",
+            "word": 10,
+            "hindi": "इसी तरह उतारा गया",
+            "base": "इसी तरह",
+            "noteContains": [
+              "पिछले सवाल"
+            ]
+          },
+          "after": {
+            "ref": "25:32",
+            "word": 10,
+            "hindi": "इसे धीरे-धीरे उतारा गया",
+            "base": "इसी तरह",
+            "noteContains": [
+              "पिछले सवाल"
+            ]
+          }
+        },
+        {
+          "index": 573,
+          "before": {
+            "ref": "25:36",
+            "word": 8,
+            "hindi": "फिर हमने उन्हें तबाह कर दिया"
+          },
+          "after": {
+            "ref": "25:36",
+            "word": 8,
+            "hindi": "फिर हमने उन झुठलाने वालों को तबाह कर दिया"
+          }
+        },
+        {
+          "index": 946,
+          "before": {
+            "ref": "27:58",
+            "word": 2,
+            "hindi": "उन पर",
+            "reverse": [
+              {
+                "anchor": "उन पर बारिश",
+                "text": "पर",
+                "word": 2
+              }
+            ]
+          },
+          "after": {
+            "ref": "27:58",
+            "word": 2,
+            "hindi": "लूत की क़ौम के गुनाहगारों पर",
+            "reverse": [
+              {
+                "anchor": "लूत की क़ौम के गुनाहगारों पर बारिश",
+                "text": "पर",
+                "word": 2
+              }
+            ]
+          }
+        },
+        {
+          "index": 999,
+          "before": {
+            "ref": "27:72",
+            "word": 4,
+            "hindi": "चुका हो",
+            "base": "होना",
+            "noteContains": [
+              "किसी बात के होने की संभावना"
+            ],
+            "reverse": [
+              {
+                "anchor": "पास आ चुका हो",
+                "text": "चुका",
+                "word": 4
+              }
+            ]
+          },
+          "after": {
+            "ref": "27:72",
+            "word": 4,
+            "hindi": "चुका हो",
+            "base": "होना",
+            "noteContains": [
+              "किसी बात के होने की संभावना"
+            ],
+            "reverse": [
+              {
+                "anchor": "बिलकुल पीछे आ चुका हो",
+                "text": "चुका",
+                "word": 4
+              }
+            ]
+          }
+        },
+        {
+          "index": 1000,
+          "before": {
+            "ref": "27:72",
+            "word": 5,
+            "hindi": "पास आ",
+            "base": "पीछे आ पहुँचा",
+            "noteContains": [
+              "पीछे से पास आ पहुँचा हो"
+            ]
+          },
+          "after": {
+            "ref": "27:72",
+            "word": 5,
+            "hindi": "बिलकुल पीछे आ",
+            "base": "पीछे आ पहुँचा",
+            "noteContains": [
+              "ठीक पीछे आ पहुँची हो"
+            ]
+          }
+        },
+        {
+          "index": 1184,
+          "before": {
+            "ref": "28:38",
+            "word": 25,
+            "hindi": "उसे समझता हूँ",
+            "base": "यक़ीनन मैं उसे समझता हूँ",
+            "noteContains": [
+              "लाम"
+            ]
+          },
+          "after": {
+            "ref": "28:38",
+            "word": 25,
+            "hindi": "मूसा को समझता हूँ",
+            "base": "यक़ीनन मैं उसे समझता हूँ",
+            "noteContains": [
+              "फ़िरऔन का आरोप मूसा पर है"
+            ]
+          }
+        },
+        {
+          "index": 1429,
+          "before": {
+            "ref": "29:26",
+            "word": 2,
+            "hindi": "उन पर",
+            "base": "उसकी बात पर",
+            "noteContains": [
+              "लूत इबराहीम की बात पर ईमान लाए"
+            ]
+          },
+          "after": {
+            "ref": "29:26",
+            "word": 2,
+            "hindi": "इबराहीम पर",
+            "base": "उसकी बात पर",
+            "noteContains": [
+              "लूत ने इबराहीम का पैग़ाम सच्चा माना"
+            ]
+          }
+        },
+        {
+          "index": 1475,
+          "before": {
+            "ref": "29:37",
+            "word": 2,
+            "hindi": "तो उन्हें पकड़ लिया",
+            "base": "तो उन्हें पकड़ लिया",
+            "noteContains": [
+              "फ़ा"
+            ],
+            "reverse": [
+              {
+                "anchor": "झुठलाया, तो भूकंप",
+                "text": "तो",
+                "word": 2
+              }
+            ]
+          },
+          "after": {
+            "ref": "29:37",
+            "word": 2,
+            "hindi": "तो झुठलाने वालों को पकड़ लिया",
+            "base": "तो उन्हें पकड़ लिया",
+            "noteContains": [
+              "भूकंप ने उन लोगों को पकड़ा"
+            ],
+            "reverse": [
+              {
+                "anchor": "झुठलाया, तो भूकंप",
+                "text": "तो",
+                "word": 2
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

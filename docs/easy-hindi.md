@@ -1,5 +1,10 @@
 # Easy Hindi for the complete Quran
 
+[Version 1.3.101](easy-hindi-reviews/juz-20-30-clarity-2026-12-13.md) covers
+the 3,022 Easy Hindi paragraphs from 27:56 through 114:6. The review revises
+226 ayahs and checks the reader in both directions at two widths. The report
+distinguishes changes to the Hindi edition from imported word meanings.
+
 [Version 1.3.100](easy-hindi-reviews/juz-10-20-clarity-2026-12-13.md) covers
 all 2,185 Easy Hindi paragraphs from 8:41 through 29:45 and revises 145
 ayahs. The report also describes how the reader handles shared word meanings.
