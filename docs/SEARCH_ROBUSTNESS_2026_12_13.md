@@ -66,6 +66,12 @@ to avoid repeatedly comparing a long shared prefix.
 Detached search editors and their old scope, clear and voice-language controls
 cannot change the current search or discard its recognition alternatives.
 
+Cold Quran index construction uses a dedicated lock instead of holding the
+Application object's monitor throughout database reads and index preparation.
+Activity resume can therefore retrieve pending PDF, export and restore results
+while indexing continues. Concurrent index callers still share one successfully
+published index, and an interrupted build does not publish a partial index.
+
 ## Regression coverage
 
 New permanent checks cover:
@@ -83,7 +89,9 @@ New permanent checks cover:
   plus malformed/prose inputs that must never become valid coordinates;
 - canceled Easy Hindi indexing;
 - a long witnessed phrase, repeated prefixes and original-source highlight spans;
-- detached UI callbacks and continued operation of current controls.
+- detached UI callbacks and continued operation of current controls;
+- pending-result delivery during a deliberately blocked real cold index build,
+  with concurrent callers receiving the same completed index instance.
 
 The existing core, real-corpus, host SQLite, native UI, Android build/lint and
 historical source-preservation gates remain enabled. Verification entry points:

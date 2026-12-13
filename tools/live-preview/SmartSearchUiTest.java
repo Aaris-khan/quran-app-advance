@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Before;
 import org.junit.After;
 import org.junit.Test;
@@ -59,6 +60,46 @@ public final class SmartSearchUiTest {
         // Each test owns a 300+ MiB copy. Release it before the next isolated Application.
         try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.walk(app.getFilesDir().toPath())){
             for(java.nio.file.Path path:(Iterable<java.nio.file.Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)java.nio.file.Files.deleteIfExists(path);
+        }
+    }
+
+    @Test public void coldSearchIndexDoesNotBlockPendingResultDelivery() throws Exception {
+        assertNull("This regression needs a genuinely cold index",app.search);
+        assertNotNull(app.translations);assertTrue(app.translations.easyHindi.available());
+        app.publishResearchPdfFailure("Pending PDF result");
+        app.exportPrepareBusy.set(true);app.publishPreparedExportFailure("Pending export result");
+        app.publishRestoreImportFailure("Pending restore result");
+        AtomicReference<Thread> builderThread=new AtomicReference<>(),deliveryThread=new AtomicReference<>(),waiterThread=new AtomicReference<>();
+        Future<SearchEngine> building=null,waiting=null;
+        try{
+            // Hold a real source-store monitor so the full builder stays in progress until
+            // result delivery has been checked. No timing estimate or private lock name is used.
+            synchronized(app.translations.easyHindi){
+                building=app.quranSearchWorker.submit(()->{builderThread.set(Thread.currentThread());return app.searchIndex();});
+                await(()->blockedIn(builderThread.get(),EasyHindiStore.class,"surah"),60);
+                assertNull("An unfinished index cannot be published",app.search);
+                Future<QuranApp.ResearchPdfResult> delivery=app.io.submit(()->{deliveryThread.set(Thread.currentThread());return app.takeResearchPdfResult();});
+                await(()->delivery.isDone()||blockedIn(deliveryThread.get(),QuranApp.class,"takeResearchPdfResult"),30);
+                assertTrue("Pending results must be delivered while the cold index is still blocked in its source store",delivery.isDone());
+                assertEquals("Pending PDF result",delivery.get(10,TimeUnit.SECONDS).error);
+                // onPostResume uses these same Application getters on the main thread.
+                assertSame(Looper.getMainLooper(),Looper.myLooper());
+                assertNull(app.takeResearchPdfResult());
+                assertEquals("Pending export result",app.takePreparedExportResult().error);
+                assertFalse(app.exportPrepareBusy.get());
+                QuranApp.RestoreImportResult restored=app.peekRestoreImportResult();
+                assertEquals("Pending restore result",restored.error);
+                assertTrue(app.clearRestoreImportResult(restored));assertNull(app.peekRestoreImportResult());
+                Future<SearchEngine> other=app.searchDetailsWorker.submit(()->{waiterThread.set(Thread.currentThread());return app.searchIndex();});waiting=other;
+                await(()->other.isDone()||blockedIn(waiterThread.get(),QuranApp.class,"searchIndex"),30);
+                assertFalse("A second caller waits for the in-progress index",other.isDone());
+            }
+            SearchEngine built=building.get(60,TimeUnit.SECONDS);
+            assertSame("Concurrent callers reuse the same fully built index",built,waiting.get(60,TimeUnit.SECONDS));
+            assertSame(built,app.search);assertSame(built,app.searchIndex());
+        }finally{
+            if(building!=null&&!building.isDone())building.cancel(true);
+            if(waiting!=null&&!waiting.isDone())waiting.cancel(true);
         }
     }
 
@@ -261,6 +302,11 @@ public final class SmartSearchUiTest {
         public void close()throws Exception{release();future.get(10,TimeUnit.SECONDS);}
     }
     private interface Condition {boolean ready()throws Exception;}
+    private static boolean blockedIn(Thread thread,Class<?> owner,String method){
+        if(thread==null||thread.getState()!=Thread.State.BLOCKED)return false;
+        for(StackTraceElement frame:thread.getStackTrace())if(owner.getName().equals(frame.getClassName())&&method.equals(frame.getMethodName()))return true;
+        return false;
+    }
     private static void await(Condition condition,int seconds)throws Exception{long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(seconds);while(!condition.ready()&&System.nanoTime()<until){pump(10);Thread.sleep(10);}assertTrue("Asynchronous search completed before deadline",condition.ready());}
     private static void pump(long millis){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));}
     private static View findDescription(View view,String description){if(description.contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){View found=findDescription(((ViewGroup)view).getChildAt(i),description);if(found!=null)return found;}return null;}
