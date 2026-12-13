@@ -38,6 +38,14 @@ public final class HadithHindiCheck {
         require(row.meaning(linked).equals(meaning));
     }
 
+    private static void expectSharedPair(HadithHindi row, int first, String meaning) {
+        var pair = row.source.subList(first - 1, first + 1);
+        var linked = row.paired(pair.get(0), true);
+        require(linked.size() == 2 && linked.equals(row.paired(pair.get(1), true)));
+        require(row.meaning(linked).equals(meaning));
+        for (var piece : linked) require(row.paired(piece, false).equals(pair));
+    }
+
     private static void reject(HadithHindiPack pack, byte[] bytes) throws Exception {
         try {
             pack.install(new ByteArrayInputStream(bytes));
@@ -607,6 +615,7 @@ public final class HadithHindiCheck {
                         expect(row, 101, "उमर");
                     }
                     if (n == 4000) {
+                        for (int i : new int[]{125, 126, 127}) expectMeaning(row, i, "मैंने बात मान ली");
                         expectMeaning(row, 52, "तो उन्हें दावत दो");
                         expect(row, 53, "इस बात की");
                         expectMeaning(row, 93, "ज़कात");
@@ -614,6 +623,8 @@ public final class HadithHindiCheck {
                         require(row.meaning(row.paired(row.source.get(109), true)).contains("ज़ुल्म"));
                     }
                     if (n == 4001) {
+                        expectMeaning(row, 21, "मुआज़ बिन जबल");
+                        expectMeaning(row, 46, "शुबा");
                         expect(row, 34, "इब्राहीम को");
                         expect(row, 76, "इब्राहीम को");
                         var firstVerb = row.paired(row.source.get(31), true);
@@ -622,10 +633,49 @@ public final class HadithHindiCheck {
                         require(row.hindiGroup(firstVerb.get(1)).equals(firstVerb));
                         require(firstVerb.get(1).end < secondVerb.get(0).start);
                     }
+                    if (n == 4009) {
+                        expectMeaning(row, 109, "संदेश लेकर");
+                        expectMeaning(row, 110, "पैग़ाम");
+                    }
                     if (n == 4020) {
                         expect(row, 23, "नबीज़");
+                        expectMeaning(row, 75, "हमें बताइए");
                         require(row.meaning(row.paired(row.source.get(22), true)).contains("भिगो"));
                     }
+                    if (n == 4021) expectMeaning(row, 53, "और बुलाएँ");
+                    if (n == 4022) expectMeaning(row, 54, "हमें बताया गया");
+                    if (n == 4027) expectMeaning(row, 18, "पत्थर");
+                    if (n == 4068) expectMeaning(row, 27, "जगह");
+                    if (n == 4153) expectMeaning(row, 147, "पाँच नमाज़ों");
+                    if (n == 4280) {
+                        expect(row, 92, "अबू");
+                        expect(row, 93, "सईद से");
+                    }
+                    if (n == 4286) expectMeaning(row, 76, "गिनती");
+                    if (n == 4287) expectMeaning(row, 28, "अत-तौबा");
+                    if (n == 4381) expectMeaning(row, 648, "बेगुनाही");
+                    if (n == 4406) {
+                        expectMeaning(row, 52, "तो नहीं");
+                        expect(row, 68, "अबू");
+                        expect(row, 69, "ज़िनाद ने");
+                        expectMeaning(row, 70, "जिनसे यह बात मिली");
+                    }
+                    if (n == 4419) expect(row, 53, "नहीं");
+                    if (n == 4421) {
+                        expect(row, 41, "नहीं");
+                        expect(row, 88, "नहीं");
+                    }
+                    if (n == 4441) expectMeaning(row, 37, "मुझे बताइए");
+                    if (n == 4522) expectMeaning(row, 88, "जिनसे यह बात मिली");
+                    if (n == 4543) expectMeaning(row, 90, "दिशा");
+                    if (n == 4572) expectMeaning(row, 59, "संदेश");
+                    if (n == 4723) expectMeaning(row, 42, "मना किया");
+                    if (n == 4738) expectMeaning(row, 24, "उम्र");
+                    if (n == 4768) expectMeaning(row, 35, "मौसी");
+                    if (n == 4881) expectSharedPair(row, 69, "और बारह");
+                    if (n == 4898) expectSharedPair(row, 151, "और अब्दुल्लाह");
+                    if (n == 4943) expectSharedPair(row, 55, "और अल्लाहु अकबर कहो");
+                    if (n == 4952) expectMeaning(row, 33, "क़र्ज़");
                     if (n == 4851) expect(row, 16, "तलाक़ दी");
                     if (n == 4899) {
                         for (int i : new int[]{39, 49, 59}) expect(row, i, "कोई तौबा करने वाला है");
@@ -640,6 +690,7 @@ public final class HadithHindiCheck {
                     }
                     if (n == 5000) {
                         expectMeaning(row, 40, "शोरबे");
+                        expectMeaning(row, 52, "ढूँढ़ना");
                         expect(row, 53, "लौकी के टुकड़े");
                         expect(row, 65, "लौकी");
                     }
@@ -673,7 +724,7 @@ public final class HadithHindiCheck {
                         }
                     }
                     if (n == 5100) expect(row, 27, "गधों का");
-                    if (n >= 5000 && n <= 6000) {
+                    if (n >= 4000 && n <= 6000) {
                         require(!row.hindi.contains("। कि "));
                         require(!row.hindi.contains("  "));
                         // Split Hindi pieces should select the same group in either direction.

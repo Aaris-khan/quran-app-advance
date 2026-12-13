@@ -121,7 +121,7 @@ mvn -f "$TEST_DIR/pom.xml" -Dtest=HadithHindiTapTest -Daaris.hadithFixture="$TES
 ```
 
 The fixture test lays out each reading in Android API 35 at 260, 340 or 480 pixels
-in rotation. It checks all three widths for records 2,001–4,000 and 5,000–7,008.
+in rotation. It checks all three widths for records 2,001–7,008.
 It checks the center of each word against the reader's
 hit test, including wrapped continuations. Full touch events are exercised on a repeated
 word example and on records 1, 358, 1,000, 1,001, 1,002, 1,013, 1,014, 1,017,
@@ -185,6 +185,22 @@ honey and barley in 3,997 and 3,998. To exercise all touches in this range
 including both adjacent records, run with `-Daaris.hadithAllTaps=true`
 and `-Daaris.hadithFirst=3000 -Daaris.hadithLast=4000`.
 
+The checks keep the three occurrences of **بذلك** in 4,000 separate and check split
+links in both copies of the quotation in 4,001. They test the explanation of **नबीज़** in
+4,020, the three mentions of **तौबा** in 4,899 and both occurrences of **लौकी** in 5,000.
+
+The 4,000–5,000 checks cover 81,344 Arabic words, 85,700 Hindi fragments and
+9,904 glosses. In 4,153 **पाँच** counts prayers. Compare **براءة** as a sura
+name in 4,287 and **बेगुनाही** in 4,381. In 4,419 and 4,421 **ما** carries
+the negation **नहीं**. In 4,522 **عن** identifies a narrator, while in 4,543
+it indicates direction. The gloss for **دين** in 4,952 describes a debt.
+
+For the split phrases in 4,881, 4,898 and 4,943, tapping either Arabic word
+selects both Hindi pieces. Each Hindi piece links back to the same Arabic pair.
+Run the fixture with `-Daaris.hadithAllTaps=true` and
+`-Daaris.hadithFirst=4000 -Daaris.hadithLast=5000` to exercise both directions
+at all three widths, including both boundary readings.
+
 In 5,565, 5,570, 5,786, 5,916 and 5,922, **أَوَلَمْ** introduces a question.
 The tests distinguish these eight occurrences from the wedding meal instruction
 **أَوْلِمْ** in 5,618 and 5,907. In 5,830 and 5,890, **أَبِي** refers to the
@@ -195,10 +211,6 @@ In 5,841 each of the ten occurrences of **نُورًا** has its own **नूर
 two Arabic words share one Hindi numeral, first **तैंतीस** and later **चौंतीस**.
 The tests also check that **الآخرة** in 5,914 gives **आख़िरी** for the last prayer
 unit. A gloss about the afterlife would be incorrect in this context.
-
-The checks keep the three occurrences of **بذلك** in 4,000 separate and check split
-links in both copies of the quotation in 4,001. They test the explanation of **नबीज़** in
-4,020, the three mentions of **तौबा** in 4,899 and both occurrences of **लौकी** in 5,000.
 
 The tests include cases where the same word appears more than once or the meaning
 depends on context.

@@ -324,6 +324,78 @@ public class HadithHindiTapTest {
         }
     }
 
+    private static void checkBukhari4001To4999(int n, HadithHindi row, VoiceArabicText source,
+                                               LinkedHadithHindi reader, TextView footer) {
+        switch (n) {
+            case 4001 -> {
+                checkTap(row, source, reader, footer, 21, "बिन जबल");
+                checkTap(row, source, reader, footer, 46, "शुबा");
+            }
+            case 4009 -> {
+                checkTap(row, source, reader, footer, 109, "संदेश लेकर");
+                checkTap(row, source, reader, footer, 110, "पैग़ाम");
+            }
+            case 4020 -> {
+                checkTap(row, source, reader, footer, 23, "भिगो");
+                checkTap(row, source, reader, footer, 75, "हमें बताइए");
+            }
+            case 4021 -> checkTap(row, source, reader, footer, 53, "और बुलाएँ");
+            case 4022 -> checkTap(row, source, reader, footer, 54, "बताया गया");
+            case 4153 -> checkTap(row, source, reader, footer, 147, "पाँच नमाज़ों");
+            case 4280 -> {
+                checkTap(row, source, reader, footer, 92, "अबू");
+                checkTap(row, source, reader, footer, 93, "सईद से");
+            }
+            case 4286 -> checkTap(row, source, reader, footer, 76, "गिनती");
+            case 4287 -> checkTap(row, source, reader, footer, 28, "अत-तौबा");
+            case 4381 -> checkTap(row, source, reader, footer, 648, "बेगुनाही");
+            case 4406 -> {
+                checkTap(row, source, reader, footer, 52, "तो नहीं");
+                checkTap(row, source, reader, footer, 68, "अबू");
+                checkTap(row, source, reader, footer, 69, "ज़िनाद");
+                checkTap(row, source, reader, footer, 70, "जिनसे यह बात मिली");
+            }
+            case 4419 -> checkTap(row, source, reader, footer, 53, "नहीं");
+            case 4421 -> {
+                checkTap(row, source, reader, footer, 41, "नहीं");
+                checkTap(row, source, reader, footer, 88, "नहीं");
+            }
+            case 4522 -> checkTap(row, source, reader, footer, 88, "जिनसे यह बात मिली");
+            case 4543 -> checkTap(row, source, reader, footer, 90, "दिशा");
+            case 4572 -> checkTap(row, source, reader, footer, 59, "संदेश");
+            case 4723 -> checkTap(row, source, reader, footer, 42, "मना किया");
+            case 4738 -> checkTap(row, source, reader, footer, 24, "उम्र");
+            case 4768 -> checkTap(row, source, reader, footer, 35, "मौसी");
+            case 4851 -> checkTap(row, source, reader, footer, 16, "तलाक़");
+            case 4881 -> {
+                checkTap(row, source, reader, footer, 69, "और बारह");
+                checkTap(row, source, reader, footer, 70, "और बारह");
+            }
+            case 4898 -> {
+                checkTap(row, source, reader, footer, 151, "और अब्दुल्लाह");
+                checkTap(row, source, reader, footer, 152, "और अब्दुल्लाह");
+            }
+            case 4899 -> {
+                checkTap(row, source, reader, footer, 39, "तौबा");
+                checkTap(row, source, reader, footer, 49, "तौबा");
+                checkTap(row, source, reader, footer, 59, "तौबा");
+            }
+            case 4943 -> {
+                checkTap(row, source, reader, footer, 55, "और अल्लाहु अकबर");
+                checkTap(row, source, reader, footer, 56, "और अल्लाहु अकबर");
+            }
+            case 4952 -> checkTap(row, source, reader, footer, 33, "क़र्ज़");
+            case 4953 -> {
+                checkTap(row, source, reader, footer, 92, "बेटी");
+                checkTap(row, source, reader, footer, 93, "भाई");
+            }
+            case 4963 -> {
+                checkTap(row, source, reader, footer, 66, "या");
+                checkTap(row, source, reader, footer, 67, "तोहफ़ा");
+            }
+        }
+    }
+
     @Test public void installedCorpusHitTargets() throws Exception {
         String fixture = System.getProperty("aaris.hadithFixture");
         Assume.assumeNotNull(fixture);
@@ -353,7 +425,7 @@ public class HadithHindiTapTest {
                         new ScrollView(context), new Appearance(), false);
                 int[] widths = {260, 340, 480};
                 int firstWidth = n % widths.length;
-                boolean allWidths = (n >= 2001 && n <= 4000) || n >= 5000;
+                boolean allWidths = n >= 2001;
                 int layouts = allWidths ? widths.length : 1;
                 for (int i = 0; i < layouts; i++) {
                     int width = widths[(firstWidth + i) % widths.length];
@@ -363,27 +435,18 @@ public class HadithHindiTapTest {
                     hi += checkWords(n, row, source, reader, reader.hindi, allTaps);
                     if (n >= 3001 && n <= 3999) checkBukhari3001To3999(n, row, source, reader, footer);
                     if (n == 4000) {
+                        for (int pos : new int[]{125, 126, 127})
+                            checkTap(row, source, reader, footer, pos, "बात मान ली");
                         checkTap(row, source, reader, footer, 52, "तो उन्हें दावत दो");
                         checkTap(row, source, reader, footer, 53, "इस बात की");
                         checkTap(row, source, reader, footer, 93, "ज़कात");
                         for (int pos : new int[]{69, 86, 104})
                             checkTap(row, source, reader, footer, pos, "इस बात में");
                     }
+                    if (n >= 4001 && n <= 4999) checkBukhari4001To4999(n, row, source, reader, footer);
+                    if (n == 5000) checkTap(row, source, reader, footer, 52, "ढूँढ़ना");
                     if (n >= 5000 && n <= 6000) checkReviewedTaps(n, row, source, reader, footer);
                     if (n >= 6001) checkFinalVolume(n, row, source, reader, footer);
-                }
-                if (n == 4020) checkTap(row, source, reader, footer, 23, "भिगो");
-                if (n == 4851) checkTap(row, source, reader, footer, 16, "तलाक़");
-                if (n == 4899) {
-                    for (int i : new int[]{39, 49, 59}) checkTap(row, source, reader, footer, i, "तौबा");
-                }
-                if (n == 4953) {
-                    checkTap(row, source, reader, footer, 92, "बेटी");
-                    checkTap(row, source, reader, footer, 93, "भाई");
-                }
-                if (n == 4963) {
-                    checkTap(row, source, reader, footer, 66, "या");
-                    checkTap(row, source, reader, footer, 67, "तोहफ़ा");
                 }
                 if (n == 1) checkTap(row, source, reader, footer, 49, "इरादा");
                 if (n == 358) checkTap(row, source, reader, footer, 168, "सिवा");
