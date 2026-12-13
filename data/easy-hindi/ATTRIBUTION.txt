@@ -4,7 +4,7 @@ Easy Hindi is an independent Aaris reading layer, not a Jalandhari edition.
 AI authored and source compared. The base edition was independently AI reviewed.
 Juz 20-30 were fully compared with canonical Arabic and Jalandhari Urdu, including word meanings and notes.
 Juz 10-20 were rechecked word by word by a single AI assistant against Arabic and Jalandhari Urdu.
-The latest tap, meaning and note corrections have repeatable native Android verification.
+Native verification receipts cover earlier editions. Version 1.3.99 has a single AI reading of Juz 1-10.
 Human scholarly review has not been performed.
 
 # PLEASE DO NOT REMOVE OR CHANGE THIS COPYRIGHT BLOCK

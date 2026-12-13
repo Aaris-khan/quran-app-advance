@@ -18,6 +18,43 @@ from easy_hindi_clauses import refine
 
 
 def reviewed_fixture_rows(path, *, transitions=None, raw=None):
+    """Preserve historical cases and apply six explicit wording changes for 1.3.99."""
+    raw = path.read_bytes() if raw is None else raw
+    rows = inherited_fixture_rows(path, transitions=transitions, raw=raw)
+    audit = ROOT / 'docs/easy-hindi-reviews'
+    early = audit / 'juz-08-10-final-audit-2026-12-07'
+    hashes = {
+        early / 'literal-cases.json': 'c8aa3b8a3fc1fa31f9e36c6a62d4fb56440fec67984132b040a5b6cc34a1b12a',
+        early / 'reverse-cases.json': '1edb11ae0e99dc0a98bec55db8dd806d879b992e71b4870f7172c97ad9d5e6d7',
+        early / 'base-cases.json': '93b2922dd55a619a1a2362a631e9c5c0de13e5d886fff1370364b678d73fd74b',
+        audit / 'juz-10-deep-review-2026-12-09/text-cases.json':
+            '344b4d5c3facf3d87d199181915fcd77ea291a77c08a85d76f9813e9e340cb5d',
+    }
+    if path not in hashes:
+        return rows
+    assert hashlib.sha256(raw).hexdigest() == hashes[path], 'Changed historical clarity fixture'
+    # Preserve the Arabic owners, shared highlights, literal pieces and case count.
+    def update(index, ref, word, field, before, after):
+        row = rows[index]
+        assert (row['ref'], row.get('word')) == (ref, word)
+        target = row['pieces'][0] if 'pieces' in row else row
+        assert target[field].count(before) == 1
+        target[field] = target[field].replace(before, after)
+
+    if path.name == 'literal-cases.json':
+        update(101, '7:157', 15, 'anchor', 'वे उन्हें भले काम', 'वे नबी उन्हें भले काम')
+    elif path.name == 'reverse-cases.json':
+        update(104, '7:157', 13, 'anchor', 'वे उन्हें भले काम', 'वे नबी उन्हें भले काम')
+        update(288, '8:22', 7, 'anchor', 'वे बहरे-गूँगे हैं', 'सच के लिए बहरे-गूँगे बने रहते हैं')
+    elif path.name == 'base-cases.json':
+        update(174, '8:22', 7, 'context', 'गूँगे हैं', 'गूँगे बने रहते हैं')
+    else:
+        update(36, '9:79', None, 'fullAyahEasy', 'अल्लाह उनका मज़ाक', 'अल्लाह ताने देने वालों का मज़ाक')
+        update(39, '9:90', None, 'fullAyahEasy', 'उन्हें इजाज़त मिल जाए', 'उन्हें पीछे रहने की इजाज़त मिल जाए')
+    return rows
+
+
+def inherited_fixture_rows(path, *, transitions=None, raw=None):
     """Apply exact, authenticated Para 27 answers without editing old fixtures."""
     audit = ROOT / 'docs/easy-hindi-reviews/juz-27-second-review-2026-12-08'
     contract = transitions if transitions is not None else json.loads((audit / 'native-fixture-transition-cases.json').read_text())
@@ -2131,6 +2168,63 @@ class JuzTwentyNineDeepGate(JuzTwentyNineNonlocalOwners, JuzTwentyThreeAndFourGa
                     self.assertTrue(runtime(case['sceneConcludesAt'])['fullAyahEasy'].startswith('उस दिन'))
 
 
+class JuzOneToTenClarity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = {
+            row['ref']: row for s in range(1, 10)
+            for row in json.loads((ROOT / f'data/easy-hindi/{s:03}.json').read_text())
+            if s < 9 or int(row['ref'].split(':')[1]) <= 92
+        }
+
+    def test_scope_and_quotation_boundaries(self):
+        self.assertEqual(len(self.rows), 1327)
+        self.assertEqual(list(self.rows)[-1], '9:92')
+        depth = 0
+        for ref, row in self.rows.items():
+            for char in row['fullAyahEasy']:
+                depth += (char == '“') - (char == '”')
+                if depth < 0:
+                    self.fail(f'{ref} closes a quotation before it starts')
+        self.assertEqual(depth, 0)
+        self.assertIn('शैतान ने कहा, “मैं', self.rows['4:118']['fullAyahEasy'])
+        self.assertIn('बदलेंगे।” और जो', self.rows['4:119']['fullAyahEasy'])
+        self.assertIn('मार डाला।” लेकिन', self.rows['4:157']['fullAyahEasy'])
+
+    def test_context_and_word_notes(self):
+        for ref, word, context, note in [
+            ('1:7', 6, 'सख़्त नाराज़गी हुई', 'सख़्त नाराज़गी'),
+            ('2:97', 9, 'तुम्हारे दिल', 'नबी मुहम्मद'),
+            ('2:184', 16, 'रोज़ा रखने की ताक़त रखते हुए भी रोज़ा न रखें', 'अगली आयत'),
+            ('3:54', 1, 'और ईसा के विरोधियों ने चाल चली', 'साथियों की दुआ'),
+            ('4:34', 29, 'और उन्हें हल्के से मारो', '“हल्के से” व्याख्या है'),
+            ('4:119', 1, 'और मैं उन्हें ज़रूर भटकाऊँगा', 'शैतान'),
+            ('5:27', 17, 'उसने कहा', 'क़बूल नहीं हुई'),
+            ('5:27', 19, 'दूसरे ने कहा', 'क़बूल हुई'),
+            ('6:59', 17, 'जिसकी … न', 'अपवाद'),
+            ('7:164', 14, 'समझाने वालों ने जवाब दिया', 'दूसरे लोगों'),
+            ('8:22', 8, 'जो', 'किन लोगों'),
+            ('9:79', 14, 'उनका', 'सदक़ा देते हैं'),
+            ('9:79', 17, 'ताने देने वालों का … उन्हीं पर', 'मज़ाक़ उड़ाया था'),
+        ]:
+            with self.subTest(ref=ref, word=word):
+                token, = [t for c in self.rows[ref]['clauses'] for t in c['arTokens'] if t['id'] == f'w{word}']
+                self.assertEqual(token['contextMeaning'], context)
+                self.assertIn(note, token['teacherNote'])
+
+    def test_conditions_questions_and_negation(self):
+        for ref, phrase in [
+            ('2:194', 'उसे उसी हद तक जवाब दो'),
+            ('2:230', 'तीसरी बार तलाक़'),
+            ('3:49', 'तुम क्या खाते हो'),
+            ('6:30', 'हाँ, यह सच है'),
+            ('6:59', 'एक भी पत्ता ऐसा नहीं गिरता जिसकी ख़बर उसे न हो'),
+            ('8:25', 'सिर्फ़ ज़ुल्म करने वालों तक सीमित नहीं रहेगी'),
+            ('8:73', 'अगर तुम एक-दूसरे की मदद न करोगे'),
+        ]:
+            self.assertIn(phrase, self.rows[ref]['fullAyahEasy'], ref)
+
+
 class JuzEightNineTenGate(JuzTwentyThreeAndFourGate):
     """Keep all three reviewed paras, exact word targets and popup parity in CI."""
 
@@ -2281,7 +2375,7 @@ class JuzTenDeepReviewGate(JuzTwentyThreeAndFourGate):
         self.assert_meaning_cases('base-cases.json', base_only=True)
 
     def test_complete_paragraph_and_summary_corrections(self):
-        cases = json.loads((self.AUDIT / 'text-cases.json').read_text())
+        cases = reviewed_fixture_rows(self.AUDIT / 'text-cases.json')
         self.assertTrue(cases)
         packs = {surah: json.loads((ROOT / f'app/src/main/assets/easy-hindi/{surah:03}.json').read_text())['verses']
                  for surah in (8, 9)}

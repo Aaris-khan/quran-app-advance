@@ -12,7 +12,9 @@ The historical `verify.py`, `publication.json`, scope baseline, reading receipts
 fixtures and native receipts remain byte-for-byte unchanged. No original hash or
 approval is updated to imply that the old reviewers examined the new runtime.
 
-The successor checker performs these checks:
+## Original 1.3.98 checks
+
+The original successor checker performed these checks.
 
 1. It requires the immutable merged publication
    `4a058cdf45e78a18c38c97396eeb0439a52830b3` to be an ancestor of the current
@@ -48,6 +50,21 @@ Focused negative controls for inventory, content mutations, snapshot ancestry,
 historical evidence and Baqarah boundaries are in
 `tools/test_para1_preservation.py`.
 
+## Edition 1.3.99
+
+The [Juz 1–10 review](easy-hindi-reviews/juz-01-10-clarity-2026-12-13.md)
+revises 1:7 and 2:97 within Para 1 and lists exactly which later ayahs changed.
+The checker verifies the new record hash and each individual file hash. It
+compares every source, runtime and export row in those files to the sealed copy
+and rejects any additional or missing changes. It rechecks the Baqarah tail
+against the accepted parent and validates the live pack against canonical Arabic.
+
+The first replay still uses the complete historical publication. For the second
+replay the temporary copy combines unchanged live rows with the historical
+versions of the listed revisions. This keeps the previous expectations for the
+146 unchanged Para 1 rows. Current edits receive separate automated checks.
+No previous reading receipt or native result is extended to these edits.
+
 ## CI boundaries
 
 The standard offline workflow retains the original Para 1 integration replay,
@@ -59,7 +76,7 @@ from that pinned publication. Full checkout history is available in these two
 jobs so the ancestry assertions can be verified.
 
 The current checkout rebuilds its own content, runs the successor preservation
-gate and its 14 negative controls, and retains the current source parity,
+gate and its 16 controls, and retains the current source parity,
 validation, core, Android, native reader and packaging checks. Its actual
 federated search host harness runs beside the Hadith runtime harness using the
 same previously verified host JARs, inside the existing offline network

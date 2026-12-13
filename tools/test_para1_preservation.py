@@ -17,6 +17,37 @@ from unittest import mock
 import check_para1_preservation as C
 
 
+class RevisionControls(unittest.TestCase):
+    def test_pinned_record_and_current_files_are_required(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = root / C.REVISION
+            record.parent.mkdir(parents=True)
+            raw = C.safe_bytes(C.ROOT, C.REVISION)
+            record.write_bytes(raw + b' ')
+            with self.assertRaisesRegex(AssertionError, 'revision record changed'):
+                C.check_revision(root, root)
+            record.write_bytes(raw)
+            first = root / 'data/easy-hindi/001.json'
+            first.parent.mkdir(parents=True)
+            first.write_bytes(b'[]')
+            with self.assertRaisesRegex(AssertionError, 'revision hash'):
+                C.check_revision(root, root)
+
+    def test_row_changes_are_exact_and_keep_coordinates(self):
+        rows = [{'ref': '9:' + str(i)} for i in range(1, 94)]
+        revised = copy.deepcopy(rows)
+        revised[91]['value'] = 'last included'
+        revised[92]['value'] = 'outside'
+        self.assertEqual(C.changed_ayahs(rows, revised, '9'), [92, 93])
+        with self.assertRaisesRegex(AssertionError, 'row coordinates'):
+            C.changed_ayahs(rows, revised[::-1], '9')
+        with self.assertRaisesRegex(AssertionError, 'runtime coordinates'):
+            C.changed_ayahs({'verses': {'1': 1}}, {'verses': {'2': 1}}, '1')
+        with self.assertRaisesRegex(AssertionError, 'runtime metadata'):
+            C.changed_ayahs({'verses': {}}, {'format': 1, 'verses': {}}, '1')
+
+
 class PreservationControls(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='para1-scope-control-')
@@ -78,6 +109,11 @@ print(json.dumps({'passed': True, 'scopeAndReadingClosureChecked': True,
         patch = mock.patch.object(C, 'SNAPSHOT', self.snapshot)
         patch.start()
         self.addCleanup(patch.stop)
+        # The synthetic publication has no later Hindi changes. Exercise the
+        # complete original overlay here and the new file checks separately.
+        no_changes = mock.patch.object(C, 'check_revision', return_value={})
+        no_changes.start()
+        self.addCleanup(no_changes.stop)
 
     def git(self, *args, input=None):
         return subprocess.check_output(['git', *args], cwd=self.root, input=input,
@@ -103,7 +139,7 @@ print(json.dumps({'passed': True, 'scopeAndReadingClosureChecked': True,
     def test_later_runtime_changes_and_additions_keep_all_current_content_checks(self):
         self.assertEqual(self.current(), len(self.protected_content))
         result = C.run(self.root)
-        self.assertTrue(result['historicalReplayPassed'] and result['currentContentReplayPassed'])
+        self.assertTrue(result['historicalReplayPassed'] and result['unchangedContentReplayPassed'])
         self.assertEqual(result['historicalRuntimeFiles'], 2)
         self.assertFalse(result['currentRuntimeApprovedByHistoricalReview'])
 

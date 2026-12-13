@@ -1,5 +1,9 @@
 # Easy Hindi for the complete Quran
 
+[Version 1.3.99](easy-hindi-reviews/juz-01-10-clarity-2026-12-13.md) reviews the
+1,327 Easy Hindi paragraphs from 1:1 through 9:92 and updates 76 ayahs. The
+review record separates the reading changes from imported phrase mappings.
+
 The Aaris Hindi edition contains all 6,236 ayahs across 114 surahs: the accepted
 seven Al-Fatihah ayahs and 6,229 authored ayahs from Al-Baqarah through An-Nas.
 Version 1.3.0 preserves all 3,469 accepted ayahs in surahs 1–30 and completes the

@@ -57,7 +57,14 @@ def align_source_words(body, candidates, arabic, reviewed=None):
         if first != next_word or last < first or last > len(body):
             raise ValueError('Non-contiguous reviewed source span: ' + reviewed['ref'])
         canonical = ' '.join(token[2] for token in body[first - 1:last])
-        if shadow(canonical) != shadow(arabic.get(key, '')):
+        source = arabic.get(key, '')
+        # Only the pinned 5:52 spelling splits the last letter inside a single key.
+        # Compare that one token without its stray space. Never join other tokens.
+        if reviewed['ref'] == '5:52' and first == last == 12:
+            if key != '14708' or source != 'دَآئِرَ ةٌۭ ۚ':
+                raise ValueError('Reviewed source Arabic mismatch: 5:52')
+            source = source.replace(' ', '', 1)
+        if shadow(canonical) != shadow(source):
             raise ValueError('Reviewed source Arabic mismatch: ' + reviewed['ref'])
         result.append((first, last, key))
         next_word = last + 1
@@ -321,8 +328,8 @@ def build():
         "SELECT count(*) FROM word WHERE mapping_state IN "
         "('SOURCE_ALIGNED_TEXT_ONLY','SOURCE_ALIGNED_PHRASE_TEXT_ONLY')"
     ).fetchone()[0]
-    if text_only_audio_words != 21:
-        raise ValueError(f'Expected 21 text-aligned words deferred from audio v1, found {text_only_audio_words}')
+    if text_only_audio_words != 61:
+        raise ValueError(f'Expected 61 text-aligned words deferred from audio v1, found {text_only_audio_words}')
     if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
         raise ValueError('SQLite integrity validation failed')
     if db.execute('PRAGMA foreign_key_check').fetchall():
@@ -330,7 +337,7 @@ def build():
     db.execute('VACUUM')
     db.close()
     temporary.replace(output)
-    manifest = {'schema_version':2,'pack_id':'quran-core-1','content_version':'1.1.0',
+    manifest = {'schema_version':2,'pack_id':'quran-core-1','content_version':'1.1.1',
                 'quran_source_sha256':RAW_SHA,'sqlite_sha256':digest(output),
                 'audio_alignment_sha256':audio_alignment_sha256,'audio_alignment_words':audio_words,
                 'audio_deferred_text_aligned_words':text_only_audio_words,

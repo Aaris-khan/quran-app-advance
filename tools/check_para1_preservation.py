@@ -6,8 +6,8 @@ that was reviewed then. A later authorized voice/search upgrade must not rewrite
 that receipt or present new runtime code as already approved by the old review.
 This successor therefore authenticates the immutable publication, replays its
 unchanged verifier with its original Java snapshot, and separately checks current
-content. A second replay overlays CURRENT Para 1 inputs so none of the existing
-semantic, source/export, reading-receipt, or outside-scope gates is skipped.
+content. Edition 1.3.99 has separate file hashes and an exact ayah delta against
+that publication. Its edits cannot inherit the earlier reading receipts.
 
 No network, content generation, changed baselines, or modified historical files.
 Current Java behavior belongs to the current core, Android and interaction tests.
@@ -28,6 +28,8 @@ if not __debug__:
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = '4a058cdf45e78a18c38c97396eeb0439a52830b3'
 REVIEW = 'docs/easy-hindi-reviews/juz-01-word-review-2026-12-10'
+REVISION = 'docs/easy-hindi-reviews/juz-01-10-clarity-2026-12-13.json'
+REVISION_SHA256 = 'e24d70df130451c479653034d26bf6d1d5efe8f2c5c6bf5b3e9f18c8b728e1a4'
 BASELINE = REVIEW + '/scope-baseline.json'
 VERIFIER = REVIEW + '/verify.py'
 CONTENT_FAMILIES = (
@@ -137,29 +139,75 @@ def authenticate_history(root):
     return baseline, protected, snapshot
 
 
-def check_current_content(root, baseline, protected):
+def changed_ayahs(before, after, surah):
+    """Compare the same rows in authored, compact runtime and expanded files."""
+    if isinstance(before, dict):
+        old, new = before.pop('verses'), after.pop('verses')
+        assert before == after, (surah, 'runtime metadata changed')
+        assert old.keys() == new.keys(), (surah, 'runtime coordinates changed')
+        return sorted(int(k) for k in old if old[k] != new[k])
+    refs = [f'{surah}:{i}' for i in range(1, len(before) + 1)]
+    for rows in (before, after):
+        assert [row['ref'] for row in rows] == refs, (surah, 'row coordinates changed')
+    return [i for i, (a, b) in enumerate(zip(before, after), 1) if a != b]
+
+
+def check_revision(root, publication):
+    from validate_easy_hindi import check_runtime_pack
+    raw = safe_bytes(root, REVISION)
+    assert hashlib.sha256(raw).hexdigest() == REVISION_SHA256, 'Hindi revision record changed'
+    record = json.loads(raw)
+    changes = record['changedAyahs']
+    assert set(changes) == {str(i) for i in range(1, 10)}, 'revision surahs'
+    assert max(changes['9']) <= 92, 'revision exceeds Juz 10'
+    assert changes['1'] == [7] and [i for i in changes['2'] if i <= 141] == [97], 'Para 1 revision'
+    checked = {}
+    for surah, numbers in changes.items():
+        name = f'{int(surah):03}.json'
+        paths = [f'data/easy-hindi/{name}']
+        if surah == '1':
+            paths.append('app/src/main/assets/fatiha-hindi.json')
+        else:
+            paths.extend([f'source-vault/easy-hindi/surah-{name}', f'app/src/main/assets/easy-hindi/{name}'])
+        for path in paths:
+            current = safe_bytes(root, path)
+            assert hashlib.sha256(current).hexdigest() == record['sha256'][path], (path, 'revision hash')
+            previous = safe_bytes(publication, path)
+            assert changed_ayahs(json.loads(previous), json.loads(current), surah) == numbers, (path, 'revision scope')
+            checked[path] = numbers
+    assert set(checked) == set(record['sha256']) and set(CURRENT_PARA1) <= set(checked), 'revision inventory'
+    manifest = json.loads(safe_bytes(root, 'data/easy-hindi/manifest.json'))
+    assert manifest['version'] == record['edition'], 'unexpected Hindi edition'
+    check_runtime_pack(root)
+    return checked
+
+
+def check_current_content(root, baseline, protected, revised=frozenset()):
     expected = {path: item for path, item in protected.items() if not runtime_path(path)}
     current = {str(path.relative_to(root)) for family in CONTENT_FAMILIES
                for path in (Path(root) / family).rglob('*')
                if path.is_file() and protected_path(str(path.relative_to(root)))}
     assert current == set(expected), 'protected current-content inventory'
     for path, (_, _, oid) in expected.items():
+        if path in revised:
+            # The complete file and its exact differences from the sealed copy
+            # were both checked by check_revision. No directory exemptions.
+            continue
         content = safe_bytes(root, path)
         assert hashlib.sha256(content).hexdigest() == baseline['unchangedFiles'][path], (path, 'current content scope hash')
         assert blob_id(content) == oid, (path, 'accepted-parent content blob')
     parent = baseline['acceptedParent']
     def original(path):
         return json.loads(git(root, 'show', parent + ':' + path))
-    path = 'source-vault/easy-hindi/surah-002.json'
-    tail = json.loads(safe_bytes(root, path))[141:]
-    assert tail == original(path)[141:], 'outside-scope authored Baqarah'
-    assert digest(tail) == baseline['baqarahOutsideScopeSha256'], 'outside-scope Baqarah digest'
-    path = 'data/easy-hindi/002.json'
-    assert json.loads(safe_bytes(root, path))[141:] == original(path)[141:], 'outside-scope expanded Baqarah'
-    path = 'app/src/main/assets/easy-hindi/002.json'
-    current_verses, accepted = json.loads(safe_bytes(root, path))['verses'], original(path)['verses']
-    assert {k: v for k, v in current_verses.items() if int(k) > 141} == {
-        k: v for k, v in accepted.items() if int(k) > 141}, 'outside-scope runtime Baqarah'
+    for path, kind in [('source-vault/easy-hindi/surah-002.json', 'authored'),
+                       ('data/easy-hindi/002.json', 'expanded'),
+                       ('app/src/main/assets/easy-hindi/002.json', 'runtime')]:
+        accepted = original(path)
+        if kind == 'authored':
+            assert digest(accepted[141:]) == baseline['baqarahOutsideScopeSha256'], 'outside-scope Baqarah digest'
+        actual = changed_ayahs(accepted, json.loads(safe_bytes(root, path)), '2')
+        allowed = revised[path] if path in revised else []
+        assert [i for i in actual if i > 141] == [i for i in allowed if i > 141], 'outside-scope ' + kind + ' Baqarah'
     return len(expected)
 
 
@@ -218,20 +266,32 @@ def replay(destination, label):
 def run(root=ROOT):
     root = Path(root).resolve()
     baseline, protected, snapshot = authenticate_history(root)
-    count = check_current_content(root, baseline, protected)
     with tempfile.TemporaryDirectory(prefix='aaris-para1-review-') as temporary:
         destination = Path(temporary)
         write_snapshot(root, destination, snapshot, baseline)
         historical = replay(destination, 'Sealed historical Para 1 review')
+        revised = check_revision(root, destination)
+        count = check_current_content(root, baseline, protected, revised)
+        # Preserve the second replay for every unchanged live row. The sealed
+        # verifier can only attest to its own edition. For the already checked
+        # deltas, retain its original rows in this temporary directory only.
         for path in CURRENT_PARA1:
-            (destination / path).write_bytes(safe_bytes(root, path))
-        current = replay(destination, 'Current Para 1 content with historical runtime evidence')
+            live = json.loads(safe_bytes(root, path))
+            old = json.loads(safe_bytes(destination, path))
+            for number in revised.get(path, []):
+                if isinstance(live, dict):
+                    live['verses'][str(number)] = old['verses'][str(number)]
+                else:
+                    live[number - 1] = old[number - 1]
+            (destination / path).write_text(json.dumps(live, ensure_ascii=False))
+        inherited = replay(destination, 'Current Para 1 content with historical runtime evidence')
     return {'passed': True, 'historicalSnapshot': SNAPSHOT,
             'historicalRuntimeFiles': sum(runtime_path(path) for path in protected),
             'currentProtectedContentFiles': count, 'currentPara1Inputs': len(CURRENT_PARA1),
-            'ayahs': current['ayahs'], 'bodyWords': current['bodyWords'],
-            'independentCases': current['independentCases'],
-            'historicalReplayPassed': historical['passed'], 'currentContentReplayPassed': current['passed'],
+            'ayahs': historical['ayahs'], 'bodyWords': historical['bodyWords'],
+            'historicalIndependentCases': historical['independentCases'],
+            'historicalReplayPassed': historical['passed'], 'unchangedContentReplayPassed': inherited['passed'],
+            'currentRevisionFilesChecked': len(revised), 'currentRevisionApprovedByHistoricalReview': False,
             'currentRuntimeApprovedByHistoricalReview': False}
 
 

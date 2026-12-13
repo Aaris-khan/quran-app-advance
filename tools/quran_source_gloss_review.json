@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewScope": "1:1–7; 2:1–252",
+  "reviewScope": "Selected source glosses and alignments within 1:1–9:92",
   "sourceCommit": "023b2f59edcf5cea0f4218a50039c6e6fc7154bc",
   "policy": "Preserve archived source bytes. Explicitly scope reviewed phrase glosses; never remove negation or assign a phrase to one word.",
   "alignments": [
@@ -78,6 +78,220 @@
         ]
       ],
       "reason": "The source joins بَعْدَ مَا; Tanzil keeps two canonical words. All 13 source spans must match the full 14-word canonical sequence."
+    },
+    {
+      "ref": "5:52",
+      "canonicalWords": [
+        "فَتَرَى",
+        "ٱلَّذِينَ",
+        "فِى",
+        "قُلُوبِهِم",
+        "مَّرَضٌ",
+        "يُسَٰرِعُونَ",
+        "فِيهِمْ",
+        "يَقُولُونَ",
+        "نَخْشَىٰٓ",
+        "أَن",
+        "تُصِيبَنَا",
+        "دَآئِرَةٌ",
+        "فَعَسَى",
+        "ٱللَّهُ",
+        "أَن",
+        "يَأْتِىَ",
+        "بِٱلْفَتْحِ",
+        "أَوْ",
+        "أَمْرٍ",
+        "مِّنْ",
+        "عِندِهِۦ",
+        "فَيُصْبِحُوا۟",
+        "عَلَىٰ",
+        "مَآ",
+        "أَسَرُّوا۟",
+        "فِىٓ",
+        "أَنفُسِهِمْ",
+        "نَٰدِمِينَ"
+      ],
+      "sourceWordCount": 28,
+      "spans": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          8,
+          8
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          11,
+          11
+        ],
+        [
+          12,
+          12
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          14,
+          14
+        ],
+        [
+          15,
+          15
+        ],
+        [
+          16,
+          16
+        ],
+        [
+          17,
+          17
+        ],
+        [
+          18,
+          18
+        ],
+        [
+          19,
+          19
+        ],
+        [
+          20,
+          20
+        ],
+        [
+          21,
+          21
+        ],
+        [
+          22,
+          22
+        ],
+        [
+          23,
+          23
+        ],
+        [
+          24,
+          24
+        ],
+        [
+          25,
+          25
+        ],
+        [
+          26,
+          26
+        ],
+        [
+          27,
+          27
+        ],
+        [
+          28,
+          28
+        ]
+      ],
+      "reason": "One stray internal space within the archived spelling of word 12 (key 14708). All 28 word boundaries agree."
+    },
+    {
+      "ref": "8:6",
+      "canonicalWords": [
+        "يُجَٰدِلُونَكَ",
+        "فِى",
+        "ٱلْحَقِّ",
+        "بَعْدَ",
+        "مَا",
+        "تَبَيَّنَ",
+        "كَأَنَّمَا",
+        "يُسَاقُونَ",
+        "إِلَى",
+        "ٱلْمَوْتِ",
+        "وَهُمْ",
+        "يَنظُرُونَ"
+      ],
+      "sourceWordCount": 11,
+      "spans": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          8,
+          8
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          11,
+          11
+        ],
+        [
+          12,
+          12
+        ]
+      ],
+      "reason": "Key 22614 includes both بَعْدَ and مَا. Key 22615 resumes at canonical word 6."
     }
   ],
   "phrases": [
@@ -323,6 +537,2310 @@
       "sourceWord": 38,
       "arabic": "لَا طَاقَةَ",
       "gloss": "नहीं कोई ताक़त"
+    },
+    {
+      "ref": "5:52",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "فِى قُلُوبِهِم",
+      "gloss": "दिलों में जिनके"
+    },
+    {
+      "ref": "5:52",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "مِّنْ عِندِهِۦ",
+      "gloss": "अपनी तरफ़ से"
+    },
+    {
+      "ref": "5:52",
+      "language": "hi",
+      "firstWord": 26,
+      "lastWord": 27,
+      "sourceWord": 27,
+      "arabic": "فِىٓ أَنفُسِهِمْ",
+      "gloss": "अपने नफ़्सों में"
+    },
+    {
+      "ref": "8:6",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "فِى ٱلْحَقِّ",
+      "gloss": "हक़ में"
+    },
+    {
+      "ref": "8:6",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "إِلَى ٱلْمَوْتِ",
+      "gloss": "तरफ़ मौत के"
+    },
+    {
+      "ref": "2:11",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تُفْسِدُوا۟",
+      "gloss": "ना तुम फ़साद करो"
+    },
+    {
+      "ref": "2:18",
+      "language": "en",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَرْجِعُونَ",
+      "gloss": "[they] will not return"
+    },
+    {
+      "ref": "2:48",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَّا تَجْزِى",
+      "gloss": "ना काम आएगा"
+    },
+    {
+      "ref": "2:68",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَّا فَارِضٌ",
+      "gloss": "ना बूढ़ी हो"
+    },
+    {
+      "ref": "2:83",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَا تَعْبُدُونَ",
+      "gloss": "ना तुम इबादत करोगे"
+    },
+    {
+      "ref": "2:84",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَسْفِكُونَ",
+      "gloss": "ना तुम बहाओगे"
+    },
+    {
+      "ref": "2:104",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَقُولُوا۟",
+      "gloss": "ना तुम कहो"
+    },
+    {
+      "ref": "2:119",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "وَلَا تُسْـَٔلُ",
+      "gloss": "और ना आपसे सवाल किया जाएगा"
+    },
+    {
+      "ref": "2:132",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "فَلَا تَمُوتُنَّ",
+      "gloss": "पस तुम हरगिज़ ना मरना"
+    },
+    {
+      "ref": "2:143",
+      "language": "hi",
+      "firstWord": 31,
+      "lastWord": 33,
+      "sourceWord": 33,
+      "arabic": "إِلَّا عَلَى ٱلَّذِينَ",
+      "gloss": "उन पर (नहीं) जिन्हें"
+    },
+    {
+      "ref": "2:147",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "فَلَا تَكُونَنَّ",
+      "gloss": "पस हरगिज़ ना हों आप"
+    },
+    {
+      "ref": "2:162",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يُخَفَّفُ",
+      "gloss": "ना हल्का किया जाएगा"
+    },
+    {
+      "ref": "2:170",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "لَا يَعْقِلُونَ",
+      "gloss": "ना वो अक़्ल रखते"
+    },
+    {
+      "ref": "2:217",
+      "language": "hi",
+      "firstWord": 29,
+      "lastWord": 30,
+      "sourceWord": 30,
+      "arabic": "وَلَا يَزَالُونَ",
+      "gloss": "और वो हमेशा रहेंगे"
+    },
+    {
+      "ref": "2:233",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَا تُكَلَّفُ",
+      "gloss": "ना तकलीफ़ दिया जाए"
+    },
+    {
+      "ref": "2:233",
+      "language": "hi",
+      "firstWord": 22,
+      "lastWord": 23,
+      "sourceWord": 23,
+      "arabic": "لَا تُضَآرَّ",
+      "gloss": "ना नुक़सान पहुँचाया जाए"
+    },
+    {
+      "ref": "2:235",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَّا تُوَاعِدُوهُنَّ",
+      "gloss": "ना तुम वादा लो उनसे"
+    },
+    {
+      "ref": "2:255",
+      "language": "hi",
+      "firstWord": 8,
+      "lastWord": 9,
+      "sourceWord": 9,
+      "arabic": "لَا تَأْخُذُهُۥ",
+      "gloss": "नहीं पकड़ती उसे"
+    },
+    {
+      "ref": "2:256",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَآ إِكْرَاهَ",
+      "gloss": "नहीं कोई जबर/ज़बरदस्ती"
+    },
+    {
+      "ref": "2:256",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَا ٱنفِصَامَ",
+      "gloss": "नहीं है कोई टूटना"
+    },
+    {
+      "ref": "2:258",
+      "language": "hi",
+      "firstWord": 40,
+      "lastWord": 41,
+      "sourceWord": 41,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं वो हिदायत देता"
+    },
+    {
+      "ref": "2:262",
+      "language": "hi",
+      "firstWord": 8,
+      "lastWord": 9,
+      "sourceWord": 9,
+      "arabic": "لَا يُتْبِعُونَ",
+      "gloss": "नहीं वो पीछे लाते"
+    },
+    {
+      "ref": "2:264",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تُبْطِلُوا۟",
+      "gloss": "ना तुम ज़ाया करो"
+    },
+    {
+      "ref": "2:264",
+      "language": "hi",
+      "firstWord": 28,
+      "lastWord": 29,
+      "sourceWord": 29,
+      "arabic": "لَّا يَقْدِرُونَ",
+      "gloss": "नहीं वो क़ुदरत रखते होंगे"
+    },
+    {
+      "ref": "2:264",
+      "language": "hi",
+      "firstWord": 35,
+      "lastWord": 36,
+      "sourceWord": 36,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं वो हिदायत देता"
+    },
+    {
+      "ref": "2:272",
+      "language": "hi",
+      "firstWord": 27,
+      "lastWord": 28,
+      "sourceWord": 28,
+      "arabic": "لَا تُظْلَمُونَ",
+      "gloss": "ना तुम ज़ुल्म किए जाओगे"
+    },
+    {
+      "ref": "2:273",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَسْتَطِيعُونَ",
+      "gloss": "नहीं वो इस्तिताअत रखते"
+    },
+    {
+      "ref": "2:273",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَا يَسْـَٔلُونَ",
+      "gloss": "नहीं वो माँगते"
+    },
+    {
+      "ref": "2:275",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا يَقُومُونَ",
+      "gloss": "नहीं वो खड़े होंगे"
+    },
+    {
+      "ref": "2:276",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "2:279",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَا تَظْلِمُونَ",
+      "gloss": "ना तुम ज़ुल्म करोगे"
+    },
+    {
+      "ref": "2:281",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَا يُظْلَمُونَ",
+      "gloss": "ज़ुल्म ना किए जाऐंगे"
+    },
+    {
+      "ref": "2:282",
+      "language": "hi",
+      "firstWord": 44,
+      "lastWord": 45,
+      "sourceWord": 45,
+      "arabic": "لَا يَسْتَطِيعُ",
+      "gloss": "नहीं वो इस्तिताअत रखता"
+    },
+    {
+      "ref": "2:285",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَا نُفَرِّقُ",
+      "gloss": "नहीं हम फ़र्क़ करते"
+    },
+    {
+      "ref": "2:286",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا يُكَلِّفُ",
+      "gloss": "नहीं तकलीफ़ देता"
+    },
+    {
+      "ref": "2:286",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَا تُؤَاخِذْنَآ",
+      "gloss": "ना तू मुआख़ज़ा करना हमारा"
+    },
+    {
+      "ref": "2:286",
+      "language": "hi",
+      "firstWord": 35,
+      "lastWord": 36,
+      "sourceWord": 36,
+      "arabic": "لَا طَاقَةَ",
+      "gloss": "नहीं ताक़त"
+    },
+    {
+      "ref": "3:5",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَخْفَىٰ",
+      "gloss": "नहीं छुपती"
+    },
+    {
+      "ref": "3:8",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "لَا تُزِغْ",
+      "gloss": "ना तू टेढ़ा कर"
+    },
+    {
+      "ref": "3:9",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَّا رَيْبَ",
+      "gloss": "नहीं कोई शक"
+    },
+    {
+      "ref": "3:9",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَا يُخْلِفُ",
+      "gloss": "नहीं ख़िलाफ़ करता"
+    },
+    {
+      "ref": "3:25",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَّا رَيْبَ",
+      "gloss": "नहीं कोई शक"
+    },
+    {
+      "ref": "3:25",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَا يُظْلَمُونَ",
+      "gloss": "ना वो ज़ुल्म किए जाऐंगे"
+    },
+    {
+      "ref": "3:28",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَّا يَتَّخِذِ",
+      "gloss": "ना बनाऐं"
+    },
+    {
+      "ref": "3:32",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो मोहब्बत करता"
+    },
+    {
+      "ref": "3:57",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो मोहब्बत रखता"
+    },
+    {
+      "ref": "3:66",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "لَا تَعْلَمُونَ",
+      "gloss": "नहीं तुम जानते"
+    },
+    {
+      "ref": "3:75",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَّا يُؤَدِّهِۦٓ",
+      "gloss": "नहीं वो अदा करेगा उसे"
+    },
+    {
+      "ref": "3:77",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "لَا خَلَٰقَ",
+      "gloss": "नहीं कोई हिस्सा"
+    },
+    {
+      "ref": "3:84",
+      "language": "hi",
+      "firstWord": 22,
+      "lastWord": 23,
+      "sourceWord": 23,
+      "arabic": "لَا نُفَرِّقُ",
+      "gloss": "नहीं हम फ़र्क़ करते"
+    },
+    {
+      "ref": "3:86",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं वो हिदायत देता"
+    },
+    {
+      "ref": "3:88",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يُخَفَّفُ",
+      "gloss": "ना हलका किया जाएगा"
+    },
+    {
+      "ref": "3:102",
+      "language": "hi",
+      "firstWord": 8,
+      "lastWord": 9,
+      "sourceWord": 9,
+      "arabic": "وَلَا تَمُوتُنَّ",
+      "gloss": "और हरगिज़ ना तुम मरना"
+    },
+    {
+      "ref": "3:111",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "لَا يُنصَرُونَ",
+      "gloss": "ना वो मदद किए जाऐंगे"
+    },
+    {
+      "ref": "3:118",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَتَّخِذُوا۟",
+      "gloss": "ना तुम बनाओ"
+    },
+    {
+      "ref": "3:118",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يَأْلُونَكُمْ",
+      "gloss": "ना वो कमी करेंगे तुमसे"
+    },
+    {
+      "ref": "3:120",
+      "language": "hi",
+      "firstWord": 13,
+      "lastWord": 14,
+      "sourceWord": 14,
+      "arabic": "لَا يَضُرُّكُمْ",
+      "gloss": "ना नुक़सान देगी तुम्हें"
+    },
+    {
+      "ref": "3:130",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَأْكُلُوا۟",
+      "gloss": "ना तुम खाओ"
+    },
+    {
+      "ref": "3:140",
+      "language": "hi",
+      "firstWord": 22,
+      "lastWord": 23,
+      "sourceWord": 23,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो मोहब्बत रखता"
+    },
+    {
+      "ref": "3:154",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "غَيْرَ ٱلْحَقِّ",
+      "gloss": "नाहक़"
+    },
+    {
+      "ref": "3:154",
+      "language": "hi",
+      "firstWord": 38,
+      "lastWord": 39,
+      "sourceWord": 39,
+      "arabic": "لَا يُبْدُونَ",
+      "gloss": "नहीं वो ज़ाहिर कर रहे थे"
+    },
+    {
+      "ref": "3:156",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَكُونُوا۟",
+      "gloss": "ना तुम हो जाओ"
+    },
+    {
+      "ref": "3:161",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا يُظْلَمُونَ",
+      "gloss": "ना वो ज़ुल्म किए जाऐंगे"
+    },
+    {
+      "ref": "3:171",
+      "language": "hi",
+      "firstWord": 8,
+      "lastWord": 9,
+      "sourceWord": 9,
+      "arabic": "لَا يُضِيعُ",
+      "gloss": "नहीं वो ज़ाया करता"
+    },
+    {
+      "ref": "3:188",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا تَحْسَبَنَّ",
+      "gloss": "ना आप हरगिज़ समझें"
+    },
+    {
+      "ref": "3:194",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَا تُخْلِفُ",
+      "gloss": "नहीं तू ख़िलाफ़ करेगा"
+    },
+    {
+      "ref": "3:195",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَآ أُضِيعُ",
+      "gloss": "नहीं मैं ज़ाया करुँगा"
+    },
+    {
+      "ref": "3:196",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا يَغُرَّنَّكَ",
+      "gloss": "हरगिज़ ना धोखे में डाले आपको"
+    },
+    {
+      "ref": "3:199",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا يَشْتَرُونَ",
+      "gloss": "नहीं वो बेचते"
+    },
+    {
+      "ref": "4:11",
+      "language": "hi",
+      "firstWord": 58,
+      "lastWord": 59,
+      "sourceWord": 59,
+      "arabic": "لَا تَدْرُونَ",
+      "gloss": "नहीं तुम जानते"
+    },
+    {
+      "ref": "4:19",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا يَحِلُّ",
+      "gloss": "नहीं हलाल"
+    },
+    {
+      "ref": "4:29",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَأْكُلُوٓا۟",
+      "gloss": "ना तुम खाओ"
+    },
+    {
+      "ref": "4:36",
+      "language": "hi",
+      "firstWord": 27,
+      "lastWord": 28,
+      "sourceWord": 28,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "4:40",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَظْلِمُ",
+      "gloss": "नहीं वो ज़ुल्म करता"
+    },
+    {
+      "ref": "4:43",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَقْرَبُوا۟",
+      "gloss": "ना तुम क़रीब जाओ"
+    },
+    {
+      "ref": "4:46",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "غَيْرَ مُسْمَعٍ",
+      "gloss": "ना सुनवाए जाओ"
+    },
+    {
+      "ref": "4:48",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَغْفِرُ",
+      "gloss": "नहीं बख़्शेगा"
+    },
+    {
+      "ref": "4:53",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَّا يُؤْتُونَ",
+      "gloss": "नहीं वो देंगे"
+    },
+    {
+      "ref": "4:65",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो मोमिन हो सकते"
+    },
+    {
+      "ref": "4:65",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَا يَجِدُوا۟",
+      "gloss": "ना वो पाऐं"
+    },
+    {
+      "ref": "4:75",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا تُقَٰتِلُونَ",
+      "gloss": "नहीं तुम जंग करते"
+    },
+    {
+      "ref": "4:78",
+      "language": "hi",
+      "firstWord": 33,
+      "lastWord": 34,
+      "sourceWord": 34,
+      "arabic": "لَا يَكَادُونَ",
+      "gloss": "नहीं वो क़रीब होते"
+    },
+    {
+      "ref": "4:84",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا تُكَلَّفُ",
+      "gloss": "नहीं आप मुकल्लफ़ बनाए गए"
+    },
+    {
+      "ref": "4:95",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَّا يَسْتَوِى",
+      "gloss": "नहीं बराबर हो सकते"
+    },
+    {
+      "ref": "4:98",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَسْتَطِيعُونَ",
+      "gloss": "नहीं वो इस्तिताअत रखते"
+    },
+    {
+      "ref": "4:104",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَا يَرْجُونَ",
+      "gloss": "नहीं वो उम्मीद रखते"
+    },
+    {
+      "ref": "4:107",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं पसंद करता"
+    },
+    {
+      "ref": "4:108",
+      "language": "hi",
+      "firstWord": 13,
+      "lastWord": 14,
+      "sourceWord": 14,
+      "arabic": "لَا يَرْضَىٰ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "4:114",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَّا خَيْرَ",
+      "gloss": "नहीं कोई भलाई"
+    },
+    {
+      "ref": "4:116",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَغْفِرُ",
+      "gloss": "नहीं बख़्शेगा"
+    },
+    {
+      "ref": "4:127",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَا تُؤْتُونَهُنَّ",
+      "gloss": "नहीं तुम देते उन्हें"
+    },
+    {
+      "ref": "4:144",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَتَّخِذُوا۟",
+      "gloss": "ना तुम बनाओ"
+    },
+    {
+      "ref": "4:148",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَّا يُحِبُّ",
+      "gloss": "नहीं पसंद करता"
+    },
+    {
+      "ref": "4:154",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَا تَعْدُوا۟",
+      "gloss": "ना तुम ज़्यादती करो"
+    },
+    {
+      "ref": "4:171",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا تَغْلُوا۟",
+      "gloss": "ना तुम ग़ुलुव करो"
+    },
+    {
+      "ref": "5:2",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تُحِلُّوا۟",
+      "gloss": "ना तुम हलाल करो"
+    },
+    {
+      "ref": "5:3",
+      "language": "hi",
+      "firstWord": 55,
+      "lastWord": 56,
+      "sourceWord": 56,
+      "arabic": "غَيْرَ مُتَجَانِفٍ",
+      "gloss": "नहीं माइल होने वाला"
+    },
+    {
+      "ref": "5:5",
+      "language": "hi",
+      "firstWord": 28,
+      "lastWord": 29,
+      "sourceWord": 29,
+      "arabic": "غَيْرَ مُسَٰفِحِينَ",
+      "gloss": "ना बदकारी करने वाले"
+    },
+    {
+      "ref": "5:13",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "وَلَا تَزَالُ",
+      "gloss": "और हमेशा"
+    },
+    {
+      "ref": "5:25",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَآ أَمْلِكُ",
+      "gloss": "नहीं मैं मालिक"
+    },
+    {
+      "ref": "5:41",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَحْزُنكَ",
+      "gloss": "ना ग़मगीन करें आपको"
+    },
+    {
+      "ref": "5:49",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "أَن يَفْتِنُوكَ",
+      "gloss": "वो फ़ितना में ना डालें आपको"
+    },
+    {
+      "ref": "5:51",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَتَّخِذُوا۟",
+      "gloss": "ना तुम बनाओ"
+    },
+    {
+      "ref": "5:51",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं वो हिदायत देता"
+    },
+    {
+      "ref": "5:57",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَتَّخِذُوا۟",
+      "gloss": "ना तुम बनाओ"
+    },
+    {
+      "ref": "5:58",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَّا يَعْقِلُونَ",
+      "gloss": "जो अक़्ल नहीं रखते"
+    },
+    {
+      "ref": "5:64",
+      "language": "hi",
+      "firstWord": 45,
+      "lastWord": 46,
+      "sourceWord": 46,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "5:67",
+      "language": "hi",
+      "firstWord": 21,
+      "lastWord": 22,
+      "sourceWord": 22,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं हिदायत देता"
+    },
+    {
+      "ref": "5:70",
+      "language": "hi",
+      "firstWord": 13,
+      "lastWord": 14,
+      "sourceWord": 14,
+      "arabic": "لَا تَهْوَىٰٓ",
+      "gloss": "नहीं चाहते थे"
+    },
+    {
+      "ref": "5:76",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَمْلِكُ",
+      "gloss": "नहीं मिल्कियत रखता"
+    },
+    {
+      "ref": "5:77",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَغْلُوا۟",
+      "gloss": "ना तुम ग़ुलुव करो"
+    },
+    {
+      "ref": "5:79",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "لَا يَتَنَاهَوْنَ",
+      "gloss": "ना वो रोकते एक दूसरे को"
+    },
+    {
+      "ref": "5:82",
+      "language": "hi",
+      "firstWord": 25,
+      "lastWord": 26,
+      "sourceWord": 26,
+      "arabic": "لَا يَسْتَكْبِرُونَ",
+      "gloss": "नहीं वो तकब्बुर करते"
+    },
+    {
+      "ref": "5:84",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا نُؤْمِنُ",
+      "gloss": "कि ना हम ईमान लाऐं"
+    },
+    {
+      "ref": "5:87",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تُحَرِّمُوا۟",
+      "gloss": "ना तुम हराम करो"
+    },
+    {
+      "ref": "5:87",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "5:89",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا يُؤَاخِذُكُمُ",
+      "gloss": "नहीं मुआख़ज़ा करता तुम्हारा"
+    },
+    {
+      "ref": "5:95",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَقْتُلُوا۟",
+      "gloss": "ना तुम मारो"
+    },
+    {
+      "ref": "5:100",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "لَّا يَسْتَوِى",
+      "gloss": "नहीं बराबर हो सकते"
+    },
+    {
+      "ref": "5:101",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَسْـَٔلُوا۟",
+      "gloss": "ना तुम सवाल करो"
+    },
+    {
+      "ref": "5:103",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "وَلَا حَامٍ",
+      "gloss": "और ना कोई हाम"
+    },
+    {
+      "ref": "5:103",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا يَعْقِلُونَ",
+      "gloss": "नहीं वो अक़्ल रखते"
+    },
+    {
+      "ref": "5:104",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا يَعْلَمُونَ",
+      "gloss": "ना वो इल्म रखते"
+    },
+    {
+      "ref": "5:105",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَا يَضُرُّكُم",
+      "gloss": "ना नुक़सान देगा तुम्हें"
+    },
+    {
+      "ref": "5:106",
+      "language": "hi",
+      "firstWord": 36,
+      "lastWord": 37,
+      "sourceWord": 37,
+      "arabic": "لَا نَشْتَرِى",
+      "gloss": "ना हम लेंगे"
+    },
+    {
+      "ref": "5:108",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं वो हिदायत देता"
+    },
+    {
+      "ref": "5:109",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا عِلْمَ",
+      "gloss": "नहीं कोई इल्म"
+    },
+    {
+      "ref": "5:115",
+      "language": "hi",
+      "firstWord": 13,
+      "lastWord": 14,
+      "sourceWord": 14,
+      "arabic": "لَّآ أُعَذِّبُهُۥٓ",
+      "gloss": "नहीं मैं अज़ाब दूँगा वो"
+    },
+    {
+      "ref": "6:8",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَا يُنظَرُونَ",
+      "gloss": "ना वो मोहलत दिए जाते"
+    },
+    {
+      "ref": "6:12",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَا رَيْبَ",
+      "gloss": "नहीं कोई शक"
+    },
+    {
+      "ref": "6:12",
+      "language": "hi",
+      "firstWord": 24,
+      "lastWord": 25,
+      "sourceWord": 25,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाऐंगे"
+    },
+    {
+      "ref": "6:19",
+      "language": "hi",
+      "firstWord": 27,
+      "lastWord": 28,
+      "sourceWord": 28,
+      "arabic": "لَّآ أَشْهَدُ",
+      "gloss": "नहीं मैं गवाही देता"
+    },
+    {
+      "ref": "6:20",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाते"
+    },
+    {
+      "ref": "6:21",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَا يُفْلِحُ",
+      "gloss": "नहीं वो फ़लाह पाऐंगे"
+    },
+    {
+      "ref": "6:25",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "لَّا يُؤْمِنُوا۟",
+      "gloss": "ना वो ईमान लाऐंगे"
+    },
+    {
+      "ref": "6:33",
+      "language": "hi",
+      "firstWord": 8,
+      "lastWord": 9,
+      "sourceWord": 9,
+      "arabic": "لَا يُكَذِّبُونَكَ",
+      "gloss": "नहीं वो झुठलाते आपको"
+    },
+    {
+      "ref": "6:37",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "لَا يَعْلَمُونَ",
+      "gloss": "नहीं वो इल्म रखते"
+    },
+    {
+      "ref": "6:50",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "لَّآ أَقُولُ",
+      "gloss": "नहीं मैं कहता"
+    },
+    {
+      "ref": "6:56",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَّآ أَتَّبِعُ",
+      "gloss": "नहीं मैं पैरवी करूँगा"
+    },
+    {
+      "ref": "6:59",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا يَعْلَمُهَآ",
+      "gloss": "नहीं जानता उन्हें"
+    },
+    {
+      "ref": "6:61",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا يُفَرِّطُونَ",
+      "gloss": "नहीं वो कमी-कोताही करते"
+    },
+    {
+      "ref": "6:70",
+      "language": "hi",
+      "firstWord": 29,
+      "lastWord": 30,
+      "sourceWord": 30,
+      "arabic": "لَّا يُؤْخَذْ",
+      "gloss": "ना लिया जाएगा"
+    },
+    {
+      "ref": "6:71",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَنفَعُنَا",
+      "gloss": "नहीं वो नफ़ा दे सकता हमें"
+    },
+    {
+      "ref": "6:76",
+      "language": "hi",
+      "firstWord": 13,
+      "lastWord": 14,
+      "sourceWord": 14,
+      "arabic": "لَآ أُحِبُّ",
+      "gloss": "नहीं मैं पसंद करता"
+    },
+    {
+      "ref": "6:90",
+      "language": "hi",
+      "firstWord": 8,
+      "lastWord": 9,
+      "sourceWord": 9,
+      "arabic": "لَّآ أَسْـَٔلُكُمْ",
+      "gloss": "नहीं मैं सवाल करता तुमसे"
+    },
+    {
+      "ref": "6:93",
+      "language": "hi",
+      "firstWord": 44,
+      "lastWord": 45,
+      "sourceWord": 45,
+      "arabic": "غَيْرَ ٱلْحَقِّ",
+      "gloss": "नाहक़"
+    },
+    {
+      "ref": "6:103",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَّا تُدْرِكُهُ",
+      "gloss": "नहीं पा सकतीं उसे"
+    },
+    {
+      "ref": "6:109",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाऐंगे"
+    },
+    {
+      "ref": "6:113",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाते"
+    },
+    {
+      "ref": "6:114",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "فَلَا تَكُونَنَّ",
+      "gloss": "पस हरगिज़ ना आप हों"
+    },
+    {
+      "ref": "6:115",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَّا مُبَدِّلَ",
+      "gloss": "नहीं कोई बदलने वाला"
+    },
+    {
+      "ref": "6:125",
+      "language": "hi",
+      "firstWord": 27,
+      "lastWord": 28,
+      "sourceWord": 28,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाते"
+    },
+    {
+      "ref": "6:135",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا يُفْلِحُ",
+      "gloss": "नहीं वो फ़लाह पाते"
+    },
+    {
+      "ref": "6:138",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَّا يَطْعَمُهَآ",
+      "gloss": "नहीं खा सकता उन्हें"
+    },
+    {
+      "ref": "6:138",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَّا يَذْكُرُونَ",
+      "gloss": "नहीं वो ज़िक्र करते"
+    },
+    {
+      "ref": "6:141",
+      "language": "hi",
+      "firstWord": 29,
+      "lastWord": 30,
+      "sourceWord": 30,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "6:144",
+      "language": "hi",
+      "firstWord": 37,
+      "lastWord": 38,
+      "sourceWord": 38,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नही वो हिदायत देता"
+    },
+    {
+      "ref": "6:145",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "لَّآ أَجِدُ",
+      "gloss": "नही मैं पाता"
+    },
+    {
+      "ref": "6:150",
+      "language": "hi",
+      "firstWord": 22,
+      "lastWord": 23,
+      "sourceWord": 23,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाते"
+    },
+    {
+      "ref": "6:152",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا نُكَلِّفُ",
+      "gloss": "नहीं हम तकलीफ़ देते"
+    },
+    {
+      "ref": "6:158",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا يَنفَعُ",
+      "gloss": "ना नफ़ा देगा"
+    },
+    {
+      "ref": "6:160",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَا يُظْلَمُونَ",
+      "gloss": "ना वो ज़ुल्म किए जाऐंगे"
+    },
+    {
+      "ref": "6:163",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا شَرِيكَ",
+      "gloss": "नहीं कोई शरीक"
+    },
+    {
+      "ref": "7:27",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَفْتِنَنَّكُمُ",
+      "gloss": "हरगिज़ ना फ़ितने में डाले तुम्हें"
+    },
+    {
+      "ref": "7:27",
+      "language": "hi",
+      "firstWord": 22,
+      "lastWord": 23,
+      "sourceWord": 23,
+      "arabic": "لَا تَرَوْنَهُمْ",
+      "gloss": "नहीं तुम देखते उन्हें"
+    },
+    {
+      "ref": "7:27",
+      "language": "hi",
+      "firstWord": 29,
+      "lastWord": 30,
+      "sourceWord": 30,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाते"
+    },
+    {
+      "ref": "7:28",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَا يَأْمُرُ",
+      "gloss": "नहीं वो हुक्म देता"
+    },
+    {
+      "ref": "7:28",
+      "language": "hi",
+      "firstWord": 21,
+      "lastWord": 22,
+      "sourceWord": 22,
+      "arabic": "لَا تَعْلَمُونَ",
+      "gloss": "नहीं तुम जानते"
+    },
+    {
+      "ref": "7:31",
+      "language": "hi",
+      "firstWord": 13,
+      "lastWord": 14,
+      "sourceWord": 14,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "7:33",
+      "language": "hi",
+      "firstWord": 28,
+      "lastWord": 29,
+      "sourceWord": 29,
+      "arabic": "لَا تَعْلَمُونَ",
+      "gloss": "नहीं तुम जानते"
+    },
+    {
+      "ref": "7:34",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَسْتَأْخِرُونَ",
+      "gloss": "नहीं वो पीछे हो सकते"
+    },
+    {
+      "ref": "7:38",
+      "language": "hi",
+      "firstWord": 39,
+      "lastWord": 40,
+      "sourceWord": 40,
+      "arabic": "لَّا تَعْلَمُونَ",
+      "gloss": "नहीं तुम जानते"
+    },
+    {
+      "ref": "7:40",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا تُفَتَّحُ",
+      "gloss": "नहीं खोले जाऐंगे"
+    },
+    {
+      "ref": "7:42",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا نُكَلِّفُ",
+      "gloss": "नहीं हम तकलीफ़ देते"
+    },
+    {
+      "ref": "7:47",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا تَجْعَلْنَا",
+      "gloss": "ना तू कर हमें"
+    },
+    {
+      "ref": "7:49",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا يَنَالُهُمُ",
+      "gloss": "नहीं पहुँचाएगा उन्हें"
+    },
+    {
+      "ref": "7:55",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "7:58",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يَخْرُجُ",
+      "gloss": "नहीं निकलती (उससे)"
+    },
+    {
+      "ref": "7:62",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "لَا تَعْلَمُونَ",
+      "gloss": "नहीं तुम जानते"
+    },
+    {
+      "ref": "7:65",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "مَا لَكُم",
+      "gloss": "नहीं तुम्हारे लिए"
+    },
+    {
+      "ref": "7:79",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَّا تُحِبُّونَ",
+      "gloss": "नहीं तुम पसंद करते"
+    },
+    {
+      "ref": "7:95",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَا يَشْعُرُونَ",
+      "gloss": "वो शऊर ना रखते थे"
+    },
+    {
+      "ref": "7:100",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "لَا يَسْمَعُونَ",
+      "gloss": "ना वो सुनें"
+    },
+    {
+      "ref": "7:131",
+      "language": "hi",
+      "firstWord": 21,
+      "lastWord": 22,
+      "sourceWord": 22,
+      "arabic": "لَا يَعْلَمُونَ",
+      "gloss": "नहीं वो जानते"
+    },
+    {
+      "ref": "7:146",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَّا يُؤْمِنُوا۟",
+      "gloss": "नहीं वो ईमान लाऐंगे"
+    },
+    {
+      "ref": "7:146",
+      "language": "hi",
+      "firstWord": 21,
+      "lastWord": 22,
+      "sourceWord": 22,
+      "arabic": "لَا يَتَّخِذُوهُ",
+      "gloss": "नहीं वो बनाऐंगे उसे"
+    },
+    {
+      "ref": "7:148",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَا يُكَلِّمُهُمْ",
+      "gloss": "नहीं वो कलाम करता था उनसे"
+    },
+    {
+      "ref": "7:163",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَا يَسْبِتُونَ",
+      "gloss": "वो सब्त/हफ़्ते का दिन ना मनाते"
+    },
+    {
+      "ref": "7:163",
+      "language": "hi",
+      "firstWord": 21,
+      "lastWord": 22,
+      "sourceWord": 22,
+      "arabic": "لَا تَأْتِيهِمْ",
+      "gloss": "नहीं वो आती थीं उनके पास"
+    },
+    {
+      "ref": "7:169",
+      "language": "hi",
+      "firstWord": 25,
+      "lastWord": 26,
+      "sourceWord": 26,
+      "arabic": "لَّا يَقُولُوا۟",
+      "gloss": "ना वो कहें"
+    },
+    {
+      "ref": "7:170",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا نُضِيعُ",
+      "gloss": "नहीं हम ज़ाया करते"
+    },
+    {
+      "ref": "7:179",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "لَّا يَفْقَهُونَ",
+      "gloss": "नहीं वो समझते"
+    },
+    {
+      "ref": "7:179",
+      "language": "hi",
+      "firstWord": 15,
+      "lastWord": 16,
+      "sourceWord": 16,
+      "arabic": "لَّا يُبْصِرُونَ",
+      "gloss": "नहीं वो देखते"
+    },
+    {
+      "ref": "7:179",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَّا يَسْمَعُونَ",
+      "gloss": "नहीं वो सुनते"
+    },
+    {
+      "ref": "7:182",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَعْلَمُونَ",
+      "gloss": "नहीं वो इल्म रखते"
+    },
+    {
+      "ref": "7:187",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَا يُجَلِّيهَا",
+      "gloss": "नहीं ज़ाहिर करेगा उसे"
+    },
+    {
+      "ref": "7:187",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا تَأْتِيكُمْ",
+      "gloss": "नहीं वो आएगी तुम्हारे पास"
+    },
+    {
+      "ref": "7:187",
+      "language": "hi",
+      "firstWord": 36,
+      "lastWord": 37,
+      "sourceWord": 37,
+      "arabic": "لَا يَعْلَمُونَ",
+      "gloss": "नहीं वो जानते"
+    },
+    {
+      "ref": "7:188",
+      "language": "hi",
+      "firstWord": 2,
+      "lastWord": 3,
+      "sourceWord": 3,
+      "arabic": "لَّآ أَمْلِكُ",
+      "gloss": "नहीं हूँ मैं मालिक"
+    },
+    {
+      "ref": "7:191",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يَخْلُقُ",
+      "gloss": "नहीं वो पैदा कर सकते"
+    },
+    {
+      "ref": "7:193",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَتَّبِعُوكُمْ",
+      "gloss": "नहीं वो पैरवी करेंगे तुम्हारी"
+    },
+    {
+      "ref": "7:197",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَسْتَطِيعُونَ",
+      "gloss": "नहीं वो इस्तिताअत रखते"
+    },
+    {
+      "ref": "7:198",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَسْمَعُوا۟",
+      "gloss": "नहीं वो सुनेंगे"
+    },
+    {
+      "ref": "7:198",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَا يُبْصِرُونَ",
+      "gloss": "नहीं वो देख रहे"
+    },
+    {
+      "ref": "7:202",
+      "language": "hi",
+      "firstWord": 6,
+      "lastWord": 7,
+      "sourceWord": 7,
+      "arabic": "لَا يُقْصِرُونَ",
+      "gloss": "नहीं वो कमी करते"
+    },
+    {
+      "ref": "7:206",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَسْتَكْبِرُونَ",
+      "gloss": "नहीं वो तकब्बुर करते"
+    },
+    {
+      "ref": "8:21",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يَسْمَعُونَ",
+      "gloss": "नहीं वो सुनते"
+    },
+    {
+      "ref": "8:22",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يَعْقِلُونَ",
+      "gloss": "नहीं वो अक़्ल से काम लेते"
+    },
+    {
+      "ref": "8:25",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَّا تُصِيبَنَّ",
+      "gloss": "जो हरगिज़ ना पहुँचेगा"
+    },
+    {
+      "ref": "8:27",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَخُونُوا۟",
+      "gloss": "ना तुम ख़यानत करो"
+    },
+    {
+      "ref": "8:34",
+      "language": "hi",
+      "firstWord": 20,
+      "lastWord": 21,
+      "sourceWord": 21,
+      "arabic": "لَا يَعْلَمُونَ",
+      "gloss": "नहीं वो इल्म रखते"
+    },
+    {
+      "ref": "8:39",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا تَكُونَ",
+      "gloss": "ना रहे"
+    },
+    {
+      "ref": "8:48",
+      "language": "hi",
+      "firstWord": 29,
+      "lastWord": 30,
+      "sourceWord": 30,
+      "arabic": "لَا تَرَوْنَ",
+      "gloss": "नहीं तुम देख रहे"
+    },
+    {
+      "ref": "8:55",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान लाऐंगे"
+    },
+    {
+      "ref": "8:56",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَا يَتَّقُونَ",
+      "gloss": "नहीं वो डरते"
+    },
+    {
+      "ref": "8:58",
+      "language": "hi",
+      "firstWord": 12,
+      "lastWord": 13,
+      "sourceWord": 13,
+      "arabic": "لَا يُحِبُّ",
+      "gloss": "नहीं वो पसंद करता"
+    },
+    {
+      "ref": "8:59",
+      "language": "hi",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "لَا يُعْجِزُونَ",
+      "gloss": "नहीं वो आजिज़ कर सकते"
+    },
+    {
+      "ref": "8:60",
+      "language": "hi",
+      "firstWord": 18,
+      "lastWord": 19,
+      "sourceWord": 19,
+      "arabic": "لَا تَعْلَمُونَهُمُ",
+      "gloss": "नहीं तुम जानते उन्हें"
+    },
+    {
+      "ref": "8:60",
+      "language": "hi",
+      "firstWord": 32,
+      "lastWord": 33,
+      "sourceWord": 33,
+      "arabic": "لَا تُظْلَمُونَ",
+      "gloss": "ना तुम ज़ुल्म किए जाओगे"
+    },
+    {
+      "ref": "8:65",
+      "language": "hi",
+      "firstWord": 25,
+      "lastWord": 26,
+      "sourceWord": 26,
+      "arabic": "لَّا يَفْقَهُونَ",
+      "gloss": "जो समझ नहीं रखते"
+    },
+    {
+      "ref": "9:6",
+      "language": "hi",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَّا يَعْلَمُونَ",
+      "gloss": "नहीं वो इल्म रखते"
+    },
+    {
+      "ref": "9:6",
+      "language": "en",
+      "firstWord": 17,
+      "lastWord": 18,
+      "sourceWord": 18,
+      "arabic": "لَّا يَعْلَمُونَ",
+      "gloss": "(who) do not know"
+    },
+    {
+      "ref": "9:8",
+      "language": "hi",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَرْقُبُوا۟",
+      "gloss": "ना वो लिहाज़ करेंगे"
+    },
+    {
+      "ref": "9:8",
+      "language": "en",
+      "firstWord": 5,
+      "lastWord": 6,
+      "sourceWord": 6,
+      "arabic": "لَا يَرْقُبُوا۟",
+      "gloss": "they do not regard (the ties)"
+    },
+    {
+      "ref": "9:10",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا يَرْقُبُونَ",
+      "gloss": "नहीं वो लिहाज़ करते"
+    },
+    {
+      "ref": "9:12",
+      "language": "hi",
+      "firstWord": 14,
+      "lastWord": 15,
+      "sourceWord": 15,
+      "arabic": "لَآ أَيْمَٰنَ",
+      "gloss": "नहीं हैं कोई क़समें"
+    },
+    {
+      "ref": "9:17",
+      "language": "en",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "مَا كَانَ",
+      "gloss": "(It) is not"
+    },
+    {
+      "ref": "9:19",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا يَسْتَوُۥنَ",
+      "gloss": "नहीं वो बराबर हो सकते"
+    },
+    {
+      "ref": "9:19",
+      "language": "en",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا يَسْتَوُۥنَ",
+      "gloss": "They are not equal"
+    },
+    {
+      "ref": "9:19",
+      "language": "hi",
+      "firstWord": 21,
+      "lastWord": 22,
+      "sourceWord": 22,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं हिदायत देता"
+    },
+    {
+      "ref": "9:23",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَتَّخِذُوٓا۟",
+      "gloss": "ना तुम बनाओ"
+    },
+    {
+      "ref": "9:24",
+      "language": "hi",
+      "firstWord": 30,
+      "lastWord": 31,
+      "sourceWord": 31,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं वो हिदायत देता"
+    },
+    {
+      "ref": "9:26",
+      "language": "hi",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَّمْ تَرَوْهَا",
+      "gloss": "नहीं देखा तुमने उन्हें"
+    },
+    {
+      "ref": "9:26",
+      "language": "en",
+      "firstWord": 11,
+      "lastWord": 12,
+      "sourceWord": 12,
+      "arabic": "لَّمْ تَرَوْهَا",
+      "gloss": "which you did not see"
+    },
+    {
+      "ref": "9:28",
+      "language": "en",
+      "firstWord": 7,
+      "lastWord": 8,
+      "sourceWord": 8,
+      "arabic": "فَلَا يَقْرَبُوا۟",
+      "gloss": "so let them not come near"
+    },
+    {
+      "ref": "9:29",
+      "language": "hi",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नहीं वो ईमान रखते"
+    },
+    {
+      "ref": "9:37",
+      "language": "hi",
+      "firstWord": 28,
+      "lastWord": 29,
+      "sourceWord": 29,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं हिदायत देता"
+    },
+    {
+      "ref": "9:40",
+      "language": "hi",
+      "firstWord": 19,
+      "lastWord": 20,
+      "sourceWord": 20,
+      "arabic": "لَا تَحْزَنْ",
+      "gloss": "ना तुम ग़म करो"
+    },
+    {
+      "ref": "9:40",
+      "language": "en",
+      "firstWord": 30,
+      "lastWord": 31,
+      "sourceWord": 31,
+      "arabic": "لَّمْ تَرَوْهَا",
+      "gloss": "which you did not see"
+    },
+    {
+      "ref": "9:44",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا يَسْتَـْٔذِنُكَ",
+      "gloss": "नहीं इजाज़त माँगते आपसे"
+    },
+    {
+      "ref": "9:44",
+      "language": "en",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا يَسْتَـْٔذِنُكَ",
+      "gloss": "(Would) not ask your permission"
+    },
+    {
+      "ref": "9:45",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا يُؤْمِنُونَ",
+      "gloss": "नही वो ईमान रखते"
+    },
+    {
+      "ref": "9:66",
+      "language": "hi",
+      "firstWord": 1,
+      "lastWord": 2,
+      "sourceWord": 2,
+      "arabic": "لَا تَعْتَذِرُوا۟",
+      "gloss": "ना तुम उज़र पेश करो"
+    },
+    {
+      "ref": "9:74",
+      "language": "en",
+      "firstWord": 3,
+      "lastWord": 4,
+      "sourceWord": 4,
+      "arabic": "مَا قَالُوا۟",
+      "gloss": "(that) they said nothing"
+    },
+    {
+      "ref": "9:79",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَا يَجِدُونَ",
+      "gloss": "नहीं वो पाते"
+    },
+    {
+      "ref": "9:80",
+      "language": "hi",
+      "firstWord": 4,
+      "lastWord": 5,
+      "sourceWord": 5,
+      "arabic": "لَا تَسْتَغْفِرْ",
+      "gloss": "ना आप बख़्शिश माँगिए"
+    },
+    {
+      "ref": "9:80",
+      "language": "hi",
+      "firstWord": 22,
+      "lastWord": 23,
+      "sourceWord": 23,
+      "arabic": "لَا يَهْدِى",
+      "gloss": "नहीं हिदायत देता"
+    },
+    {
+      "ref": "9:81",
+      "language": "hi",
+      "firstWord": 16,
+      "lastWord": 17,
+      "sourceWord": 17,
+      "arabic": "لَا تَنفِرُوا۟",
+      "gloss": "ना तुम निकलो"
+    },
+    {
+      "ref": "9:87",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "لَا يَفْقَهُونَ",
+      "gloss": "नहीं वो समझते"
+    },
+    {
+      "ref": "9:91",
+      "language": "hi",
+      "firstWord": 10,
+      "lastWord": 11,
+      "sourceWord": 11,
+      "arabic": "لَا يَجِدُونَ",
+      "gloss": "नहीं वो पाते"
+    },
+    {
+      "ref": "9:92",
+      "language": "hi",
+      "firstWord": 9,
+      "lastWord": 10,
+      "sourceWord": 10,
+      "arabic": "لَآ أَجِدُ",
+      "gloss": "नहीं मैं पाता"
     }
   ],
   "withheld": [
@@ -338,6 +2856,118 @@
         10
       ],
       "reason": "The archived Urdu values at these source keys are displaced: e.g. the key for سَمِعَهُۥ contains تو بیشک. No reliable individual Urdu value is attached; authored Hindi and aligned English remain available."
+    },
+    {
+      "ref": "5:59",
+      "language": "hi",
+      "words": [
+        4
+      ],
+      "reason": "The rhetorical question has a negative implication in context. هَلْ on its own is interrogative."
+    },
+    {
+      "ref": "6:47",
+      "language": "hi",
+      "words": [
+        10
+      ],
+      "reason": "The rhetorical question has a negative implication in context. هَلْ on its own is interrogative."
+    },
+    {
+      "ref": "7:147",
+      "language": "hi",
+      "words": [
+        8
+      ],
+      "reason": "The rhetorical question has a negative implication in context. هَلْ on its own is interrogative."
+    },
+    {
+      "ref": "9:6",
+      "language": "en",
+      "words": [
+        17
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:8",
+      "language": "en",
+      "words": [
+        5
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:17",
+      "language": "en",
+      "words": [
+        1
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:19",
+      "language": "en",
+      "words": [
+        16
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:26",
+      "language": "en",
+      "words": [
+        11
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:28",
+      "language": "en",
+      "words": [
+        7
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:40",
+      "language": "en",
+      "words": [
+        30
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:44",
+      "language": "en",
+      "words": [
+        1
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "9:52",
+      "language": "hi",
+      "words": [
+        2
+      ],
+      "reason": "The rhetorical question has a negative implication in context. هَلْ on its own is interrogative."
+    },
+    {
+      "ref": "9:74",
+      "language": "en",
+      "words": [
+        3
+      ],
+      "reason": "Same multiword translation repeated on both keys. Retained once on the phrase."
+    },
+    {
+      "ref": "7:198",
+      "language": "en",
+      "words": [
+        6
+      ],
+      "reason": "The source says “do they not” for يَسْمَعُوا۟ and omits the meaning of hearing."
     }
   ]
 }
