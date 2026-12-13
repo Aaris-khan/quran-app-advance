@@ -356,6 +356,14 @@ public final class HadithHindiCheck {
                         expect(row, 72, "मुझे चादर ओढ़ा दो");
                     }
                     if (n == 3000) {
+                        int previous = -1;
+                        for (int pos : new int[]{44, 57, 68}) {
+                            expectMeaning(row, pos, "मैंने देखा");
+                            var pair = row.paired(row.source.get(pos - 1), true);
+                            require(pair.size() == 2 && previous < pair.get(0).start);
+                            previous = pair.get(1).end;
+                        }
+                        expectMeaning(row, 69, "दरबान फ़रिश्ते");
                         expect(row, 72, "और दज्जाल को");
                         expect(row, 98, "दज्जाल");
                     }
@@ -395,6 +403,21 @@ public final class HadithHindiCheck {
                         expect(row, 37, "किसने");
                         expect(row, 42, "किसने");
                     }
+                    // Distinguish personal names from charity and Quran reciters.
+                    switch (n) {
+                        case 3062, 3180, 3364, 3463, 3877, 3950 -> expectMeaning(row, 2, "सदक़ा हदीस बयान");
+                        case 3388 -> expectMeaning(row, 6, "सदक़ा हदीस बयान");
+                        case 3468 -> expectMeaning(row, 5, "सदक़ा हदीस बयान");
+                        case 3531 -> expectMeaning(row, 34, "सदक़ा हदीस बयान");
+                        case 3435 -> expectMeaning(row, 71, "दी गई मदद");
+                        case 3511 -> expectMeaning(row, 10, "क़ुर्राह एक व्यक्ति");
+                        case 3624 -> expectMeaning(row, 12, "क़ुर्राह एक व्यक्ति");
+                        case 3647 -> expectMeaning(row, 6, "क़ुर्राह एक व्यक्ति");
+                        case 3774, 3945 -> expectMeaning(row, 9, "क़ुर्राह एक व्यक्ति");
+                        case 3838 -> expectMeaning(row, 51, "क़ुर्राह एक व्यक्ति");
+                        case 3915 -> expectMeaning(row, 4, "क़ुर्राह एक व्यक्ति");
+                        case 3781 -> expectMeaning(row, 42, "क़ुरआन पढ़ने वाले लोग");
+                    }
                     if (n == 3113 || n == 3114) {
                         int firstPrayer = n == 3113 ? 819 : 423;
                         int secondPrayer = n == 3113 ? 835 : 447;
@@ -404,6 +427,12 @@ public final class HadithHindiCheck {
                         var secondLink = row.paired(row.source.get(secondPrayer - 1), true).get(0);
                         require(firstLink.end < secondLink.start);
                         require(!row.hindiGroup(firstLink).contains(secondLink));
+                    }
+                    if (n == 3162) {
+                        for (int pos : new int[]{38, 52}) {
+                            expectMeaning(row, pos, "बढ़कर चुनना");
+                            expect(row, pos + 2, "पर");
+                        }
                     }
                     if (n == 3165) {
                         expect(row, 41, "ज़रूर रोज़ा रखूँगा");
@@ -445,6 +474,10 @@ public final class HadithHindiCheck {
                     if (n == 3328) {
                         expect(row, 231, "सादान");
                         expect(row, 236, "मुजाहिद ने");
+                    }
+                    if (n == 3346) {
+                        expect(row, 33, "मेरे पिता के");
+                        expect(row, 35, "उनके घर");
                     }
                     if (n == 3344) {
                         // The displayed narration has الأرض first, then النار in the reply.
@@ -544,6 +577,18 @@ public final class HadithHindiCheck {
                         expect(row, 187, "पहली");
                         expect(row, 370, "पहली");
                     }
+                    int question = switch (n) {
+                        case 3986 -> 146;
+                        case 3987 -> 36;
+                        case 3988 -> 79;
+                        case 3989 -> 41;
+                        case 3992 -> 142;
+                        default -> 0;
+                    };
+                    if (question != 0) {
+                        expectMeaning(row, question, "क्या नहीं");
+                        expectMeaning(row, question + 1, "तुम राज़ी हो");
+                    }
                     if (n == 3992) {
                         expect(row, 61, "अपनी दाईं");
                         expect(row, 77, "अपनी बाईं");
@@ -562,6 +607,9 @@ public final class HadithHindiCheck {
                         expect(row, 101, "उमर");
                     }
                     if (n == 4000) {
+                        expectMeaning(row, 52, "तो उन्हें दावत दो");
+                        expect(row, 53, "इस बात की");
+                        expectMeaning(row, 93, "ज़कात");
                         for (int i : new int[]{69, 86, 104}) expect(row, i, "इस बात में");
                         require(row.meaning(row.paired(row.source.get(109), true)).contains("ज़ुल्म"));
                     }

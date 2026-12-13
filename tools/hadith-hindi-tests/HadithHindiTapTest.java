@@ -185,9 +185,14 @@ public class HadithHindiTapTest {
                 for (int index : new int[]{34, 37, 42})
                     checkTap(row, source, reader, footer, index, "किसने");
             }
+            case 3062 -> checkTap(row, source, reader, footer, 2, "बयान करने वाले का नाम");
             case 3113, 3114 -> {
                 checkTap(row, source, reader, footer, n == 3113 ? 819 : 423, "क़बूल कर");
                 checkTap(row, source, reader, footer, n == 3113 ? 835 : 447, "क़बूल कर");
+            }
+            case 3162 -> {
+                checkTap(row, source, reader, footer, 38, "बढ़कर चुनना");
+                checkTap(row, source, reader, footer, 52, "बढ़कर चुनना");
             }
             case 3165 -> {
                 for (int index : new int[]{41, 59})
@@ -214,6 +219,7 @@ public class HadithHindiTapTest {
                 checkTap(row, source, reader, footer, 231, "सादान");
                 checkTap(row, source, reader, footer, 236, "मुजाहिद ने");
             }
+            case 3346 -> checkTap(row, source, reader, footer, 33, "मेरे पिता के");
             case 3376 -> {
                 for (int index : new int[]{51, 76, 103}) {
                     checkTap(row, source, reader, footer, index, "हाँ");
@@ -232,6 +238,8 @@ public class HadithHindiTapTest {
                 checkTap(row, source, reader, footer, 88, "तैंतीस");
                 checkTap(row, source, reader, footer, 91, "तैंतीस");
             }
+            case 3435 -> checkTap(row, source, reader, footer, 71, "दी गई मदद");
+            case 3511 -> checkTap(row, source, reader, footer, 10, "व्यक्ति का नाम");
             case 3583 -> checkTap(row, source, reader, footer, 309, "चालीस");
             case 3598 -> {
                 for (int index : new int[]{140, 193, 246, 296, 346, 395, 466})
@@ -258,6 +266,7 @@ public class HadithHindiTapTest {
                 checkTap(row, source, reader, footer, 35, "छह");
                 checkTap(row, source, reader, footer, 36, "बेटियाँ");
             }
+            case 3781 -> checkTap(row, source, reader, footer, 42, "क़ुरआन पढ़ने वाले लोग");
             case 3804 -> {
                 for (int index : new int[]{29, 38, 47})
                     checkTap(row, source, reader, footer, index, "मैं");
@@ -294,6 +303,8 @@ public class HadithHindiTapTest {
                 checkTap(row, source, reader, footer, 370, "पहली");
             }
             case 3992 -> {
+                checkTap(row, source, reader, footer, 142, "क्या नहीं");
+                checkTap(row, source, reader, footer, 143, "तुम राज़ी हो");
                 checkTap(row, source, reader, footer, 61, "अपनी दाईं");
                 checkTap(row, source, reader, footer, 77, "अपनी बाईं");
                 checkTap(row, source, reader, footer, 72, "हम");
@@ -352,6 +363,9 @@ public class HadithHindiTapTest {
                     hi += checkWords(n, row, source, reader, reader.hindi, allTaps);
                     if (n >= 3001 && n <= 3999) checkBukhari3001To3999(n, row, source, reader, footer);
                     if (n == 4000) {
+                        checkTap(row, source, reader, footer, 52, "तो उन्हें दावत दो");
+                        checkTap(row, source, reader, footer, 53, "इस बात की");
+                        checkTap(row, source, reader, footer, 93, "ज़कात");
                         for (int pos : new int[]{69, 86, 104})
                             checkTap(row, source, reader, footer, pos, "इस बात में");
                     }
@@ -449,6 +463,9 @@ public class HadithHindiTapTest {
                     checkTap(row, source, reader, footer, 72, "मुझे चादर ओढ़ा दो");
                 }
                 if (n == 3000) {
+                    for (int pos : new int[]{44, 57, 68})
+                        checkTap(row, source, reader, footer, pos, "मैंने देखा");
+                    checkTap(row, source, reader, footer, 69, "दरबान फ़रिश्ते");
                     checkTap(row, source, reader, footer, 72, "और दज्जाल को");
                     checkTap(row, source, reader, footer, 98, "दज्जाल");
                 }
