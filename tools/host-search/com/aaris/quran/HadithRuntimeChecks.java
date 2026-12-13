@@ -241,7 +241,6 @@ public final class HadithRuntimeChecks {
             HadithAdvancedRuntimeChecks.verifyTopics(store);
             HadithAdvancedRuntimeChecks.verifyTopicIds(store,corpus);
             HadithAdvancedRuntimeChecks.verifyCandidateCache(store);
-            HadithPagingRuntimeChecks.verify(store);
             HadithNaturalTopicRuntimeChecks.verify(store,corpus);
 
             SQLiteDatabase.fullRecordsRead.set(0);long start=System.nanoTime();

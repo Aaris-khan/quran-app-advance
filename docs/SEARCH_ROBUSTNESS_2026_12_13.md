@@ -94,7 +94,11 @@ New permanent checks cover:
   with concurrent callers receiving the same completed index instance.
 
 The existing core, real-corpus, host SQLite, native UI, Android build/lint and
-historical source-preservation gates remain enabled. Verification entry points:
+historical source-preservation gates remain enabled. The Hadith runtime runner
+retains its original primary and storage-budget processes, then always runs the
+additional paging/batching regressions in a separate process. Each process keeps
+the original 90-second deadline and 256 MiB heap; the storage test retains its
+32 MiB temporary-file bound. Verification entry points:
 
 ```sh
 python3 tools/build_content.py

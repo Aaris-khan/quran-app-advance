@@ -56,6 +56,11 @@ def main():
                             str(files)], check=True, timeout=90, preexec_fn=limit_temporary_writes)
         else:
             print('Pair-page file-write budget: Linux-only check skipped on this host')
+        # Additive paging/long-paste regressions have their own bounded process, so the
+        # inherited primary and storage checks retain their original execution budgets.
+        subprocess.run(['java', '-Xmx256m', '-cp', str(classes) + ':' + deps,
+                        'com.aaris.quran.HadithPagingRuntimeChecks', str(ROOT / 'app/src/main/assets'),
+                        str(files)], check=True, timeout=90)
 
 
 if __name__ == '__main__':
