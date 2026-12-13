@@ -36,11 +36,14 @@ final class EasyHindiStore {
                 }
             };
     private boolean available;
+    private String version="";
 
     EasyHindiStore(Context context) {
         this.context = context.getApplicationContext();
         try {
             JSONObject manifest = new JSONObject(ContentStore.asset(context, "easy-hindi/manifest.json"));
+            String manifestVersion=manifest.getString("version");
+            if(manifestVersion.trim().isEmpty())throw new IllegalArgumentException("Missing easy Hindi edition version");
             JSONArray surahs = manifest.getJSONArray("surahs");
             JSONArray range = manifest.getJSONArray("surahRange");
             int expectedAyahs = 0;
@@ -67,6 +70,7 @@ final class EasyHindiStore {
                 }
                 hashes.put(surah, hash);
             }
+            version = manifestVersion;
             available = true;
         } catch (Exception error) {
             hashes.clear();
@@ -75,6 +79,7 @@ final class EasyHindiStore {
     }
 
     boolean available() { return available; }
+    String version() { return version; }
     boolean covers(int surah) { return available && surah >= 1 && surah <= LAST_SURAH; }
 
     synchronized ReadingAlignment surah(int number) {
@@ -120,8 +125,10 @@ final class EasyHindiStore {
         Map<String, String> result = new HashMap<>();
         if (!available) return result;
         for (int number = 1; number <= LAST_SURAH; number++) {
+            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
             ReadingAlignment data = surah(number);
             for (Map.Entry<Integer, String> row : data.texts().entrySet()) {
+                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
                 result.put("Q:" + number + ":" + row.getKey(), row.getValue());
             }
         }

@@ -50,6 +50,23 @@ public final class QuranReferenceChecks {
             "कुरान २५,३२", "क़ुरआन २५:३२", "कुरआन २५/३२", "قُرْآن ٢٥،٣٢", "القرآن ٢٥:٣٢"
         };
         for (String query : coordinateForms) valid(query, 25, 32);
+        // Only outer decorations around an already complete, exact reference are removable.
+        for (String query : new String[] {
+                "Quran 2:255.", "2:255!", "2:255?", "2:255…", "(2:255)", "[2:255]",
+                "{2:255}", "\"2:255\"", "'2:255'", "‘2:255’", "“2:255”", "«2:255»",
+                "((2:255))!", "[Quran 2:255].", "२：२५५।", "٢∶٢٥٥؟", "２：２５５。",
+                "(2:255!)", "सूरह दो आयत दो सौ पचपन।" })
+            valid(query, 2, 255);
+        for (String query : new String[] {
+                "2:255.0", "2:255.0.", "-2:255.", "2:-255.", "+2:255.", "2:255:1.",
+                "2:255-256.", "2::255.", "2:255,.", "2:255/.", "(2:255", "2:255)",
+                "[2:255)", "(2:255].", "((2:255)", "(2:255) explanation.", "explain (2:255).",
+                "2:255 not.", "do not open 2:255.", "(2:255 or 2:256).", "(2:999).",
+                "(2:).", "Quran 2.", "(255)", "(((((2:255)))))" }) {
+            QuranReference decorated = QuranReference.parse(query);
+            check(!decorated.isValid() && decorated.canonical.isEmpty() && decorated.ayahId().isEmpty(),
+                "Decoration handling manufactured an actionable coordinate: " + query);
+        }
         String[] labeledForms = {
             "surah 25 ayah 32", "SURA 25, VERSE 32", "chapter 25 verse 32",
             "surah no. 25 ayah number 32", "surah:25 ayah:32", "surah25ayah32",

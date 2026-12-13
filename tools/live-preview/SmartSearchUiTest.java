@@ -93,6 +93,21 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void decoratedExactReferencesPreviewAndOpenWithoutRewritingTheInput() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();
+            for(String value:new String[]{"(2:255)","Quran 2:255.","2:255!"}){
+                EditText query=search(activity);query.setText(value);pump(180);
+                await(()->hasAyah(activity,"Q:2:255")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,15);
+                assertEquals("Reference cleanup is a retrieval shadow, not an input rewrite",value,query.getText().toString());
+                assertTrue("A completed preview keeps the editor open",(Boolean)field(activity,"searching"));
+                query.onEditorAction(EditorInfo.IME_ACTION_SEARCH);pump(40);
+                assertFalse("Explicit Search opens the exact decorated reference",(Boolean)field(activity,"searching"));
+                assertEquals("Q:2:255",((com.aaris.quran.core.ReadingPosition)field(activity,"readingPosition")).anchorId);
+            }
+        }
+    }
+
     @Test public void readyQuranResultsRenderWhileHadithIsStillSearching() throws Exception {
         app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
         try(ActivityController<MainActivity> host=activity();WorkerBlock blocked=new WorkerBlock(app.searchWorker)){
@@ -167,6 +182,29 @@ public final class SmartSearchUiTest {
             assertTrue("A detached field cannot navigate over the current editor",(Boolean)field(activity,"searching"));
             current.onEditorAction(EditorInfo.IME_ACTION_SEARCH);pump(30);
             assertEquals(112,field(activity,"readerSurah"));
+        }
+    }
+
+    @Test public void detachedSearchControlsAndTextCallbacksCannotMutateTheCurrentEditor() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText old=search(activity);
+            View oldHadith=findDescription((View)field(activity,"root"),"Hadith");assertNotNull(oldHadith);
+            View oldClear=findDescription((View)field(activity,"root"),"Clear search");assertNotNull(oldClear);
+            old.setText("25, 32");EditText current=search(activity);current.setText("112:1");pump(180);
+            await(()->hasAyah(activity,"Q:112:1")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,15);
+            int scope=(Integer)field(activity,"searchScope");
+            Field hypotheses=MainActivity.class.getDeclaredField("voiceHypotheses");hypotheses.setAccessible(true);
+            List<String> currentHypotheses=java.util.Arrays.asList("112:1","Surah Ikhlas 1");hypotheses.set(activity,currentHypotheses);
+            assertTrue(oldHadith.performClick());
+            assertEquals("A detached scope cannot silently change the current result filter",scope,field(activity,"searchScope"));
+            old.setText("Bukhari 1");
+            assertEquals("A late old-editor callback cannot clear current recognition alternatives",currentHypotheses,field(activity,"voiceHypotheses"));
+            assertTrue(oldClear.performClick());pump(30);
+            assertEquals("112:1",current.getText().toString());assertTrue(hasAyah(activity,"Q:112:1"));
+            assertEquals(View.GONE,((View)field(activity,"searchProgress")).getVisibility());
+            View liveHadith=findDescription((View)field(activity,"root"),"Hadith");assertNotNull(liveHadith);
+            assertTrue("The current scope control remains usable",liveHadith.performClick());
+            assertEquals(com.aaris.quran.core.UnifiedQuery.HADITH,field(activity,"searchScope"));
         }
     }
 

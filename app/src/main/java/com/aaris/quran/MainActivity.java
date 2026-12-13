@@ -132,7 +132,13 @@ public final class MainActivity extends Activity {
     private static final int SEARCH_RENDER_BATCH=8,SEARCH_PAGE_SIZE=50;
     private static final class HadithCardMeta {
         final List<String> grades;
-        HadithCardMeta(List<String> grades){this.grades=grades==null?Collections.emptyList():grades;}
+        final String previewQuery;final CharSequence preview;final boolean previewContiguous;final int previewColor;
+        HadithCardMeta(List<String> grades){this(grades,null,null,0,false);}
+        HadithCardMeta(List<String> grades,String original,SearchHighlights.Query query,int color,boolean contiguous){
+            this.grades=grades==null?Collections.emptyList():grades;
+            previewQuery=query==null?"":query.text;previewContiguous=contiguous;previewColor=color;
+            preview=original==null||previewQuery.isEmpty()?null:SearchHighlights.preview(original,query,color,contiguous);
+        }
     }
     private static final class HadithDetailMeta {
         final HadithStore.Record record;final List<String> grades,references;
@@ -718,13 +724,17 @@ public final class MainActivity extends Activity {
         if(searchTimeout!=null)ui.removeCallbacks(searchTimeout);searchTimeout=null;searchCancellation=null;setSearchBusy(false);
         long ticket=voiceSearchTicket;voiceSearchTicket=0;completeVoiceDispatch(ticket,successful);
     }
-    private Map<String,HadithCardMeta> prepareHadithCards(HadithStore.SearchPage response,CancellationSignal signal){
+    private Map<String,HadithCardMeta> prepareHadithCards(String query,HadithStore.SearchPage response,CancellationSignal signal,int color){
         LinkedHashMap<String,HadithCardMeta> out=new LinkedHashMap<>();HadithStore store=app.hadith;
         if(store==null||response==null)return out;
+        boolean browse=HadithQuery.parse(query).isCollectionBrowse();
+        Map<String,SearchHighlights.Query> previews=new HashMap<>();
         for(HadithStore.Hit hit:response.hits){
             if(Thread.currentThread().isInterrupted())throw new CancellationException();
             signal.throwIfCanceled();
-            out.put(hit.record.id,new HadithCardMeta(store.grades(hit.record.id)));
+            String evidence=hit.reference||browse?"":hit.evidenceQuery.isEmpty()?query:hit.evidenceQuery;
+            out.put(hit.record.id,new HadithCardMeta(store.grades(hit.record.id),hit.record.arabic,
+                previews.computeIfAbsent(evidence,SearchHighlights.Query::new),color,!hit.topic&&!hit.evidenceQuery.isEmpty()));
         }
         return out;
     }
@@ -733,10 +743,11 @@ public final class MainActivity extends Activity {
         setSearchBusy(true);status.setText("Loading more Hadith matches…");
         if(more!=null&&more.isAttachedToWindow()){more.setEnabled(false);more.setText("Loading 50 more Hadith matches…");}
         final CancellationSignal signal=searchCancellation!=null?searchCancellation:beginSearch(generation,status);
+        final int highlightColor=voiceHighlightColor();
         pendingSearchJobs++;
         searchTask=app.searchWorker.submit(()->{try{
             HadithStore.SearchPage response=app.hadith.searchPage(q,50,offset,signal);
-            Map<String,HadithCardMeta> metadata=prepareHadithCards(response,signal);
+            Map<String,HadithCardMeta> metadata=prepareHadithCards(q,response,signal,highlightColor);
             ui.post(()->{if(isDestroyed()||!searching||signal.isCanceled()||searchGeneration.get()!=generation)return;
                 if(more!=null&&more.getParent() instanceof ViewGroup)((ViewGroup)more.getParent()).removeView(more);
                 appendHadithResults(q,response,metadata,generation,list,status);if(--pendingSearchJobs==0)finishSearch(signal);
@@ -800,10 +811,14 @@ public final class MainActivity extends Activity {
         HadithStore.CollectionInfo info=store.collection(record.collectionId);
         LinearLayout c=card(parent,Surface.Kind.PANEL);
         c.addView(label((info==null?record.collectionId:info.nameEn)+" · "+record.number));gap(c,10);
-        String excerpt=matchedQuery.isEmpty()?record.arabic:SearchHighlights.snippet(record.arabic,matchedQuery,contiguous);
-        ArabicText ar=hadithArabic(excerpt,Math.min(appearance.arabicSize,28));
+        int color=voiceHighlightColor();
+        CharSequence excerpt=matchedQuery.isEmpty()?record.arabic:
+            metadata!=null&&metadata.preview!=null&&metadata.previewQuery.equals(matchedQuery)
+                &&metadata.previewContiguous==contiguous&&metadata.previewColor==color?metadata.preview:
+            SearchHighlights.preview(record.arabic,matchedQuery,color,contiguous);
+        ArabicText ar=hadithArabic("",Math.min(appearance.arabicSize,28));ar.setText(excerpt);
         if(!matchedQuery.isEmpty()){
-            ar.setText(SearchHighlights.marked(excerpt,matchedQuery,voiceHighlightColor(),contiguous));ar.setWordHighlighted(true);
+            ar.setWordHighlighted(true);
             // The excerpt already has source-aware bounds. A second five-line truncation
             // can hide the very matn words that selected it, especially with large fonts.
         }else{ar.setMaxLines(5);ar.setEllipsize(TextUtils.TruncateAt.END);}
@@ -3416,6 +3431,7 @@ public final class MainActivity extends Activity {
             searchActions.addView(new Space(this),new LinearLayout.LayoutParams(0,1,1));
         }
         voiceSearchLanguage=button("",()->{
+            if(!ownsSearchField(query))return;
             voiceFollowMode=false;
             chooseVoiceLanguage(true);
         });
@@ -3426,13 +3442,13 @@ public final class MainActivity extends Activity {
         voiceSearchLanguage.setEllipsize(TextUtils.TruncateAt.END);
         pad(voiceSearchLanguage,8,4);
         searchActions.addView(voiceSearchLanguage);
-        View clearSearch=iconButton("close","Clear search",()->{query.setText("");query.requestFocus();});searchActions.addView(clearSearch);
+        View clearSearch=iconButton("close","Clear search",()->{if(ownsSearchField(query)){query.setText("");query.requestFocus();}});searchActions.addView(clearSearch);
         searchActions.addView(iconButton("search","Search now",()->{if(submitSearch[0]!=null)submitSearch[0].run();}));
         gap(fieldContainer,8);LinearLayout chips=row(this);String[] scopes={"All","Quran","Hadith"};
         final TextView[] scopeChips=new TextView[scopes.length];final Runnable[] rerunSearch={null};
         for(int i=0;i<scopes.length;i++){
             final int scope=i;TextView chip=button(scopes[i],()->{
-                if(searchScope==scope)return;
+                if(!ownsSearchField(query)||searchScope==scope)return;
                 searchScope=scope;
                 query.setHint(searchScope==UnifiedQuery.HADITH?(app.hadith==null?"Hadith words, a topic or reference":app.hadith.searchHint()):"Words, a topic, or 25, 32");
                 searchHelp.setText(searchScope==UnifiedQuery.HADITH?"Any word order · e.g. Bukhari 1":"Any word order · 25, 32 opens an ayah");
@@ -3454,7 +3470,7 @@ public final class MainActivity extends Activity {
         activeScroll.setPadding(0,0,0,dp(this,96));
         searchField=query;
         Runnable run=()->{
-            if(!searching||searchField!=query||isDestroyed())return;
+            if(!ownsSearchField(query))return;
             String nextQuery=query.getText().toString();boolean sameHadithQuery=nextQuery.equals(hadithQuery);
             if(!sameHadithQuery)selectedHadith.clear();
             searchQuery=nextQuery;hadithQuery=nextQuery;
@@ -3487,7 +3503,7 @@ public final class MainActivity extends Activity {
         };
         rerunSearch[0]=run;activeSearchRefresh=run;
         submitSearch[0]=()->{
-            if(!searching||searchField!=query||isDestroyed())return;
+            if(!ownsSearchField(query))return;
             String text=query.getText().toString();UnifiedQuery intent=UnifiedQuery.parse(text,searchScope);
             QuranReference reference=intent.quranReference;
             if(intent.quran&&reference.isValid()){
@@ -3508,7 +3524,7 @@ public final class MainActivity extends Activity {
             return false;
         });
         query.addTextChangedListener(watcher(()->{
-            if(voicePreviewOnly)return;
+            if(!ownsSearchField(query)||voicePreviewOnly)return;
             if(!voiceTextChange){voiceHypotheses=Collections.emptyList();if(voiceEnabled())stopVoice(false);}
             run.run();
         }));
@@ -3520,6 +3536,9 @@ public final class MainActivity extends Activity {
         if(reference.state==QuranReference.State.INCOMPLETE)return "Add the Surah and ayah, for example 25, 32. Then tap Search to open it.";
         if(reference.surah>=1&&reference.surah<=114)return "Surah "+reference.surah+" has "+QuranReference.ayahCount(reference.surah)+" ayahs. Check the ayah number.";
         return "Check the reference: Surah 1–114, followed by a valid ayah. For example 25, 32.";
+    }
+    private boolean ownsSearchField(EditText query){
+        return searching&&searchField==query&&!isDestroyed()&&!isFinishing();
     }
     private void styleSearchScope(TextView chip,String name,boolean selected){
         chip.setText(name);chip.setSelected(selected);chip.setContentDescription(name+(selected?", selected":""));
@@ -3615,21 +3634,31 @@ public final class MainActivity extends Activity {
         final int version=++round.renderVersion;
         final List<FederatedSearch.Entry> visible=new ArrayList<>(round.ranked.subList(pageStart,pageEnd));
         final String edition=translationId;
+        final int highlightColor=voiceHighlightColor();
         setSearchBusy(true);
         searchRenderTask=app.searchDetailsWorker.submit(()->{
             try{
                 Map<String,HadithCardMeta> hadithMetadata=new LinkedHashMap<>();List<String> ids=new ArrayList<>();
+                Map<String,SearchHighlights.Query> previews=new HashMap<>();
                 String detailsError="";boolean gradesAvailable=true;
                 for(FederatedSearch.Entry entry:visible){
                     round.signal.throwIfCanceled();if(Thread.currentThread().isInterrupted())throw new CancellationException();
                     if(entry.quran!=null)ids.add(entry.id);
-                    else if(app.hadith!=null&&gradesAvailable){
-                        try{hadithMetadata.put(entry.id,new HadithCardMeta(app.hadith.grades(entry.id)));}
-                        catch(CancellationException|OperationCanceledException cancelled){throw cancelled;}
-                        catch(Exception error){
-                            gradesAvailable=false;detailsError="Hadith grading details could not load. Original source text remains available.";
-                            android.util.Log.w("AarisSearch","Hadith result metadata unavailable",error);
+                    else{
+                        List<String> grades=Collections.emptyList();
+                        if(app.hadith!=null&&gradesAvailable){
+                            try{grades=app.hadith.grades(entry.id);}
+                            catch(CancellationException|OperationCanceledException cancelled){throw cancelled;}
+                            catch(Exception error){
+                                gradesAvailable=false;detailsError="Hadith grading details could not load. Original source text remains available.";
+                                android.util.Log.w("AarisSearch","Hadith result metadata unavailable",error);
+                            }
                         }
+                        // Full Hadith tokenization, witness selection and Unicode-safe spans
+                        // belong to the details worker; the UI only binds the compact result.
+                        String evidence=entry.reference()?"":entry.hadith.evidenceQuery.isEmpty()?entry.query:entry.hadith.evidenceQuery;
+                        hadithMetadata.put(entry.id,new HadithCardMeta(grades,entry.hadith.record.arabic,
+                            previews.computeIfAbsent(evidence,SearchHighlights.Query::new),highlightColor,!entry.hadith.topic&&!entry.hadith.evidenceQuery.isEmpty()));
                     }
                 }
                 Map<String,TranslationStore.Entry> preparedTranslations=Collections.emptyMap();

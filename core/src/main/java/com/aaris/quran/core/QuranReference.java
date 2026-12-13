@@ -273,6 +273,20 @@ public final class QuranReference {
         if (raw == null || raw.isEmpty() || raw.length() > MAX_CHARS) return NONE;
         String text = normalize(raw);
         if (text.isEmpty()) return NONE;
+        QuranReference direct = parseRequest(text);
+        if (direct.isValid()) return direct;
+        // Copying a complete reference often adds parentheses or sentence punctuation.
+        // This is a secondary whole-input parse, never number extraction or repair of an
+        // incomplete/signed/decimal coordinate. Failed decoration removal keeps its state.
+        String undecorated = undecorate(text);
+        if (!undecorated.equals(text)) {
+            QuranReference candidate = parseRequest(undecorated);
+            if (candidate.isValid()) return candidate;
+        }
+        return direct;
+    }
+
+    private static QuranReference parseRequest(String text) {
         QuranReference direct = parseReference(text);
         if (direct.isReference()) return direct;
         // A closed request wrapper is removable only at the edges of an otherwise whole
@@ -282,6 +296,34 @@ public final class QuranReference {
         Matcher trailing = COMMAND_SUFFIX.matcher(command);
         if (trailing.find()) command = command.substring(0, trailing.start());
         return command.equals(text) ? NONE : parseReference(command.trim());
+    }
+
+    private static String undecorate(String text) {
+        String value = text;
+        for (int layer = 0; layer < 4; layer++) {
+            int end = value.length();
+            while (end > 0 && sentenceEnd(value.charAt(end - 1))) end--;
+            value = value.substring(0, end).trim();
+            if (value.length() < 2) break;
+            char close = closingDecoration(value.charAt(0));
+            if (close == 0 || value.charAt(value.length() - 1) != close) break;
+            value = value.substring(1, value.length() - 1).trim();
+        }
+        return value;
+    }
+    private static boolean sentenceEnd(char value) {
+        // Commas, signs and coordinate separators are deliberately not decorations.
+        return value == '.' || value == '!' || value == '?' || value == '\u061F'
+            || value == '\u0964' || value == '\u0965' || value == '\u3002';
+    }
+    private static char closingDecoration(char open) {
+        switch (open) {
+            case '(': return ')'; case '[': return ']'; case '{': return '}';
+            case '\"': return '\"'; case '\'': return '\'';
+            case '\u2018': return '\u2019'; case '\u201C': return '\u201D';
+            case '\u00AB': return '\u00BB';
+            default: return 0;
+        }
     }
 
     private static QuranReference parseReference(String text) {
