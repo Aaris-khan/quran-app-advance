@@ -97,6 +97,19 @@ quotes a parallel account with **أهل النار**. Some historical accounts o
 and death use indirect speech or summarize details in Hindi, including 3,685–3,686,
 3,749, 3,875, 3,978–3,979 and 3,998. Check these against the Arabic in context.
 
+For 4,000–5,000, compare the following passages with the Arabic commentary
+in the repository snapshot.
+
+* In 4,135 and 4,136 the movement is between Safa and Marwa. In 4,814 the
+  same Arabic verb describes visiting each wife in turn. In 4,874 and 4,875
+  it describes Mughith following Barira.
+* In 4,208 the commentary gives two possible readings of **وترغبون أن تنكحوهن**.
+  The Hindi in 4,234, 4,702, 4,733 and 4,744 follows Aisha's explanation
+  of reluctance to marry. Compare **فيرغب عنها** in 4,733.
+* The fasting notes in 4,793 and 4,796 follow the commentary on 4,796,
+  which distinguishes voluntary fasting from the obligatory Ramadan fast.
+* In 4,969 Hisham reports from both his father and Wahb ibn Kaysan.
+
 ## Verification
 
 Build the Android debug variant. Use the same local JAR directory as the host search tests.
@@ -189,8 +202,8 @@ The checks keep the three occurrences of **بذلك** in 4,000 separate and chec
 links in both copies of the quotation in 4,001. They test the explanation of **नबीज़** in
 4,020, the three mentions of **तौबा** in 4,899 and both occurrences of **लौकी** in 5,000.
 
-The 4,000–5,000 checks cover 81,344 Arabic words, 85,700 Hindi fragments and
-9,904 glosses. In 4,153 **पाँच** counts prayers. Compare **براءة** as a sura
+The 4,000–5,000 checks cover 81,344 Arabic words and their linked Hindi
+fragments and glosses. In 4,153 **पाँच** counts prayers. Compare **براءة** as a sura
 name in 4,287 and **बेगुनाही** in 4,381. In 4,419 and 4,421 **ما** carries
 the negation **नहीं**. In 4,522 **عن** identifies a narrator, while in 4,543
 it indicates direction. The gloss for **دين** in 4,952 describes a debt.
