@@ -61,6 +61,8 @@ public final class QuranApp extends Application {
     private PreparedExportResult pendingPreparedExport;
     private RestoreImportResult pendingRestoreImport;
     private final CountDownLatch ready=new CountDownLatch(1);
+    // A cold index must not hold the Application monitor used by Activity result delivery.
+    private final Object searchIndexLock=new Object();
 
     static final class ResearchPdfResult {
         final Uri uri;final String prompt,error;
@@ -201,9 +203,13 @@ public final class QuranApp extends Application {
             if(ready.getCount()==0&&loadError==null&&search==null&&activityVisible)quranSearchWorker.execute(this::warmSearchIndex);
         },1200L);
     }
-    synchronized SearchEngine searchIndex(){
+    SearchEngine searchIndex(){
         SearchEngine current=search;if(current!=null)return current;
-        current=content.buildSearch(translations);search=current;return current;
+        synchronized(searchIndexLock){
+            current=search;
+            if(current==null){current=content.buildSearch(translations);search=current;}
+            return current;
+        }
     }
     private void warmSearchIndex(){
         try{searchIndex();}catch(CancellationException ignored){}catch(Exception e){android.util.Log.w("AarisSearch","Quran search warm-up failed",e);}

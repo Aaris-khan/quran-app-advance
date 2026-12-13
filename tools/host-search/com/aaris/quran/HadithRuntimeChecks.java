@@ -105,6 +105,13 @@ public final class HadithRuntimeChecks {
             // prefixed-negative inputs below are deliberately contradictory search tests,
             // not claimed quotations from the archived narration.
             HadithStore.Record intentions=store.searchPage("Bukhari 1",1,0).hits.get(0).record;
+            for(String identifier:new String[]{intentions.id,"h:"+intentions.id.substring(2)}){
+                HadithStore.SearchPage direct=store.searchPage(identifier,5,0);
+                check(direct.total==1&&direct.hits.size()==1&&direct.hits.get(0).reference
+                    &&direct.hits.get(0).record.id.equals(intentions.id),
+                    "An exact source identity was incorrectly routed into fuzzy text retrieval: "+identifier);
+                check(direct.hits.get(0).record.arabic.equals(intentions.arabic),"Source-ID lookup changed the narration text");
+            }
             List<String> intentionWords=TextMatch.tokens(intentions.arabic);
             check(intentionWords.containsAll(Arrays.asList("الاعمال","بالنيات"))
                 &&intentionWords.stream().noneMatch(TextMatch::negative),"The polarity fixture changed");

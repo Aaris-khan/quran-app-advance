@@ -1,5 +1,6 @@
 package com.aaris.quran.core;
 
+import java.text.Normalizer;
 import java.util.*;
 
 /**
@@ -86,26 +87,44 @@ public final class LongQuery {
         return new Plan(out,true,raw.length(),total);
     }
 
-    private static boolean space(char value){return Character.isWhitespace(value)||Character.isSpaceChar(value);}
+    /**
+     * Same lexical boundaries as search normalization, including punctuation without spaces.
+     * Apostrophes, marks, format controls and numeric footnote brackets remain in their raw
+     * span so a window cannot manufacture half a contraction or expose a clipped footnote.
+     */
+    private static boolean separator(String raw,int at){
+        if(at>0&&Character.isLowSurrogate(raw.charAt(at))&&Character.isHighSurrogate(raw.charAt(at-1)))at--;
+        int cp=raw.codePointAt(at),type=Character.getType(cp);
+        if(Character.isLetterOrDigit(cp)||type==Character.NON_SPACING_MARK||type==Character.COMBINING_SPACING_MARK
+                ||type==Character.FORMAT||Arabic.searchMark(cp)||TextMatch.apostrophe(cp))return false;
+        if(cp<128)return cp!='['&&cp!=']';
+        String compatible=Normalizer.normalize(new String(Character.toChars(cp)),Normalizer.Form.NFKC);
+        for(int point:compatible.codePoints().toArray()){
+            int kind=Character.getType(point);
+            if(Character.isLetterOrDigit(point)||kind==Character.NON_SPACING_MARK||kind==Character.COMBINING_SPACING_MARK
+                    ||point=='['||point==']'||TextMatch.apostrophe(point))return false;
+        }
+        return true;
+    }
 
     /** Complete original word boundaries plus bounded preceding negative context; never a clipped token. */
     private static int[] windowBounds(String raw,int start,int end){
         int sampled=start;
-        while(start>0&&!space(raw.charAt(start))&&!space(raw.charAt(start-1))){
+        while(start>0&&!separator(raw,start)&&!separator(raw,start-1)){
             if(sampled-start>=128)return null;
             start--;
         }
-        while(start<end&&space(raw.charAt(start)))start++;
-        if(end<raw.length()&&!space(raw.charAt(end))){
-            while(end>start&&!space(raw.charAt(end-1)))end--;
+        while(start<end&&separator(raw,start))start++;
+        if(end<raw.length()&&!separator(raw,end)){
+            while(end>start&&!separator(raw,end-1))end--;
         }
         if(end<=start)return null;
         int negatives=0;
         for(int inspected=0;inspected<MAX_WINDOW_TERMS;inspected++){
-            int previousEnd=start;while(previousEnd>0&&space(raw.charAt(previousEnd-1)))previousEnd--;
+            int previousEnd=start;while(previousEnd>0&&separator(raw,previousEnd-1))previousEnd--;
             if(previousEnd==0)return new int[]{start,end};
             int previousStart=previousEnd;
-            while(previousStart>0&&!space(raw.charAt(previousStart-1))){
+            while(previousStart>0&&!separator(raw,previousStart-1)){
                 if(previousEnd-previousStart>=128)return null;
                 previousStart--;
             }

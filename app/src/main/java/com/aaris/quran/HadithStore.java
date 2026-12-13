@@ -335,10 +335,45 @@ final class HadithStore implements AutoCloseable {
     };
     List<Record> search(String query,int limit){List<Record> out=new ArrayList<>();for(Hit hit:searchPage(query,limit,0).hits)out.add(hit.record);return out;}
     private static final class CachedSearch {
-        final SearchPage page;final int candidateLimit;
-        CachedSearch(SearchPage page,int candidateLimit){this.page=page;this.candidateLimit=candidateLimit;}
+        final SearchPage page;final int candidateLimit;final long characters;
+        CachedSearch(SearchPage page,int candidateLimit,long characters){this.page=page;this.candidateLimit=candidateLimit;this.characters=characters;}
     }
-    private volatile CachedSearch cachedText;
+    // A federated voice search has up to three distinct hypotheses. A one-entry cache
+    // thrashes between them and reruns every fuzzy scan whenever the user loads more.
+    // Bound both result count and retained source text, rather than just the query count.
+    private static final int SEARCH_CACHE_QUERIES=4,SEARCH_CACHE_HITS=4800;
+    private static final long SEARCH_CACHE_CHARACTERS=4_000_000;
+    private static final int VOCABULARY_BATCH_SIZE=400;
+    private final LinkedHashMap<String,CachedSearch> cachedText=new LinkedHashMap<>(4,.75f,true);
+    private int cachedHits;
+    private long cachedCharacters;
+    private synchronized SearchPage cachedPage(String query,int candidateLimit){
+        CachedSearch cached=cachedText.get(query);
+        return cached!=null&&cached.candidateLimit>=candidateLimit?cached.page:null;
+    }
+    private synchronized void cachePage(SearchPage page,int candidateLimit){
+        CachedSearch previous=cachedText.get(page.query);
+        if(previous!=null&&previous.candidateLimit>candidateLimit)return;
+        if(page.hits.size()>SEARCH_CACHE_HITS)return;
+        long characters=page.query.length();
+        for(Hit hit:page.hits){
+            Record record=hit.record;
+            characters+=length(record.id)+length(record.collectionId)+length(record.bookId)+length(record.chapterId)
+                +length(record.number)+length(record.arabic)+length(record.sourceRef)+length(hit.evidenceQuery);
+            if(characters>SEARCH_CACHE_CHARACTERS)return;
+        }
+        // Oversized input still searches normally; it just cannot pin a large cache in RAM.
+        if(characters>SEARCH_CACHE_CHARACTERS)return;
+        if(previous!=null){cachedHits-=previous.page.hits.size();cachedCharacters-=previous.characters;}
+        cachedText.put(page.query,new CachedSearch(page,candidateLimit,characters));
+        cachedHits+=page.hits.size();cachedCharacters+=characters;
+        Iterator<CachedSearch> oldest=cachedText.values().iterator();
+        while(cachedText.size()>SEARCH_CACHE_QUERIES||cachedHits>SEARCH_CACHE_HITS||cachedCharacters>SEARCH_CACHE_CHARACTERS){
+            CachedSearch removed=oldest.next();oldest.remove();
+            cachedHits-=removed.page.hits.size();cachedCharacters-=removed.characters;
+        }
+    }
+    private static long length(String value){return value==null?0:value.length();}
     static final int RECALL_CANDIDATE_LIMIT=400;
     SearchPage searchPage(String query,int limit,int offset){return searchPage(query,limit,offset,new CancellationSignal());}
     SearchPage searchPage(String query,int limit,int offset,CancellationSignal signal){
@@ -349,12 +384,12 @@ final class HadithStore implements AutoCloseable {
         candidateLimit=Math.max(50,Math.min(HadithSearchPlan.CANDIDATE_LIMIT,candidateLimit));
         String raw=query==null?"":query.trim();int start=Math.max(0,offset),cap=Math.max(1,Math.min(200,limit));
         if(raw.isEmpty()||db==null)return new SearchPage(raw,Collections.emptyList(),0,start);
-        CachedSearch cached=cachedText;
+        SearchPage cached=cachedPage(raw,candidateLimit);
         // An interrupted/interleaved 400-candidate recall probe must not truncate a later
         // ordinary 1200-candidate request for the same words. A larger completed cache is safe.
-        if(cached!=null&&cached.candidateLimit>=candidateLimit&&cached.page.query.equals(raw))return slice(cached.page,cap,start);
+        if(cached!=null)return slice(cached,cap,start);
         HadithQuery intent=HadithQuery.parse(raw,collectionAliases);
-        if(intent.isReference()||raw.startsWith("H:")||intent.isCollectionBrowse())
+        if(intent.isReference()||intent.raw.startsWith("H:")||intent.isCollectionBrowse())
             return referencePage(intent,cap,start,signal);
         List<String> terms=TextMatch.tokens(intent.text);
         if(terms.isEmpty())return new SearchPage(raw,Collections.emptyList(),0,start);
@@ -392,10 +427,13 @@ final class HadithStore implements AutoCloseable {
         List<String> anchorTerms=new ArrayList<>(terms);
         for(String form:spacing.forms)anchorTerms.addAll(TextMatch.tokens(form));
         Map<String,List<String>> repairs=new HashMap<>();Map<String,Double> weights=new HashMap<>();
-        for(String term:new LinkedHashSet<>(anchorTerms)){
-            cancelSearch(signal);int df=0;
-            if(spacing.vocabulary.containsKey(term))df=spacing.vocabulary.get(term);
-            else try(Cursor c=db.rawQuery("SELECT df FROM search_vocabulary WHERE token=?",new String[]{term},signal)){if(c.moveToFirst())df=c.getInt(0);}
+        LinkedHashSet<String> uniqueTerms=new LinkedHashSet<>(anchorTerms);
+        List<String> missingTerms=new ArrayList<>();
+        for(String term:uniqueTerms)if(!spacing.vocabulary.containsKey(term))missingTerms.add(term);
+        Map<String,Integer> frequencies=new HashMap<>(spacing.vocabulary);
+        frequencies.putAll(vocabularyFrequencies(missingTerms,signal));
+        for(String term:uniqueTerms){
+            cancelSearch(signal);int df=frequencies.getOrDefault(term,0);
             weights.put(term,Math.max(.25,Math.log(1.+recordCount/(1.+df))));
         }
         List<String> ranked=new ArrayList<>(new LinkedHashSet<>(anchorTerms));
@@ -422,7 +460,7 @@ final class HadithStore implements AutoCloseable {
         }
         cancelSearch(signal);matches.sort(ORDER);
         SearchPage complete=new SearchPage(raw,Collections.unmodifiableList(matches),matches.size(),0,scanned>candidateLimit||!spacing.forms.isEmpty());
-        cachedText=new CachedSearch(complete,candidateLimit);return slice(complete,cap,start);
+        cachePage(complete,candidateLimit);return slice(complete,cap,start);
     }
     private static final class SpacingPlan {
         final List<String> forms;final Map<String,Integer> vocabulary;final boolean guarded;
@@ -593,7 +631,7 @@ final class HadithStore implements AutoCloseable {
             return a.record.id.compareTo(b.record.id);
         });
         SearchPage complete=new SearchPage(raw,Collections.unmodifiableList(merged),merged.size(),0,limited);
-        cachedText=new CachedSearch(complete,HadithSearchPlan.CANDIDATE_LIMIT);return slice(complete,cap,offset);
+        cachePage(complete,HadithSearchPlan.CANDIDATE_LIMIT);return slice(complete,cap,offset);
     }
 
     /**
@@ -604,19 +642,26 @@ final class HadithStore implements AutoCloseable {
     private String globalRecallProbe(HadithQuery intent,CancellationSignal signal){
         List<String> terms=TextMatch.tokens(intent.text);
         if(terms.size()<=HadithRecallQuery.DIRECT_TOKENS)return "";
-        LinkedHashMap<String,Integer> first=new LinkedHashMap<>();
-        for(int i=0;i<terms.size();i++)first.putIfAbsent(terms.get(i),i);
         Map<String,Double> rarity=new HashMap<>();
-        for(String term:first.keySet()){
-            cancelSearch(signal);int df=0;
-            try(Cursor c=db.rawQuery("SELECT df FROM search_vocabulary WHERE token=?",new String[]{term},signal)){
-                if(c.moveToFirst())df=c.getInt(0);
-            }
-            if(df>0){
-                rarity.put(term,Math.log(1.+recordCount/(double)df));
-            }
+        for(Map.Entry<String,Integer> entry:vocabularyFrequencies(terms,signal).entrySet()){
+            cancelSearch(signal);
+            if(entry.getValue()>0)rarity.put(entry.getKey(),Math.log(1.+recordCount/(double)entry.getValue()));
         }
         return HadithRecallQuery.globalProbe(terms,rarity);
+    }
+    /** Preserve every pasted anchor while avoiding one SQLite round trip per distinct word. */
+    private Map<String,Integer> vocabularyFrequencies(Collection<String> terms,CancellationSignal signal){
+        List<String> distinct=new ArrayList<>(new LinkedHashSet<>(terms));
+        Map<String,Integer> frequencies=new HashMap<>();
+        for(int start=0;start<distinct.size();start+=VOCABULARY_BATCH_SIZE){
+            cancelSearch(signal);
+            List<String> batch=distinct.subList(start,Math.min(start+VOCABULARY_BATCH_SIZE,distinct.size()));
+            String marks=String.join(",",Collections.nCopies(batch.size(),"?"));
+            try(Cursor c=db.rawQuery("SELECT token,df FROM search_vocabulary WHERE token IN ("+marks+")",batch.toArray(new String[0]),signal)){
+                while(c.moveToNext()){cancelSearch(signal);frequencies.put(c.getString(0),c.getInt(1));}
+            }
+        }
+        cancelSearch(signal);return frequencies;
     }
     private TextMatch bestMatch(Record record,List<String> terms,Map<String,List<String>> repairs,Map<String,Double> weights,CancellationSignal signal){
         cancelSearch(signal);
@@ -708,5 +753,5 @@ final class HadithStore implements AutoCloseable {
         return "Hadith words, a topic, or Bukhari 1";
     }
 
-    @Override public void close(){cachedText=null;if(db!=null){db.close();db=null;}}
+    @Override public synchronized void close(){cachedText.clear();cachedHits=0;cachedCharacters=0;if(db!=null){db.close();db=null;}}
 }

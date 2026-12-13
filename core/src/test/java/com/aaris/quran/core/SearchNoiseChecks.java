@@ -1,0 +1,156 @@
+package com.aaris.quran.core;
+
+import java.util.*;
+
+/** Keyboard/copy-paste adversaries; synthetic evidence is never bundled as scripture. */
+public final class SearchNoiseChecks {
+    private static int checks;
+    private static void check(boolean value,String message){checks++;if(!value)throw new AssertionError(message);}
+    private static SearchEngine.Document document(int number,String hints){
+        String source="مصدر اختباري "+number;
+        return new SearchEngine.Document(new Ayah(2,number,source,References.sha256(source),number-1),hints,"");
+    }
+
+    public static int run(){
+        checks=0;
+        punctuationAndNegation();
+        punctuatedPassages();
+        boundedDistance();
+        return checks;
+    }
+
+    private static void punctuationAndNegation(){
+        SearchEngine search=new SearchEngine(Arrays.asList(document(1,"don't kill yourselves"),
+            document(2,"kill yourselves done"),document(3,"do not kill yourselves")));
+        for(String contraction:Arrays.asList("don't","don’t","don‘t","donʼt","don＇t","ＤＯＮ＇Ｔ")){
+            String query=contraction+" kill yourselves";
+            List<String> tokens=TextMatch.tokens(query);
+            check(tokens.equals(Arrays.asList("dont","kill","yourselves")),
+                "Keyboard punctuation must retain a complete negative token: "+query);
+            check(!TextMatch.compare(tokens,TextMatch.tokens("kill yourselves"),Collections.emptyMap(),Collections.emptyMap()).accepted,
+                "Compatibility punctuation erased the negative source obligation: "+query);
+            SearchEngine.Response result=search.search(query,10);
+            check(!result.results.isEmpty()&&result.results.get(0).ayah.number==1&&result.results.get(0).match.phrase,
+                "A normalized contraction lost its exact original source words: "+query);
+            check(result.results.stream().noneMatch(hit->hit.ayah.number==2),
+                "A punctuation variant admitted positive-only evidence: "+query);
+            check(result.query.equals(query)&&result.variants.get(0).original.equals(query),
+                "Retrieval normalization must not replace the user's wording");
+        }
+        for(String separator:Arrays.asList(".",",","…","—","।","،","\u00a0","\u202f"))
+            check(TextMatch.tokens("mercy"+separator+"forgiveness").equals(Arrays.asList("mercy","forgiveness")),
+                "Copied punctuation lost a word boundary: "+separator);
+        for(String footnote:Arrays.asList("[12]","[١٢]","[۱۲]","[१२]","［１２］"))
+            check(TextMatch.tokens("mercy"+footnote+"forgiveness").equals(Arrays.asList("mercy","forgiveness")),
+                "A Unicode-digit footnote became query evidence: "+footnote);
+        check(TextMatch.normalize("ＲＡḤＭĀＮ").equals("rahman"),"Compatibility shaping lost Latin accent folding");
+        check(!TextMatch.normalize("की").equals(TextMatch.normalize("क")),"Punctuation repair removed a meaningful Hindi sign");
+        check(TextMatch.normalize("بِسْمِ اللَّهِ").equals(TextMatch.normalize("بسم الله")),
+            "Punctuation repair disturbed Arabic vocalization tolerance");
+    }
+
+    private static void punctuatedPassages(){
+        SearchEngine search=new SearchEngine(Arrays.asList(document(1,"नमाज वुज़ू"),document(2,"unrelated source")));
+        for(String separator:Arrays.asList(".",",",";",":","…","।","،","⚡","\u00a0")){
+            String query=("memory"+separator).repeat(300)+"prayer"+separator+"wudu"+separator+("memory"+separator).repeat(300);
+            LongQuery.Plan plan=LongQuery.plan(query);
+            check(plan.segmented&&!plan.windows.isEmpty()&&plan.windows.size()<=8,
+                "Punctuation-only word boundaries lost a long remembered passage: "+separator);
+            check(plan.windows.stream().anyMatch(window->window.contains("prayer")&&window.contains("wudu")),
+                "Punctuation windows missed the supported middle anchors: "+separator);
+            originalTokensOnly(query,plan);
+            SearchEngine.Response result=search.search(query,10);
+            check(!result.results.isEmpty()&&result.results.get(0).ayah.number==1,
+                "Long noisy punctuation failed to retrieve supported meaning evidence: "+separator);
+            check(result.query.equals(query),"Punctuated recall overwrote original input");
+        }
+        for(String separator:Arrays.asList(".",",","…","،","⚡"))for(int start:new int[]{552,556,560,564}){
+            String prefix="filler"+separator;
+            String raw=prefix.repeat(start/prefix.length())+separator.repeat(start%prefix.length())
+                +"don＇t"+separator+"alpha"+separator+"beta"+separator+prefix.repeat(300);
+            LongQuery.Plan plan=LongQuery.plan(raw);originalTokensOnly(raw,plan);
+            for(String window:plan.windows){
+                List<String> tokens=TextMatch.tokens(window);
+                check(!tokens.contains("alpha")||tokens.contains("dont"),
+                    "Punctuation at a sampled boundary clipped an adjacent negative");
+            }
+        }
+        for(String footnote:Arrays.asList("[123]","[١٢٣]","［１２３］")){
+            String raw="filler,".repeat(79)+footnote+".alpha.beta."+"filler,".repeat(300);
+            LongQuery.Plan plan=LongQuery.plan(raw);originalTokensOnly(raw,plan);
+            check(plan.windows.stream().noneMatch(window->TextMatch.tokens(window).contains("123")),
+                "A window exposed digits from a clipped footnote");
+        }
+        // Compatibility symbols can normalize to letters; they are never artificial separators.
+        String shaped="filler,".repeat(78)+"ⓐⓛⓟⓗⓐ"+"beta".repeat(30)+".prayer.wudu."+"filler,".repeat(300);
+        originalTokensOnly(shaped,LongQuery.plan(shaped));
+        check(LongQuery.plan("a".repeat(5000)).windows.isEmpty(),"A giant lexical token was split into invented words");
+    }
+
+    private static void originalTokensOnly(String raw,LongQuery.Plan plan){
+        Set<String> original=new HashSet<>(TextMatch.tokens(raw));
+        for(String window:plan.windows){
+            List<String> tokens=TextMatch.tokens(window);
+            check(tokens.size()<=28&&original.containsAll(tokens),
+                "Window planning exceeded its token budget or manufactured a partial source token: "+window);
+        }
+    }
+
+    private static void boundedDistance(){
+        // Known keyboard errors, including an adjacent transposition and an OSA overlap case.
+        check(TextMatch.distance("mercy","mercy",0)==0,"Equal words need no typo repair");
+        check(TextMatch.distance("wrod","word",1)==1,"Adjacent transposition recall changed");
+        check(TextMatch.distance("mercy","merccy",1)==1,"Insertion recall changed");
+        check(TextMatch.distance("mercy","mery",1)==1,"Deletion recall changed");
+        check(TextMatch.distance("mercy","mercu",1)==1,"Substitution recall changed");
+        check(TextMatch.distance("ca","abc",2)>2,"A character was reused by overlapping transpositions");
+        check(TextMatch.distance("dont","done",2)>2&&TextMatch.distance("ولا","ولو",2)>2,
+            "A faster distance calculation bypassed protected negatives");
+
+        // Independent unrestricted matrix oracle checks that the budgeted algorithm preserves
+        // all accepted distances, including cells at both edges of its moving band.
+        List<String> words=new ArrayList<>();words.add("");
+        for(int length=1;length<=4;length++)strings(words,new StringBuilder(),length);
+        for(String a:words)for(String b:words){
+            int expected=fullDistance(a,b);
+            for(int limit=0;limit<=2;limit++)check(TextMatch.distance(a,b,limit)==(expected<=limit?expected:limit+1),
+                "Bounded typo distance changed: "+a+" / "+b+" / "+limit);
+        }
+        Random random=new Random(315902);
+        String alphabet="abcdرحمنकखग";
+        for(int sample=0;sample<400;sample++){
+            StringBuilder a=new StringBuilder();int length=1+random.nextInt(64);
+            for(int at=0;at<length;at++)a.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            StringBuilder b=new StringBuilder(a);
+            for(int edit=0;edit<1+sample%4;edit++){
+                int at=random.nextInt(b.length()+1);
+                if(at==b.length())b.append('z');
+                else if(edit%3==0)b.setCharAt(at,'z');
+                else if(edit%3==1)b.deleteCharAt(at);
+                else b.insert(at,'z');
+            }
+            int expected=fullDistance(a.toString(),b.toString());
+            for(int limit=0;limit<=3;limit++)check(TextMatch.distance(a.toString(),b.toString(),limit)==(expected<=limit?expected:limit+1),
+                "Mixed-script bounded typo distance diverged from exact distance");
+        }
+    }
+    private static void strings(List<String> out,StringBuilder value,int remaining){
+        if(remaining==0){out.add(value.toString());return;}
+        for(char letter:new char[]{'a','b','c'}){
+            value.append(letter);strings(out,value,remaining-1);value.deleteCharAt(value.length()-1);
+        }
+    }
+    private static int fullDistance(String a,String b){
+        int[][] matrix=new int[a.length()+1][b.length()+1];
+        for(int row=0;row<=a.length();row++)matrix[row][0]=row;
+        for(int column=0;column<=b.length();column++)matrix[0][column]=column;
+        for(int row=1;row<=a.length();row++)for(int column=1;column<=b.length();column++){
+            matrix[row][column]=Math.min(Math.min(matrix[row-1][column]+1,matrix[row][column-1]+1),
+                matrix[row-1][column-1]+(a.charAt(row-1)==b.charAt(column-1)?0:1));
+            if(row>1&&column>1&&a.charAt(row-1)==b.charAt(column-2)&&a.charAt(row-2)==b.charAt(column-1))
+                matrix[row][column]=Math.min(matrix[row][column],matrix[row-2][column-2]+1);
+        }
+        return matrix[a.length()][b.length()];
+    }
+    public static void main(String[] args){System.out.println("Search punctuation, paste and typo checks: "+run()+" passed");}
+}

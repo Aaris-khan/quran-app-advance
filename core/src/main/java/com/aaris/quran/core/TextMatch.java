@@ -2,9 +2,11 @@ package com.aaris.quran.core;
 
 import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Evidence of text overlap, not a probability of authenticity or a semantic verdict. */
 public final class TextMatch {
+    private static final Pattern FOOTNOTE=Pattern.compile("\\[\\p{Nd}+\\]");
     public enum Band { HIGH, MEDIUM, LOW }
     public final int matched,total,exact,meaningfulMatched,meaningfulTotal;
     public final double coverage,meaningfulCoverage,weightedCoverage,continuity,proximity,score;
@@ -108,7 +110,26 @@ public final class TextMatch {
         }
         return null;
     }
-    public static String normalize(String value){return Arabic.glossSearch(value==null?"":value.replace("’", "").replace("'", "").replaceAll("\\[\\d+\\]", " "));}
+    public static String normalize(String value){
+        // Include compatibility apostrophes before Arabic.glossSearch's normalization:
+        // don＇t must stay one negative token. Ordinary tokens need no copied buffer.
+        String words=withoutApostrophes(value==null?"":value);
+        if(words.indexOf('[')>=0||words.indexOf('\uFF3B')>=0||words.indexOf('\uFE47')>=0){
+            // Only footnoted input needs an extra compatibility pass; this also handles
+            // full-width brackets and decimal alphabets without a regex compile per token.
+            words=FOOTNOTE.matcher(Normalizer.normalize(words,Normalizer.Form.NFKC)).replaceAll(" ");
+        }
+        return Arabic.glossSearch(words);
+    }
+    /** Search-only spelling punctuation; original source/query strings remain untouched. */
+    static boolean apostrophe(int cp){return cp=='\''||cp==0x2018||cp==0x2019||cp==0x2BC||cp==0xFF07;}
+    private static String withoutApostrophes(String value){
+        int first=0;while(first<value.length()&&!apostrophe(value.charAt(first)))first++;
+        if(first==value.length())return value;
+        StringBuilder words=new StringBuilder(value.length());words.append(value,0,first);
+        for(int at=first+1;at<value.length();at++)if(!apostrophe(value.charAt(at)))words.append(value.charAt(at));
+        return words.toString();
+    }
     public static List<String> tokens(String value){return Arabic.tokens(normalize(value));}
 
     /** Negative means a ranks first. Bands are a hard contract, never an additive bonus. */
@@ -348,14 +369,34 @@ public final class TextMatch {
     private static double weight(String term,Map<String,Double> weights){
         return weights.getOrDefault(term,1.)*(COMMON.contains(term)?.3:1.);
     }
-    /** Adjacent transpositions, insertion/deletion and replacement; never repairs negation. */
+    /**
+     * Adjacent transpositions, insertion/deletion and replacement; never repairs negation.
+     * Only distances within limit are meaningful. A narrow dynamic-programming band and
+     * three reused rows avoid a new array for every character of every vocabulary candidate.
+     */
     public static int distance(String a,String b,int limit){
         if(a.equals(b))return 0;if(negative(a)||negative(b)||Math.abs(a.length()-b.length())>limit)return limit+1;
-        int[] prev=new int[b.length()+1],prev2=null;for(int j=0;j<=b.length();j++)prev[j]=j;
-        for(int i=1;i<=a.length();i++){int[] next=new int[b.length()+1];next[0]=i;for(int j=1;j<=b.length();j++){
-            next[j]=Math.min(Math.min(next[j-1]+1,prev[j]+1),prev[j-1]+(a.charAt(i-1)==b.charAt(j-1)?0:1));
-            if(i>1&&j>1&&a.charAt(i-1)==b.charAt(j-2)&&a.charAt(i-2)==b.charAt(j-1))next[j]=Math.min(next[j],prev2[j-2]+1);
-        }prev2=prev;prev=next;}return prev[b.length()];
+        if(a.isEmpty())return b.length();if(b.isEmpty())return a.length();
+        if(a.length()<b.length()){String swap=a;a=b;b=swap;}
+        int budget=Math.min(limit,a.length()),outside=budget+1,width=b.length();
+        int[] prev=new int[width+1],prev2=new int[width+1],next=new int[width+1];
+        Arrays.fill(prev,outside);Arrays.fill(prev2,outside);Arrays.fill(next,outside);
+        for(int j=0;j<=Math.min(width,budget);j++)prev[j]=j;
+        for(int i=1;i<=a.length();i++){
+            int from=Math.max(1,i-budget),to=Math.min(width,i+budget);
+            next[0]=i<=budget?i:outside;int minimum=next[0];
+            if(from>1)next[from-1]=outside;
+            for(int j=from;j<=to;j++){
+                next[j]=Math.min(Math.min(next[j-1]+1,prev[j]+1),prev[j-1]+(a.charAt(i-1)==b.charAt(j-1)?0:1));
+                if(i>1&&j>1&&a.charAt(i-1)==b.charAt(j-2)&&a.charAt(i-2)==b.charAt(j-1))
+                    next[j]=Math.min(next[j],prev2[j-2]+1);
+                minimum=Math.min(minimum,next[j]);
+            }
+            if(to<width)next[to+1]=outside;
+            if(minimum>budget)return limit+1;
+            int[] swap=prev2;prev2=prev;prev=next;next=swap;
+        }
+        return prev[width]<=budget?prev[width]:limit+1;
     }
     /** A lossy retrieval shadow only; it is never displayed as translated scripture. */
     public static String phonetic(String value){

@@ -80,6 +80,47 @@ public final class HadithSnippetTest {
         assertFalse("No translated or fuzzy offset is invented",marked instanceof Spanned);
     }
 
+    @Test @Config(application=android.app.Application.class)
+    public void longWitnessedPhraseKeepsItsActualPreviewAndClippedSourceHighlights(){
+        String phrase="لَا تَنْسَ "+"كَلامٌ مَحْفُوظٌ ".repeat(20)+"نِهَايَةٌ";
+        String original="رَاوٍ ".repeat(40)+"😀 "+phrase+" خَاتِمَةٌ";
+        String query="لا تنس "+"كلام محفوظ ".repeat(20)+"نهاية";
+        String excerpt=SearchHighlights.snippet(original,query,true);
+        assertTrue("A phrase larger than the card budget starts at its actual evidence",excerpt.contains("لَا تَنْسَ"));
+        assertFalse("Long evidence must not fall back to the opening sanad",excerpt.startsWith("رَاوٍ"));
+        assertFalse("The compact preview keeps a bounded source window",excerpt.contains("نِهَايَةٌ"));
+        CharSequence preview=SearchHighlights.preview(original,query,0xffdaf0dc,true);
+        assertEquals(excerpt,preview.toString());
+        assertTrue("The preview remains a verbatim original substring",original.contains(core(preview.toString())));
+        assertTrue(preview instanceof Spanned);Spanned spans=(Spanned)preview;
+        BackgroundColorSpan[] backgrounds=spans.getSpans(0,spans.length(),BackgroundColorSpan.class);
+        assertTrue("Evidence is highlighted even though its ending is outside the preview",backgrounds.length>10);
+        Set<String> observed=new HashSet<>();
+        for(BackgroundColorSpan span:backgrounds){
+            int start=spans.getSpanStart(span),end=spans.getSpanEnd(span);
+            assertFalse(Character.isLowSurrogate(preview.charAt(start)));
+            observed.add(preview.subSequence(start,end).toString());
+        }
+        assertTrue("The witnessed negative remains highlighted",observed.contains("لَا"));
+        assertTrue(observed.contains("تَنْسَ"));assertTrue(observed.contains("كَلامٌ"));assertTrue(observed.contains("مَحْفُوظٌ"));
+        assertFalse("Omission markers are never source evidence",observed.contains("…"));
+    }
+
+    @Test @Config(application=android.app.Application.class)
+    public void repeatedPrefixPhraseSelectsTheFirstCompleteWitness(){
+        String original="أَمِينٌ ".repeat(1000)+"صَادِقٌ خَاتِمَةٌ";
+        String query="أمين ".repeat(80)+"صادق";
+        CharSequence marked=SearchHighlights.marked(original,query,0xffdaf0dc,true);
+        assertEquals(original,marked.toString());assertTrue(marked instanceof Spanned);
+        Spanned spans=(Spanned)marked;BackgroundColorSpan[] backgrounds=spans.getSpans(0,spans.length(),BackgroundColorSpan.class);
+        assertEquals(81,backgrounds.length);
+        int first=marked.length();for(BackgroundColorSpan span:backgrounds)first=Math.min(first,spans.getSpanStart(span));
+        assertEquals("Overlapping prefix retries must reach the full witness, not an earlier partial group", "أَمِينٌ ".repeat(920).length(),first);
+        CharSequence preview=SearchHighlights.preview(original,query,0xffdaf0dc,true);
+        assertTrue(preview.toString().startsWith("… "));assertTrue(preview instanceof Spanned);
+        assertTrue("The shortened long witness retains literal spans",((Spanned)preview).getSpans(0,preview.length(),BackgroundColorSpan.class).length>0);
+    }
+
     @Test public void archivedAbiDawudMatnIsVisibleAndCardStillOpensTheUnchangedFullHadith() throws Exception {
         QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();AtomicBoolean ready=new AtomicBoolean();app.ready(()->ready.set(true));
         await(()->ready.get()&&!app.hadithLoading,90);

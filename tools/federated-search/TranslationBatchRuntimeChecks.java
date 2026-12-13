@@ -7,6 +7,8 @@ import java.lang.reflect.Field;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CancellationException;
+import org.json.JSONObject;
 import org.sqlite.SQLiteConnection;
 import org.sqlite.SQLiteLimits;
 
@@ -58,6 +60,16 @@ public final class TranslationBatchRuntimeChecks {
         };
         try{
             try(TranslationStore store=new TranslationStore(context)){
+                String manifestVersion=new JSONObject(ContentStore.asset(context,"easy-hindi/manifest.json")).getString("version");
+                TranslationStore.Edition easy=store.edition(EasyHindiStore.ID);
+                check(easy!=null&&easy.version.equals(manifestVersion)&&easy.attribution().contains("v"+manifestVersion),
+                    "The reading UI must attribute the actual installed Hindi edition version");
+                boolean interrupted=false;
+                Thread.currentThread().interrupt();
+                try{store.easyHindi.searchText();}
+                catch(CancellationException expected){interrupted=true;}
+                finally{Thread.interrupted();}
+                check(interrupted,"An interrupted Quran index build continued loading every authored Hindi surah");
                 legacyLimit(store);statements.set(0);
                 Map<String,TranslationStore.Entry> all=store.get("english_rwwad",ids);
                 exactSource(all,ids,english,"english_rwwad");
