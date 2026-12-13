@@ -110,6 +110,25 @@ in the repository snapshot.
   which distinguishes voluntary fasting from the obligatory Ramadan fast.
 * In 4,969 Hisham reports from both his father and Wahb ibn Kaysan.
 
+For 5,000–6,000, the following details help distinguish similar reports.
+
+* In 5,146 the commentary explains that after three days Ibn Umar ate
+  with olive oil in place of the sacrificial meat.
+* In 5,162 and 5,168 the first-person account of preparing the drink
+  comes from the bride. The preceding account comes from Sahl.
+* In 5,320 the Hindi follows one explanation of **من الجني** in the
+  commentary, in which one jinn snatches the information from another.
+  Compare the shorter wording in 5,745.
+* In 5,375 compare **فلان** with the fuller chain in 5,397. In 5,501
+  **ربيب ميمونة** refers to Ubaydullah, whom Maymuna raised.
+* In 5,669 **وصم وأفطر** refers to fasting on some days and leaving
+  others free. Compare the description of David's fast in 5,805.
+* For the last mention of **الساعة** in 5,701, compare Hisham's
+  explanation in 6,030. The tap note for **التابوت** in 5,841 records
+  both literal and figurative readings from the commentary.
+* In 6,000 the commentary identifies the speaker of **فحدثت أبا عثمان**
+  as Sulayman al-Taymi, Mu'tamir's father.
+
 ## Verification
 
 Build the Android debug variant. Use the same local JAR directory as the host search tests.
