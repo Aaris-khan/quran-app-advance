@@ -22,15 +22,6 @@ public final class QuranApp extends Application {
     }
     final ExecutorService io=worker("io");
     final ExecutorService searchWorker=worker("hadith-search");
-    final ExecutorService hindiHadithWorker=worker("hadith-hindi");
-    private final java.util.Map<HadithHindiPack.Volume, HadithHindiPack> hindiPacks =
-            new java.util.HashMap<>();
-
-    HadithHindiPack hindiPack(String recordId) {
-        HadithHindiPack result = hindiPacks.get(HadithHindiPack.volumeFor(HadithHindi.number(recordId)));
-        if (result == null) throw new IllegalArgumentException("Unsupported Hindi record");
-        return result;
-    }
     final ExecutorService hadithBrowseWorker=worker("hadith-browse");
     final ExecutorService quranSearchWorker=worker("quran-search");
     // Metadata and exact references must remain available while either full-text index is busy.
@@ -148,13 +139,20 @@ public final class QuranApp extends Application {
     private void notifyRestoreImportChanged(){
         main.post(()->{Runnable current=restoreImportChanged;if(current!=null)current.run();});
     }
+    private void cleanupLegacyBukhariDownloads(){
+        // Older versions stored verified volumes and interrupted downloads here.
+        File[] files=getNoBackupFilesDir().listFiles((dir,name)->
+            name.startsWith("bukhari-hi-") && name.matches("bukhari-hi-([0-9a-f]{64}\\.jsonl|[0-9]+\\.partial)"));
+        if(files==null)return;
+        for(File file:files){
+            if(file.isFile()&&!file.delete())android.util.Log.w("AarisHadith","Could not remove an obsolete Bukhari download");
+        }
+    }
     @Override public void onCreate(){
         super.onCreate();
-        for (HadithHindiPack.Volume volume : HadithHindiPack.VOLUMES) {
-            hindiPacks.put(volume, new HadithHindiPack(getNoBackupFilesDir(), volume));
-        }
         Glass.apply(Appearance.load(this));recitationDownloads=new RecitationDownloads(this);
         recitationDownloadWorker.execute(recitationDownloads::cleanupLegacyCache);
+        recitationDownloadWorker.execute(this::cleanupLegacyBukhariDownloads);
         AmbientSettings.processStarted(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
             public void onActivityStarted(Activity a){startedActivities++;visibility();}

@@ -2,7 +2,7 @@
 """Static guard for Aaris's offline-first isolated-word Quran pronunciation contract.
 
 Quran text, Hadith, search, learning and recall remain local. Runtime network access is allowed only
-after a user requests audio or the separate Hindi Hadith download. Pronunciation itself must use complete isolated word
+after a user requests audio. Pronunciation itself must use complete isolated word
 clips; timestamp slicing of a full-Surah recording is forbidden.
 """
 import json
@@ -20,9 +20,6 @@ AUDIO_PLAYER=APP_JAVA/"com/aaris/quran/WordAudioPlayer.java"
 AUDIO_LOCK=ROOT/"source-vault/quran-audio/on-demand-source-lock.json"
 AUDIO_CATALOG=ASSETS/"quran-audio-word-catalog.json"
 RECITATION_DOWNLOADER=APP_JAVA/"com/aaris/quran/RecitationDownloads.java"
-
-HINDI_DOWNLOADER=APP_JAVA/"com/aaris/quran/HadithHindiDownload.java"
-HINDI_PACK=APP_JAVA/"com/aaris/quran/HadithHindiPack.java"
 
 NETWORK_IMPORTS=("java.net.","okhttp3.","retrofit2.","io.ktor.client.")
 ALLOWED_BUILD_SCRIPTS={
@@ -57,20 +54,11 @@ def main():
         text=path.read_text(encoding="utf-8")
         for prefix in NETWORK_IMPORTS:
             if re.search(r"^\s*import\s+"+re.escape(prefix),text,re.MULTILINE):
-                if path.resolve() not in {AUDIO_DOWNLOADER.resolve(),RECITATION_DOWNLOADER.resolve(),HINDI_DOWNLOADER.resolve()}:
+                if path.resolve() not in {AUDIO_DOWNLOADER.resolve(),RECITATION_DOWNLOADER.resolve()}:
                     offenders.append(f"{path.relative_to(ROOT)} imports {prefix}*")
     if offenders:
         fail("; ".join(offenders))
 
-    hindi=HINDI_DOWNLOADER.read_text(encoding="utf-8")
-    pack=HINDI_PACK.read_text(encoding="utf-8")
-    reader=(APP_JAVA/"com/aaris/quran/MainActivity.java").read_text(encoding="utf-8")
-    if ("https://raw.githubusercontent.com/sundamunda299-rok/quran-app-advance/" not in hindi
-            or "setInstanceFollowRedirects(false)" not in hindi
-            or "HadithHindi.digest(data).equals(volume.sha256)" not in pack
-            or "if(requested&&entry==null)" not in reader
-            or reader.count("HadithHindiDownload.download(")!=1):
-        fail("Hadith Hindi must remain a pinned, verified explicit download")
     if any(p.is_file() and ("bukhari-v" in p.name.lower() or "bukhari-hi-" in p.name.lower())
            for p in ASSETS.rglob("*")):
         fail("Hadith Hindi data cannot be bundled with the Arabic edition")
