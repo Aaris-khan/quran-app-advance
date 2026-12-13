@@ -65,6 +65,16 @@ versions of the listed revisions. This keeps the previous expectations for the
 146 unchanged Para 1 rows. Current edits receive separate automated checks.
 No previous reading receipt or native result is extended to these edits.
 
+## Edition 1.3.100
+
+The [Juz 10–20 review](easy-hindi-reviews/juz-10-20-clarity-2026-12-13.md)
+starts at 8:41 and ends at 29:45. Only surahs 8 and 9 overlap the previous
+file inventory. For these six files the checker reads the intermediate rows
+from commit `e3e3aff7404d70fdc631bb711a7df917e9187b1e`, checks the 1.3.99
+hashes and exact changes, then compares the live files to that intermediate
+edition. The remaining 1.3.100 files are checked against the original
+publication. Neither edition changes the earlier review evidence.
+
 ## CI boundaries
 
 The standard offline workflow retains the original Para 1 integration replay,
@@ -76,7 +86,7 @@ from that pinned publication. Full checkout history is available in these two
 jobs so the ancestry assertions can be verified.
 
 The current checkout rebuilds its own content, runs the successor preservation
-gate and its 16 controls, and retains the current source parity,
+gate and its 18 controls, and retains the current source parity,
 validation, core, Android, native reader and packaging checks. Its actual
 federated search host harness runs beside the Hadith runtime harness using the
 same previously verified host JARs, inside the existing offline network

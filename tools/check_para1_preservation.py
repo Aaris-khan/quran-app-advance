@@ -6,8 +6,8 @@ that was reviewed then. A later authorized voice/search upgrade must not rewrite
 that receipt or present new runtime code as already approved by the old review.
 This successor therefore authenticates the immutable publication, replays its
 unchanged verifier with its original Java snapshot, and separately checks current
-content. Edition 1.3.99 has separate file hashes and an exact ayah delta against
-that publication. Its edits cannot inherit the earlier reading receipts.
+content. Each later Hindi edition has separate file hashes and an exact ayah
+delta against its predecessor. Edits cannot inherit earlier reading receipts.
 
 No network, content generation, changed baselines, or modified historical files.
 Current Java behavior belongs to the current core, Android and interaction tests.
@@ -30,6 +30,9 @@ SNAPSHOT = '4a058cdf45e78a18c38c97396eeb0439a52830b3'
 REVIEW = 'docs/easy-hindi-reviews/juz-01-word-review-2026-12-10'
 REVISION = 'docs/easy-hindi-reviews/juz-01-10-clarity-2026-12-13.json'
 REVISION_SHA256 = 'e24d70df130451c479653034d26bf6d1d5efe8f2c5c6bf5b3e9f18c8b728e1a4'
+EDITION_99 = 'e3e3aff7404d70fdc631bb711a7df917e9187b1e'
+REVISION_100 = 'docs/easy-hindi-reviews/juz-10-20-clarity-2026-12-13.json'
+REVISION_100_SHA256 = '88b1f82eb292252891e59ab0544f23fccdba947cdd4e5146a6b2e0acc94b39f2'
 BASELINE = REVIEW + '/scope-baseline.json'
 VERIFIER = REVIEW + '/verify.py'
 CONTENT_FAMILIES = (
@@ -152,17 +155,16 @@ def changed_ayahs(before, after, surah):
     return [i for i, (a, b) in enumerate(zip(before, after), 1) if a != b]
 
 
-def check_revision(root, publication):
-    from validate_easy_hindi import check_runtime_pack
-    raw = safe_bytes(root, REVISION)
-    assert hashlib.sha256(raw).hexdigest() == REVISION_SHA256, 'Hindi revision record changed'
-    record = json.loads(raw)
-    changes = record['changedAyahs']
-    assert set(changes) == {str(i) for i in range(1, 10)}, 'revision surahs'
-    assert max(changes['9']) <= 92, 'revision exceeds Juz 10'
-    assert changes['1'] == [7] and [i for i in changes['2'] if i <= 141] == [97], 'Para 1 revision'
+def revision_record(root, path, expected):
+    raw = safe_bytes(root, path)
+    assert hashlib.sha256(raw).hexdigest() == expected, 'Hindi revision record changed'
+    return json.loads(raw)
+
+
+def check_edition(record, previous_bytes, current_bytes):
+    """Check every changed row in each representation against the preceding edition."""
     checked = {}
-    for surah, numbers in changes.items():
+    for surah, numbers in record['changedAyahs'].items():
         name = f'{int(surah):03}.json'
         paths = [f'data/easy-hindi/{name}']
         if surah == '1':
@@ -170,16 +172,47 @@ def check_revision(root, publication):
         else:
             paths.extend([f'source-vault/easy-hindi/surah-{name}', f'app/src/main/assets/easy-hindi/{name}'])
         for path in paths:
-            current = safe_bytes(root, path)
+            current = current_bytes(path)
             assert hashlib.sha256(current).hexdigest() == record['sha256'][path], (path, 'revision hash')
-            previous = safe_bytes(publication, path)
+            previous = previous_bytes(path)
             assert changed_ayahs(json.loads(previous), json.loads(current), surah) == numbers, (path, 'revision scope')
             checked[path] = numbers
-    assert set(checked) == set(record['sha256']) and set(CURRENT_PARA1) <= set(checked), 'revision inventory'
-    manifest = json.loads(safe_bytes(root, 'data/easy-hindi/manifest.json'))
-    assert manifest['version'] == record['edition'], 'unexpected Hindi edition'
-    check_runtime_pack(root)
+    assert set(checked) == set(record['sha256']), 'revision inventory'
     return checked
+
+
+def check_revision(root, publication):
+    from validate_easy_hindi import check_runtime_pack
+    first = revision_record(root, REVISION, REVISION_SHA256)
+    changes = first['changedAyahs']
+    assert set(changes) == {str(i) for i in range(1, 10)}, 'revision surahs'
+    assert max(changes['9']) <= 92, 'revision exceeds Juz 10'
+    assert changes['1'] == [7] and [i for i in changes['2'] if i <= 141] == [97], 'Para 1 revision'
+
+    # Both editions edit surahs 8 and 9. Authenticate their intermediate bytes
+    # against the first record, then use those same bytes as the second baseline.
+    overlap = {}
+
+    def edition_99(path):
+        if path.endswith(('008.json', '009.json')):
+            overlap[path] = git(root, 'show', EDITION_99 + ':' + path)
+            return overlap[path]
+        return safe_bytes(root, path)
+
+    checked = check_edition(first, lambda p: safe_bytes(publication, p), edition_99)
+    assert set(CURRENT_PARA1) <= set(checked), 'Para 1 revision inventory'
+    require_ancestor(root, EDITION_99, 'HEAD', 'Hindi 1.3.99 must be an ancestor of HEAD')
+    latest = revision_record(root, REVISION_100, REVISION_100_SHA256)
+    changes = latest['changedAyahs']
+    assert set(changes) == {str(i) for i in range(8, 30)}, 'Juz 10–20 revision surahs'
+    assert min(changes['8']) >= 41 and max(changes['29']) <= 45, 'revision exceeds Juz 10–20'
+    current = check_edition(latest, lambda p: overlap[p] if p in overlap else safe_bytes(publication, p),
+                            lambda p: safe_bytes(root, p))
+    assert set(checked) & set(current) == set(overlap) and len(overlap) == 6, 'Hindi revision overlap'
+    manifest = json.loads(safe_bytes(root, 'data/easy-hindi/manifest.json'))
+    assert manifest['version'] == latest['edition'], 'unexpected Hindi edition'
+    check_runtime_pack(root)
+    return {**checked, **current}
 
 
 def check_current_content(root, baseline, protected, revised=frozenset()):
@@ -191,7 +224,7 @@ def check_current_content(root, baseline, protected, revised=frozenset()):
     for path, (_, _, oid) in expected.items():
         if path in revised:
             # The complete file and its exact differences from the sealed copy
-            # were both checked by check_revision. No directory exemptions.
+            # were checked across both revisions. No directory exemptions.
             continue
         content = safe_bytes(root, path)
         assert hashlib.sha256(content).hexdigest() == baseline['unchangedFiles'][path], (path, 'current content scope hash')

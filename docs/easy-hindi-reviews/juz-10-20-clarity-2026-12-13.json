@@ -1,0 +1,262 @@
+{
+  "edition": "1.3.100",
+  "changedAyahs": {
+    "8": [
+      50
+    ],
+    "9": [
+      35,
+      40,
+      43,
+      45,
+      104,
+      108,
+      114
+    ],
+    "10": [
+      37,
+      65,
+      73,
+      74,
+      75,
+      91
+    ],
+    "11": [
+      2,
+      13,
+      43,
+      46,
+      73,
+      81,
+      92,
+      98
+    ],
+    "12": [
+      5,
+      13,
+      26,
+      27,
+      30,
+      33,
+      35,
+      63,
+      72,
+      73,
+      74,
+      85,
+      86,
+      97,
+      98
+    ],
+    "13": [
+      10,
+      13
+    ],
+    "14": [
+      21
+    ],
+    "15": [
+      8,
+      31,
+      79
+    ],
+    "16": [
+      38,
+      69,
+      86,
+      99
+    ],
+    "17": [
+      28,
+      64,
+      65,
+      105
+    ],
+    "18": [
+      12,
+      22,
+      29,
+      39,
+      41,
+      55,
+      79,
+      97
+    ],
+    "19": [
+      18,
+      20,
+      21,
+      24,
+      26,
+      82,
+      84
+    ],
+    "20": [
+      71,
+      78,
+      88,
+      126
+    ],
+    "21": [
+      7,
+      8,
+      18,
+      26,
+      54,
+      56,
+      63,
+      66,
+      70,
+      71,
+      72,
+      75,
+      77,
+      87,
+      91
+    ],
+    "22": [
+      4,
+      15,
+      73
+    ],
+    "23": [
+      21,
+      26,
+      27,
+      39,
+      40,
+      110
+    ],
+    "24": [
+      7,
+      23,
+      24,
+      33,
+      58
+    ],
+    "25": [
+      12,
+      18,
+      32,
+      36
+    ],
+    "26": [
+      12,
+      15,
+      18,
+      20,
+      32,
+      42,
+      49,
+      50,
+      60,
+      62,
+      64,
+      66,
+      112,
+      117,
+      155,
+      168,
+      173,
+      188,
+      192,
+      210
+    ],
+    "27": [
+      19,
+      20,
+      32,
+      34,
+      58
+    ],
+    "28": [
+      15,
+      23,
+      27,
+      28,
+      34,
+      38,
+      52,
+      53,
+      64,
+      81
+    ],
+    "29": [
+      12,
+      24,
+      26,
+      27,
+      29,
+      30,
+      37
+    ]
+  },
+  "sha256": {
+    "source-vault/easy-hindi/surah-008.json": "b42717c020436280e0c01564d20fd91a8c4c6bca6c2463b0b26b6b5b5b3d0061",
+    "app/src/main/assets/easy-hindi/008.json": "cae1cd62a064a07fe1c3b4e11bafa08174a3b9adb008bfe1ef33c6de158eea13",
+    "data/easy-hindi/008.json": "c416accc04ac2d422cc852e5ed1db0e9cee06260ef76bc15456c0dd1c44fde6a",
+    "source-vault/easy-hindi/surah-009.json": "4a14921c0ec35c1196e2388c840a77d02bfb41c7b70ec411372289feed76bdec",
+    "app/src/main/assets/easy-hindi/009.json": "03bd20aa22a3a011513992e61737d38c6d72b67bb581d2aa40a14e678d309edc",
+    "data/easy-hindi/009.json": "fb62075c251fb95d7d4dcda80442832658b37c063d5dd5bd5c26dd0b3f623ccc",
+    "source-vault/easy-hindi/surah-010.json": "c7f34dd5d3c3a207aca03f4a326dfa956f406ae0cae034ee8847633df62bfe5a",
+    "app/src/main/assets/easy-hindi/010.json": "8f6db88ec8db5151348386cd99d2b097762d5de67f04e293333b07b52d869fd0",
+    "data/easy-hindi/010.json": "3773ded780ba4f5187ef6250e43ec33ed40b57d2fd40da0e8d1da90ebc3bfe6c",
+    "source-vault/easy-hindi/surah-011.json": "d1f5d95920db87eed50fefc04bd90929d43d6bda8a052e1cf9efcd212373f6af",
+    "app/src/main/assets/easy-hindi/011.json": "b0b3a0de9eae724b6cdaad58fb54bdfc7e8f09e404011761be0c03985daffb7f",
+    "data/easy-hindi/011.json": "f7195148a192a2103298589c1793eb5b8be93ae683162deca0a7055b662c67c4",
+    "source-vault/easy-hindi/surah-012.json": "d033c8ae45469138ec0dd4a56c5e75fa9c46c449b88685f1832c420cf4275ef0",
+    "app/src/main/assets/easy-hindi/012.json": "2592c2d66cccdd57d7290e2e8d27887f4c0a2aa1c7843eb58024dc94153acbc7",
+    "data/easy-hindi/012.json": "1ad250c5130fa9403e51643cfaa4a99c01eafcac2d0ab8b61cee3b0a2bffe1b2",
+    "source-vault/easy-hindi/surah-013.json": "94fc379fa72326304ec88280c804b45ff163a4f7f7d90e6ec33955d9337b7878",
+    "app/src/main/assets/easy-hindi/013.json": "034fe95bddb44a63b9c85b5d8afb7b4c51d1c0558f309c8880ab887f7e306f65",
+    "data/easy-hindi/013.json": "0487f226e69387e2dc98b6780f170d251b82b90ed4cf45a7492aadc092b5ac40",
+    "source-vault/easy-hindi/surah-014.json": "ca850c39e185edc6f3946f2ff50703cc2348335b6f5e9982151bf4b47b707747",
+    "app/src/main/assets/easy-hindi/014.json": "fd8571ba8908b83be5d2978f16fcd10e458a56f481af285f98530271d130793d",
+    "data/easy-hindi/014.json": "7ea1897ed1b1566ec525b8cb9393b232569a7d7537b3ed4b2cf836d7f27dc8b9",
+    "source-vault/easy-hindi/surah-015.json": "9b827af9a4988ac52a70988e79194009eb5db4204a36a39a327ad1453ebb81ca",
+    "app/src/main/assets/easy-hindi/015.json": "26e0ed5e7e0f32fd4888c889bc3e867fed08fef2577f0b18778875e8f13ecbed",
+    "data/easy-hindi/015.json": "e9d1673ded9c4734f3014843b402f3f6f4c62d6d5b8c614b66696c9e6db448f0",
+    "source-vault/easy-hindi/surah-016.json": "45b32240061c9c077eb76984ef84f4dd0e9a36667ef7cba8c603b81924f6d2ee",
+    "app/src/main/assets/easy-hindi/016.json": "fd3ea83fec1832228fdc95ac076ac99b495cc14764a65a3a595952ee3c0034e3",
+    "data/easy-hindi/016.json": "39745ca5435023012bcb065f6216abcdd9a23800ee87b34c8bc316a01b6f8fcf",
+    "source-vault/easy-hindi/surah-017.json": "31b2cd899dcaffd2aa691c8fb484c9b7f1d2d98efe36a87a3bc6dd1d03b80356",
+    "app/src/main/assets/easy-hindi/017.json": "368a759d9db4fd453fdafa4ff50b1e5680d1b26b290bec82eb4dd410644ef850",
+    "data/easy-hindi/017.json": "05f0da22d6e44f0419902819581eea5035acb14a900a486fa320e28a7334708f",
+    "source-vault/easy-hindi/surah-018.json": "91cafd9830809f5e3b4f30092c2083eab5260a2207bcf10c7980b24c95505fed",
+    "app/src/main/assets/easy-hindi/018.json": "de87a9431e1d8b1f2c600a06df99405af30084862c93308a44cd225d67e0c915",
+    "data/easy-hindi/018.json": "4cfda4bda46e9fec1ae211318cba6428d21a045416f90a3f9e478e5951921ef9",
+    "source-vault/easy-hindi/surah-019.json": "831cde8638de24c5ad612c1e61bfc699926afdc230687637479d8a29dc6a032a",
+    "app/src/main/assets/easy-hindi/019.json": "50e4c4c2b2c2cc1084f958e5089c6b0081f3354eebedbc5c858d1ea4c7944c6b",
+    "data/easy-hindi/019.json": "8805bd2d1dccbb8add3f1a32f7f728f5bb4fb5ddc7719d1face8fa83631ede88",
+    "source-vault/easy-hindi/surah-020.json": "d9ec1c966e9d84f9ff37a0fb7371ac0f4f9c67d106f0ac300564b8db8f9e2f4f",
+    "app/src/main/assets/easy-hindi/020.json": "8424daaa7534b025f5ce94705fdb5d81b32a247fe298620c32a6f8fa3adc47de",
+    "data/easy-hindi/020.json": "91ee847d761c8e2784ccf2f1027778b9eae96a2900b252c296d990e72374cc61",
+    "source-vault/easy-hindi/surah-021.json": "1700b64e62dd5a2e9c9ba319a93c9265de34d1e6ded155f1c2784e3c4301881c",
+    "app/src/main/assets/easy-hindi/021.json": "8c42d57aa4488959f1fc2f9f11af5fcce6eecdaac8b5526c5dbef8b8a17e9f88",
+    "data/easy-hindi/021.json": "10f47c70b25bbaea7c4625e4f37d10297ecde823b14be1772606a04c7d57db06",
+    "source-vault/easy-hindi/surah-022.json": "c3eb95996f448aa9929661ee24f9244b5fa2a01cce83165429fdcf2dcd782b62",
+    "app/src/main/assets/easy-hindi/022.json": "437b81ef2b4d719b31d39d4878dc5b3a265be1ec3adf2684932a3e313e176c30",
+    "data/easy-hindi/022.json": "a002469d92f019001a544ef0d37ebd371f572dd4b47979b780d5022f5fc41d03",
+    "source-vault/easy-hindi/surah-023.json": "bd4e49eb2cc7ae8aeb729124069970455343e2a81b79f80f0a0c918af4e492fd",
+    "app/src/main/assets/easy-hindi/023.json": "79c30d9c7ed3788c4b9c706bcb7b91016e1a3b3042dd6b06064b1d597830fdfc",
+    "data/easy-hindi/023.json": "d6772b6a5e00b8c887140031133d2b0b6a4277f3ee6c8aec9805dc7cd0a70f92",
+    "source-vault/easy-hindi/surah-024.json": "38a9bc10187937010727d93ecbd26a6ce4a453b1f03775b8835bf2c8f573c1fa",
+    "app/src/main/assets/easy-hindi/024.json": "fc4f2fe9c02e2b9a11118c06ab256bc731b3e1cdbea6c5e3995e1befadebe2ad",
+    "data/easy-hindi/024.json": "0021ce57771d16eb270c4e2a42cca99587a8960db93bf947ee4cc05c476185b5",
+    "source-vault/easy-hindi/surah-025.json": "73ef8fae49633ba460806c22f84e49c388d1bcd7e23ae238f69f621729a96f29",
+    "app/src/main/assets/easy-hindi/025.json": "3c23efca90307e7ccefbadba094e0d8ad7287af5b8dfc2aeddba2b13361d6e25",
+    "data/easy-hindi/025.json": "f279858a3918dda99e966c2d948bde370fc190496a989e3a47df7e179e163575",
+    "source-vault/easy-hindi/surah-026.json": "e04fe323f50e7ed20e8848b1ebf6eac728f791483fc781e72c49a5ee468cc58b",
+    "app/src/main/assets/easy-hindi/026.json": "ac6ac95cfb971c2670bcfc9167f3a69456effc5606c2778af5e26db060c85a70",
+    "data/easy-hindi/026.json": "371bf9dfe1c333e5d2ed37fcde90a1dc83f10400a2c490f2979f169d8d2def05",
+    "source-vault/easy-hindi/surah-027.json": "36e71b33650928e56586993ce02520ef20ad4183e3227a7b9d84c5a0378babd2",
+    "app/src/main/assets/easy-hindi/027.json": "fa66bac231f1305d68f57b70565622f54ea4d263e6f8c51c4be2c6d048f44d46",
+    "data/easy-hindi/027.json": "214691159188fd91edcfbc6d573122f58bbb8f064524bc594c522315220d9254",
+    "source-vault/easy-hindi/surah-028.json": "21a829d4e668fd00ef74c5588799eeea45103b4037163160e54e5faf267891eb",
+    "app/src/main/assets/easy-hindi/028.json": "dba4038abef48794a70542c2c36365c4a85fa57ea3bb40e832033dfb66c884ec",
+    "data/easy-hindi/028.json": "a2e0900564254e19f6f627347bcbbb3ff5dd4c493d34417842e44bd9dee8a7ec",
+    "source-vault/easy-hindi/surah-029.json": "c1e6e6aa06f929ec4883f306ece9a133e538f029ee5b995156addffb4eb91da6",
+    "app/src/main/assets/easy-hindi/029.json": "1b88dd3e48716cef204760c8246cb0f1012f770655a374a1fc23695955a311ec",
+    "data/easy-hindi/029.json": "9eefb5d915590c9764f76b14332f1a65e5ba54f8164edaa2a96284b2fbb78f1b"
+  }
+}

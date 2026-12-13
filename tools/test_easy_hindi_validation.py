@@ -18,37 +18,62 @@ from easy_hindi_clauses import refine
 
 
 def reviewed_fixture_rows(path, *, transitions=None, raw=None):
-    """Preserve historical cases and apply six explicit wording changes for 1.3.99."""
+    """Keep the sealed cases and apply only the 1.3.99 and 1.3.100 wording changes."""
     raw = path.read_bytes() if raw is None else raw
     rows = inherited_fixture_rows(path, transitions=transitions, raw=raw)
     audit = ROOT / 'docs/easy-hindi-reviews'
     early = audit / 'juz-08-10-final-audit-2026-12-07'
+    deep = audit / 'juz-10-deep-review-2026-12-09'
     hashes = {
+        deep / 'literal-cases.json': '5b2d32062e36ea7f6a411d173be0b5071dbd6878ce29e93c9ec3f8fd7e95519a',
+        deep / 'reverse-cases.json': 'dcbfb0bf5622bb6d376584685b542247f7273f49a86a801ec437d21c14a889c4',
+        deep / 'base-cases.json': '96d0343826f7b05dfd16237052e6f3ea8c7064da392b9841bcb7b8c665eb8baa',
         early / 'literal-cases.json': 'c8aa3b8a3fc1fa31f9e36c6a62d4fb56440fec67984132b040a5b6cc34a1b12a',
         early / 'reverse-cases.json': '1edb11ae0e99dc0a98bec55db8dd806d879b992e71b4870f7172c97ad9d5e6d7',
         early / 'base-cases.json': '93b2922dd55a619a1a2362a631e9c5c0de13e5d886fff1370364b678d73fd74b',
-        audit / 'juz-10-deep-review-2026-12-09/text-cases.json':
+        deep / 'text-cases.json':
             '344b4d5c3facf3d87d199181915fcd77ea291a77c08a85d76f9813e9e340cb5d',
     }
     if path not in hashes:
         return rows
     assert hashlib.sha256(raw).hexdigest() == hashes[path], 'Changed historical clarity fixture'
     # Preserve the Arabic owners, shared highlights, literal pieces and case count.
-    def update(index, ref, word, field, before, after):
+    def update(index, ref, word, field, before, after, piece=0):
         row = rows[index]
         assert (row['ref'], row.get('word')) == (ref, word)
-        target = row['pieces'][0] if 'pieces' in row else row
+        target = row['pieces'][piece] if 'pieces' in row else row
         assert target[field].count(before) == 1
         target[field] = target[field].replace(before, after)
 
+    # Juz 10 appears in two historical audits. Keep both sets of tap targets.
+    speaker = 'वे अपने साथी से कह रहे थे', 'रसूल अपने साथी से कह रहे थे'
+    metal = 'उस जमा किए हुए सोने-चाँदी को'
     if path.name == 'literal-cases.json':
+        index = 163 if path.parent == early else 41
+        for piece in (0, 1):
+            update(index, '9:40', 17, 'anchor', *speaker, piece=piece)
+        update(index, '9:40', 17, 'text', 'वे', 'रसूल')
+    if path == deep / 'literal-cases.json':
+        update(133, '9:40', 18, 'anchor', *speaker)
+    elif path == deep / 'reverse-cases.json':
+        for index, word in ((30, 17), (138, 17), (139, 18)):
+            update(index, '9:40', word, 'anchor', *speaker)
+        update(30, '9:40', 17, 'text', 'वे', 'रसूल')
+    elif path == deep / 'base-cases.json':
+        update(147, '9:40', 17, 'context', 'वे कह रहे थे', 'रसूल कह रहे थे')
+    elif path.name == 'literal-cases.json':
+        update(279, '9:35', 3, 'anchor', 'उसे', metal)
+        update(279, '9:35', 3, 'text', 'उसे', metal)
         update(101, '7:157', 15, 'anchor', 'वे उन्हें भले काम', 'वे नबी उन्हें भले काम')
     elif path.name == 'reverse-cases.json':
         update(104, '7:157', 13, 'anchor', 'वे उन्हें भले काम', 'वे नबी उन्हें भले काम')
         update(288, '8:22', 7, 'anchor', 'वे बहरे-गूँगे हैं', 'सच के लिए बहरे-गूँगे बने रहते हैं')
     elif path.name == 'base-cases.json':
+        update(245, '9:35', 3, 'context', 'उसे', metal)
         update(174, '8:22', 7, 'context', 'गूँगे हैं', 'गूँगे बने रहते हैं')
     else:
+        update(20, '9:35', None, 'fullAyahEasy', 'जिस दिन उसे', 'जिस दिन ' + metal)
+        update(22, '9:40', None, 'fullAyahEasy', *speaker)
         update(36, '9:79', None, 'fullAyahEasy', 'अल्लाह उनका मज़ाक', 'अल्लाह ताने देने वालों का मज़ाक')
         update(39, '9:90', None, 'fullAyahEasy', 'उन्हें इजाज़त मिल जाए', 'उन्हें पीछे रहने की इजाज़त मिल जाए')
     return rows
@@ -2396,6 +2421,66 @@ class JuzTenDeepReviewGate(JuzTwentyThreeAndFourGate):
                        if c['links'][0][0] == case['startWord']]
             self.assertEqual(len(clauses), 1, case)
             self.assertEqual(clauses[0]['note'], case['note'], case)
+
+
+class JuzTenToTwentyClarity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = {
+            row['ref']: row for surah in range(8, 30)
+            for row in json.loads((ROOT / f'data/easy-hindi/{surah:03}.json').read_text())
+            if (8, 41) <= tuple(map(int, row['ref'].split(':'))) <= (29, 45)
+        }
+
+    def test_complete_scope_and_speech_boundaries(self):
+        self.assertEqual(len(self.rows), 2185)
+        self.assertEqual(sum(len(c['arTokens']) for r in self.rows.values() for c in r['clauses']), 28532)
+        closing = {'“': '”', '‘': '’'}
+        stack = []
+        for ref, row in self.rows.items():
+            for char in row['fullAyahEasy']:
+                if char in closing:
+                    self.assertEqual(char, '‘' if stack else '“', ref)
+                    stack.append(closing[char])
+                elif char in closing.values():
+                    self.assertTrue(stack, ref)
+                    self.assertEqual(stack.pop(), char, ref)
+        self.assertEqual(stack, [])
+        self.assertIn('नहीं उठाएगा।” क्यों नहीं! अल्लाह उसे ज़रूर दोबारा उठाएगा।',
+                      self.rows['16:38']['fullAyahEasy'])
+        self.assertIn('फ़रिश्ते ने कहा, “ऐसा ही होगा।', self.rows['19:21']['fullAyahEasy'])
+        self.assertTrue(self.rows['22:15']['fullAyahEasy'].endswith('?'))
+        # The three occurrences of झूठ have different grammatical roles.
+        self.assertEqual([t['linkId'] for c in self.rows['21:18']['clauses']
+                          for t in c['hiTokens'] if 'झूठ' in t['text']], ['w5', 'w6', 'w8'])
+
+    def test_context_and_arabic_owner_of_changed_hindi(self):
+        for ref, word, fragment, note in [
+            ('10:37', 6, 'गढ़ा हुआ हो', 'खंडन'),
+            ('11:13', 7, 'सूरहें', 'अध्याय'),
+            ('12:26', 9, 'उस औरत के परिवार', 'गवाही'),
+            ('12:27', 8, 'और यूसुफ़', 'कमीज़'),
+            ('12:63', 8, 'अगली बार हमें', '12:60'),
+            ('16:99', 3, 'शैतान का', 'पनाह'),
+            ('20:78', 8, 'फ़िरऔन और उसकी सेना पर', 'पीछा करने वालों'),
+            ('21:18', 6, 'सच झूठ का सिर कुचल देता है', 'मिसाल'),
+            ('22:15', 16, 'उसे काट भी दे', 'चुनौती'),
+            ('23:27', 17, 'एक जोड़ा', 'दो जीव'),
+            ('24:23', 7, 'इल्ज़ाम लगाने वालों पर', 'पाकदामन'),
+            ('24:33', 46, 'उन औरतों के लिए', 'जिन्हें मजबूर किया गया'),
+            ('24:58', 14, 'वक़्तों पर', 'अलग-अलग'),
+            ('25:36', 8, 'उन झुठलाने वालों को', 'मूसा और हारून'),
+            ('26:60', 1, 'मूसा और बनी इसराईल का पीछा किया', 'फ़िरऔन'),
+            ('28:15', 18, 'उसने मूसा से', 'मदद'),
+            ('29:24', 11, 'इबराहीम को बचा लिया', 'आग'),
+        ]:
+            with self.subTest(ref=ref, word=word):
+                clauses = self.rows[ref]['clauses']
+                token, = [t for c in clauses for t in c['arTokens'] if t['id'] == f'w{word}']
+                self.assertIn(note, token['teacherNote'])
+                self.assertIn(fragment, token['contextMeaning'])
+                ids = [t['linkId'] for c in clauses for t in c['hiTokens'] if fragment in t['text']]
+                self.assertEqual(ids, [token['id']])
 
 
 class JuzSeventeenReaderDataGate(unittest.TestCase):

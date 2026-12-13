@@ -96,7 +96,7 @@ class QuranGlossMapping(unittest.TestCase):
                                          'WHERE ayah_id=? AND language=? AND last_word=?',
                                          (f'Q:2:{ayah}', 'hi', word)).fetchone()
                 self.assertEqual(tuple(phrase), (word - 1, word, expected))
-        self.assertEqual(self.db.execute('SELECT count(*) FROM source_gloss_span').fetchone()[0], 289)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM source_gloss_span').fetchone()[0], 1286)
 
     def test_all_declared_spans_keep_the_exact_value_off_the_individual_word(self):
         for item in self.review['phrases']:
@@ -105,6 +105,13 @@ class QuranGlossMapping(unittest.TestCase):
             source = self.db.execute('SELECT * FROM word WHERE ayah_id=? AND position=?',
                                      (ref, item['sourceWord'])).fetchone()
             self.assertIsNone(source['gloss_' + lang], item)
+            if item.get('repeatedOnEachWord'):
+                words = self.db.execute(
+                    'SELECT * FROM word WHERE ayah_id=? AND position BETWEEN ? AND ?',
+                    (ref, item['firstWord'], item['lastWord'])).fetchall()
+                self.assertEqual(len(words), item['lastWord'] - item['firstWord'] + 1)
+                self.assertTrue(all(word['gloss_' + lang] is None for word in words), item)
+                self.assertGreater(len({word['surface_key'] for word in words}), 1, item)
             span = self.db.execute(
                 'SELECT arabic,gloss,source FROM source_gloss_span WHERE ayah_id=? AND language=? '
                 'AND first_word=? AND last_word=?',
@@ -115,14 +122,20 @@ class QuranGlossMapping(unittest.TestCase):
         for ref, first, last, lang, gloss in (
                 ('2:255', 8, 9, 'hi', 'नहीं पकड़ती उसे'),
                 ('9:74', 3, 4, 'en', '(that) they said nothing'),
-                ('9:92', 9, 10, 'hi', 'नहीं मैं पाता')):
+                ('9:92', 9, 10, 'hi', 'नहीं मैं पाता'),
+                ('10:37', 17, 18, 'hi', 'नहीं कोई शक'),
+                ('16:38', 5, 6, 'hi', 'नहीं उठाएगा'),
+                ('25:58', 5, 6, 'en', 'does not die'),
+                ('28:23', 20, 21, 'hi', 'नहीं हम पानी पिलातीं'),
+                ('29:2', 9, 10, 'hi', 'ना वो आज़माए जाऐंगे')):
             rows = self.db.execute('SELECT * FROM word WHERE ayah_id=? AND position BETWEEN ? AND ?',
                                    ('Q:' + ref, first, last)).fetchall()
             self.assertEqual([r['gloss_' + lang] for r in rows], [None, None])
             span = self.db.execute('SELECT gloss FROM source_gloss_span WHERE ayah_id=? AND language=? '
                                    'AND first_word=? AND last_word=?', ('Q:' + ref, lang, first, last)).fetchone()
             self.assertEqual(span[0], gloss)
-        for word in ('5:59:W:4', '6:47:W:10', '7:147:W:8', '9:52:W:2'):
+        for word in ('5:59:W:4', '6:47:W:10', '7:147:W:8', '9:52:W:2',
+                     '10:52:W:8', '12:64:W:2', '17:93:W:22', '21:3:W:7', '27:90:W:8'):
             row = self.db.execute('SELECT surface_key,gloss_hi FROM word WHERE id=?', ('Q:' + word,)).fetchone()
             self.assertEqual(tuple(row), ('هل', None))
 
@@ -153,6 +166,70 @@ class QuranGlossMapping(unittest.TestCase):
                                 "AND first_word=4 AND last_word=5 ORDER BY language").fetchall()
         self.assertEqual([tuple(r) for r in spans], [(lang, 'بَعْدَ مَا') for lang in ('en', 'hi', 'ur')])
 
+    def test_1113_only_accepts_the_pinned_alif_spelling(self):
+        item = next(a for a in self.review['alignments'] if a['ref'] == '11:13')
+        body = source_words(' '.join(item['canonicalWords']))
+        candidates = sorted((v['position'], k) for k, v in self.mapping.items()
+                            if (v['surah'], v['ayah']) == (11, 13))
+        self.assertIsNone(align_source_words(body, candidates, self.arabic))
+        self.assertEqual(align_source_words(body, candidates, self.arabic, item)[2], (3, 3, '28315'))
+        for key, value in [('28315', 'افترى'), ('28316', 'قال')]:
+            with self.assertRaisesRegex(ValueError, 'Arabic mismatch'):
+                align_source_words(body, candidates, {**self.arabic, key: value}, item)
+        row = self.db.execute("SELECT arabic,gloss_hi,mapping_state FROM word WHERE id='Q:11:13:W:3'").fetchone()
+        self.assertEqual(tuple(row), ('ٱفْتَرَىٰهُ', 'उसने गढ़ लिया उसे', 'SOURCE_ALIGNED_TEXT_ONLY'))
+
+    def test_1337_joined_words_keep_the_following_source_in_place(self):
+        words = self.db.execute("SELECT * FROM word WHERE ayah_id='Q:13:37' ORDER BY position").fetchall()
+        self.assertEqual(len(words), 20)
+        for word in words[7:9]:
+            self.assertEqual(word['source_ref'], 'data-quran:023b2f59:32556')
+            self.assertEqual(word['mapping_state'], 'SOURCE_ALIGNED_PHRASE_TEXT_ONLY')
+            self.assertTrue(all(word[f] is None for f in ('gloss_hi', 'gloss_en', 'gloss_ur', 'transliteration')))
+        self.assertEqual((words[9]['source_ref'], words[9]['gloss_hi']),
+                         ('data-quran:023b2f59:32557', 'आ गया आपके पास'))
+        self.assertIsNone(words[15]['gloss_hi'])
+        self.assertEqual(words[19]['source_ref'], 'data-quran:023b2f59:32567')
+        spans = self.db.execute("SELECT language,gloss FROM source_gloss_span WHERE ayah_id='Q:13:37' "
+                                "AND first_word=8 AND last_word=9 ORDER BY language").fetchall()
+        self.assertEqual([tuple(r) for r in spans], [('en', 'after what'), ('hi', 'बाद इसके जो'),
+                                                     ('ur', 'اس کے بعد کہ')])
+
+    def test_three_word_glosses_are_never_taught_as_single_words(self):
+        for ref, first, last, meaning in [('11:13', 13, 15, 'besides Allah'),
+                                          ('16:38', 5, 7, 'Allah will not resurrect')]:
+            values = self.db.execute('SELECT gloss_en FROM word WHERE ayah_id=? AND position BETWEEN ? AND ?',
+                                     ('Q:' + ref, first, last)).fetchall()
+            self.assertEqual([v[0] for v in values], [None, None, None])
+            spans = self.db.execute("SELECT first_word,last_word,gloss FROM source_gloss_span "
+                                    "WHERE ayah_id=? AND language='en' AND first_word BETWEEN ? AND ?",
+                                    ('Q:' + ref, first, last)).fetchall()
+            self.assertEqual([tuple(r) for r in spans], [(first, last, meaning)])
+
+    def test_real_repetitions_still_have_individual_meanings(self):
+        for ref, positions, gloss in [('17:7', (2, 3), 'you do good'), ('26:130', (2, 3), 'you seize')]:
+            words = self.db.execute('SELECT surface_key,gloss_en FROM word WHERE ayah_id=? '
+                                    'AND position BETWEEN ? AND ?', ('Q:' + ref, *positions)).fetchall()
+            self.assertEqual([w['gloss_en'] for w in words], [gloss, gloss])
+            self.assertEqual(words[0]['surface_key'], words[1]['surface_key'])
+
+    def test_withheld_glosses_do_not_become_recall_answers(self):
+        for item in self.review['withheld']:
+            for position in item['words']:
+                word = self.db.execute('SELECT * FROM word WHERE ayah_id=? AND position=?',
+                                       ('Q:' + item['ref'], position)).fetchone()
+                self.assertIsNone(word['gloss_' + item['language']], item)
+        for ref, first in [('24:50', 9), ('27:18', 13)]:
+            self.assertIsNone(self.db.execute("SELECT 1 FROM source_gloss_span WHERE ayah_id=? "
+                                              "AND first_word=? AND language='en'", ('Q:' + ref, first)).fetchone())
+
+    def test_juz_ten_to_twenty_word_coordinates_are_source_aligned(self):
+        count, missing = self.db.execute(
+            "SELECT count(*), sum(w.mapping_state='UNMAPPED') FROM word w JOIN ayah a ON w.ayah_id=a.id "
+            "WHERE w.position>0 AND (a.surah>8 OR (a.surah=8 AND a.number>=41)) "
+            "AND (a.surah<29 OR (a.surah=29 AND a.number<=45))").fetchone()
+        self.assertEqual((count, missing), (28532, 0))
+
     def test_audio_word_identity_stays_on_published_catalog(self):
         manifest = json.loads((ROOT / 'app/src/main/assets/content-manifest.json').read_text())
         catalog = json.loads((ROOT / 'app/src/main/assets/quran-audio-word-catalog.json').read_text())
@@ -164,7 +241,7 @@ class QuranGlossMapping(unittest.TestCase):
             digest.update(f"{row[0]}\\t{row[1]}\\t{row[2]}\\t{row[3]}\\n".encode())
         self.assertEqual(len(rows), 77326)
         self.assertEqual(digest.hexdigest(), manifest['audio_alignment_sha256'])
-        self.assertEqual(manifest['audio_deferred_text_aligned_words'], 61)
+        self.assertEqual(manifest['audio_deferred_text_aligned_words'], 99)
         # The catalog pins the same hash; adding text-only source spans must not
         # invalidate previously downloaded word-recitation containers.
         self.assertEqual(digest.hexdigest(), catalog['canonical_quran_alignment_sha256'])

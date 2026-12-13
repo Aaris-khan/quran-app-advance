@@ -64,6 +64,12 @@ def align_source_words(body, candidates, arabic, reviewed=None):
             if key != '14708' or source != 'دَآئِرَ ةٌۭ ۚ':
                 raise ValueError('Reviewed source Arabic mismatch: 5:52')
             source = source.replace(' ', '', 1)
+        # This source uses alif before the final pronoun in place of alif maqsura.
+        # Accept only the reviewed pair here, without folding other spellings.
+        if reviewed['ref'] == '11:13' and first == last == 3:
+            if (key, canonical, source) != ('28315', 'ٱفْتَرَىٰهُ', 'افْتَرَاهُ ۖ'):
+                raise ValueError('Reviewed source Arabic mismatch: 11:13')
+            source = source.replace('اهُ', 'ىٰهُ')
         if shadow(canonical) != shadow(source):
             raise ValueError('Reviewed source Arabic mismatch: ' + reviewed['ref'])
         result.append((first, last, key))
@@ -234,7 +240,13 @@ def build():
             db.execute('INSERT INTO source_gloss_span VALUES(?,?,?,?,?,?,?)',
                        (aid, lang, first, last, source_arabic, phrase['gloss'],
                         f'data-quran:023b2f59:{key}'))
-            phrase_gloss_words.add((lang, position))
+            # Only an explicit reviewed entry can move copies off adjacent keys.
+            # Real word repetitions (e.g. 17:7) retain their individual meanings.
+            positions = range(first, last + 1) if phrase.get('repeatedOnEachWord') else (position,)
+            for word in positions:
+                if glosses[lang].get(by_position[word][0]) != phrase['gloss']:
+                    raise ValueError('Reviewed repeated source gloss changed: ' + ref)
+                phrase_gloss_words.add((lang, word))
             phrase_count += 1
             applied_phrase_count += 1
         if valid:
@@ -328,8 +340,8 @@ def build():
         "SELECT count(*) FROM word WHERE mapping_state IN "
         "('SOURCE_ALIGNED_TEXT_ONLY','SOURCE_ALIGNED_PHRASE_TEXT_ONLY')"
     ).fetchone()[0]
-    if text_only_audio_words != 61:
-        raise ValueError(f'Expected 61 text-aligned words deferred from audio v1, found {text_only_audio_words}')
+    if text_only_audio_words != 99:
+        raise ValueError(f'Expected 99 text-aligned words deferred from audio v1, found {text_only_audio_words}')
     if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
         raise ValueError('SQLite integrity validation failed')
     if db.execute('PRAGMA foreign_key_check').fetchall():
@@ -337,7 +349,7 @@ def build():
     db.execute('VACUUM')
     db.close()
     temporary.replace(output)
-    manifest = {'schema_version':2,'pack_id':'quran-core-1','content_version':'1.1.1',
+    manifest = {'schema_version':2,'pack_id':'quran-core-1','content_version':'1.1.2',
                 'quran_source_sha256':RAW_SHA,'sqlite_sha256':digest(output),
                 'audio_alignment_sha256':audio_alignment_sha256,'audio_alignment_words':audio_words,
                 'audio_deferred_text_aligned_words':text_only_audio_words,

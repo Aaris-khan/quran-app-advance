@@ -34,6 +34,32 @@ class RevisionControls(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, 'revision hash'):
                 C.check_revision(root, root)
 
+    def test_juz_10_to_20_record_is_separately_pinned(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = root / C.REVISION_100
+            record.parent.mkdir(parents=True)
+            record.write_bytes(C.safe_bytes(C.ROOT, C.REVISION_100) + b' ')
+            with self.assertRaisesRegex(AssertionError, 'revision record changed'):
+                C.revision_record(root, C.REVISION_100, C.REVISION_100_SHA256)
+
+    def test_inherited_surah_requires_the_correct_predecessor(self):
+        # A valid current file cannot excuse changing an earlier, unlisted ayah.
+        old = [{'ref': '8:' + str(i)} for i in range(1, 51)]
+        new = copy.deepcopy(old)
+        new[-1]['text'] = 'revised'
+        current = json.dumps(new).encode()
+        paths = ('data/easy-hindi/008.json', 'source-vault/easy-hindi/surah-008.json',
+                 'app/src/main/assets/easy-hindi/008.json')
+        record = {'changedAyahs': {'8': [50]},
+                  'sha256': dict.fromkeys(paths, hashlib.sha256(current).hexdigest())}
+        def check():
+            return C.check_edition(record, lambda p: json.dumps(old).encode(), lambda p: current)
+        self.assertEqual(set(check()), set(paths))
+        old[39]['text'] = 'unrelated change'
+        with self.assertRaisesRegex(AssertionError, 'revision scope'):
+            check()
+
     def test_row_changes_are_exact_and_keep_coordinates(self):
         rows = [{'ref': '9:' + str(i)} for i in range(1, 94)]
         revised = copy.deepcopy(rows)
