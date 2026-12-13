@@ -129,6 +129,28 @@ For 5,000–6,000, the following details help distinguish similar reports.
 * In 6,000 the commentary identifies the speaker of **فحدثت أبا عثمان**
   as Sulayman al-Taymi, Mu'tamir's father.
 
+For 6,001–7,008, the Hindi follows the wording of each report. The
+following notes identify the sources for selected clarifications.
+
+* In 6,029 **بين يديه** describes the position of an object in front of
+  someone. Both words link to **सामने**.
+* In 6,105 the report mentions four things but lists three. The tap note
+  points to **عمله** in 2,969, 3,085 and 6,900. The shorter list stays
+  intact in the reading.
+* For 6,409 see the end of the commentary on 6,182. Firas asks the final
+  question and al-Shaʿbi answers it. In 6,467 **فيما بلغنا** introduces a
+  report that al-Zuhri attributes to an unnamed source.
+* In 6,586 Hafs ibn Asim is Ubaydullah's grandfather. In 6,627 the anger
+  is directed at Abdullah ibn Umar. The final sentence in 6,670 refers
+  to Abdullah ibn Hisham.
+* The commentary on 6,738 identifies Yazid as the person praising Salim.
+  In 6,805 the speaker of **فحدثت بهذا الحديث** is Yazid ibn Abdullah.
+* In 6,943 compare **فقال** with 3,536, where Gabriel addresses the
+  Prophet. In 6,954 Sulayman al-Taymi tells Abu Uthman the story, as in 6,000.
+* In 6,963 the note on the sixth heaven points to the different order
+  in 3,598. In 6,970 compare **ثم إن علينا أن تقرأه** with record 4,
+  which gives both Quran 75:19 and Ibn Abbas's explanation.
+
 ## Verification
 
 Build the Android debug variant. Use the same local JAR directory as the host search tests.
