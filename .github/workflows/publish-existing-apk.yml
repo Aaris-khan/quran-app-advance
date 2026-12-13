@@ -1,0 +1,318 @@
+name: Publish existing signed APK c5022e8
+
+"on":
+  push:
+    branches:
+      - delivery/apk-search-c5022e8
+    paths:
+      - .github/workflows/publish-existing-apk.yml
+
+permissions: {}
+
+concurrency:
+  group: publish-existing-apk-c5022e8
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.ref == 'refs/heads/delivery/apk-search-c5022e8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Verify and publish existing signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_HOST: github.com
+          GH_PROMPT_DISABLED: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          #!/usr/bin/env python3
+          """Deliver one already-built, hash-pinned APK. Run only in its dedicated Actions job."""
+          
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+          
+          
+          REPO = "sundamunda299-rok/quran-app-advance"
+          BRANCH = "delivery/apk-search-c5022e8"
+          SOURCE = "c5022e802ffe2132a162576c413261e084faa3d2"
+          TAG = "v0.5.1-search-upgrade-c5022e8"
+          TITLE = "Aaris Quran 0.5.1 — Search Upgrade (signed APK)"
+          APK_NAME = "Aaris-Quran-0.5.1-search-upgrade-c5022e8.apk"
+          APK_SHA256 = "c1de0abe4e74cb69aac21542a576c42a25e32a8389ea861f394d26c689aecafc"
+          APK_BYTES = 80288114
+          CHECKSUM_NAME = APK_NAME.removesuffix(".apk") + ".sha256"
+          CHECKSUM_BYTES = f"{APK_SHA256}  {APK_NAME}\n".encode("ascii")
+          EXPECTED = {
+              APK_NAME: (APK_BYTES, APK_SHA256),
+              CHECKSUM_NAME: (len(CHECKSUM_BYTES), hashlib.sha256(CHECKSUM_BYTES).hexdigest()),
+          }
+          API_ROOT = f"repos/{REPO}"
+          DOWNLOAD_ROOT = f"https://github.com/{REPO}/releases/download/{TAG}/"
+          RELEASE_URL = f"https://github.com/{REPO}/releases/tag/{TAG}"
+          MARKER = f"<!-- verified-apk-delivery:{SOURCE}:{APK_SHA256} -->"
+          DELIVERY_PATH = "delivery/apk-search-c5022e8"
+          MANIFEST_PATH = f"{DELIVERY_PATH}/manifest.json"
+          BODY = f"""Signed APK of the merged Aaris Quran search upgrade.
+          
+          - App: Aaris Quran 0.5.1 (version code 7), package `com.aaris.quran`.
+          - Android 8.0 or newer; signed with the permanent Aaris release certificate.
+          - Offline Quran, all five Quran translation editions, easy Hindi 1.3.101, and 65,751 Arabic Hadith records are bundled.
+          - Quran audio remains an optional download inside the app.
+          - Signature, package identity, alignment, database hashes, and complete packaged content were verified before delivery.
+          - This workflow publishes the existing verified APK without rebuilding or using signing secrets.
+          - No device/emulator installation test was performed for this build.
+          
+          Source commit: `{SOURCE}`
+          APK bytes: `{APK_BYTES}`
+          APK SHA-256: `{APK_SHA256}`
+          
+          {MARKER}
+          """
+          
+          
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+          
+          
+          def run_gh(arguments, input_text=None, allow_404=False):
+              # All authenticated requests go through gh to the fixed GitHub repository.
+              environment = os.environ.copy()
+              environment.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
+              result = subprocess.run(["gh", *arguments], input=input_text, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      env=environment, timeout=600, check=False)
+              if result.returncode:
+                  status = re.search(r"HTTP (\d{3})", result.stderr)
+                  if allow_404 and status and status.group(1) == "404":
+                      return None
+                  # Do not print raw command output, environment, transport URL, or credentials.
+                  detail = f"HTTP {status.group(1)}" if status else f"exit {result.returncode}"
+                  raise RuntimeError(f"GitHub command failed ({detail}); any draft was left unchanged")
+              return result.stdout
+          
+          
+          def api(method, path, data=None, allow_404=False):
+              require(path.startswith(API_ROOT + "/") or path == API_ROOT, "Unexpected API repository")
+              arguments = ["api", "--hostname", "github.com", "--method", method,
+                           "-H", "Accept: application/vnd.github+json",
+                           "-H", "X-GitHub-Api-Version: 2026-03-10", path]
+              if data is not None:
+                  arguments += ["--input", "-"]
+              output = run_gh(arguments, json.dumps(data) if data is not None else None, allow_404)
+              return None if output is None else json.loads(output)
+          
+          
+          def collection(path):
+              rows = []
+              for page in range(1, 101):
+                  batch = api("GET", f"{path}?per_page=100&page={page}")
+                  require(isinstance(batch, list), "Unexpected GitHub collection response")
+                  rows.extend(batch)
+                  if len(batch) < 100:
+                      return rows
+              raise RuntimeError("GitHub collection pagination exceeded its bound")
+          
+          
+          def check_tag(required=False):
+              ref = api("GET", f"{API_ROOT}/git/ref/tags/{TAG}", allow_404=True)
+              if ref is None:
+                  require(not required, "Published release tag is missing")
+                  return
+              item = ref["object"]
+              for _ in range(8):
+                  require(re.fullmatch(r"[0-9a-f]{40}", item.get("sha", "")), "Invalid tag object SHA")
+                  if item["type"] == "commit":
+                      require(item["sha"] == SOURCE, "Existing release tag points to another commit")
+                      return
+                  require(item["type"] == "tag", "Unexpected release tag object type")
+                  item = api("GET", f"{API_ROOT}/git/tags/{item['sha']}")["object"]
+              raise RuntimeError("Annotated tag chain exceeded its bound")
+          
+          
+          def check_release(release):
+              require(release.get("tag_name") == TAG and release.get("name") == TITLE and
+                      release.get("target_commitish") == SOURCE and release.get("prerelease") is True,
+                      "Existing release identity differs; refusing to modify it")
+              require(isinstance(release.get("id"), int), "Invalid release ID")
+              if release.get("draft") is True:
+                  require(release.get("body") == BODY, "Existing draft is not this delivery; refusing to modify it")
+              else:
+                  require(release.get("draft") is False and release.get("html_url") == RELEASE_URL,
+                          "Unexpected published release URL/state")
+          
+          
+          def check_assets(release, complete):
+              assets = collection(f"{API_ROOT}/releases/{release['id']}/assets")
+              by_name = {asset["name"]: asset for asset in assets}
+              require(len(by_name) == len(assets), "Duplicate asset names; refusing to modify release")
+              require(set(by_name) <= set(EXPECTED), "Release contains unrelated assets; refusing to modify it")
+              if complete:
+                  require(set(by_name) == set(EXPECTED), "The release is missing a required asset")
+              for name, asset in by_name.items():
+                  size, digest = EXPECTED[name]
+                  require(asset.get("state") == "uploaded" and asset.get("size") == size and
+                          asset.get("digest") == f"sha256:{digest}",
+                          f"Existing/uploaded asset differs or lacks a verified digest: {name}")
+                  # Draft URLs may contain GitHub's untagged identifier; never use/report them.
+                  if release["draft"] is False:
+                      require(asset.get("browser_download_url") == DOWNLOAD_ROOT + name,
+                              f"Unexpected published download URL: {name}")
+              return by_name
+          
+          
+          class NoRedirects(HTTPRedirectHandler):
+              def redirect_request(self, request, response, code, message, headers, new_url):
+                  raise RuntimeError("Public raw-GitHub request redirected; refusing another URL")
+          
+          
+          def raw_response(path):
+              delivery_commit = os.environ["GITHUB_SHA"]
+              require(re.fullmatch(r"[0-9a-f]{40}", delivery_commit), "Invalid delivery commit SHA")
+              # Every caller supplies either the fixed manifest path or a validated sequential part path.
+              require(path == MANIFEST_PATH or re.fullmatch(DELIVERY_PATH + r"/parts/[0-9]{4}\.bin", path),
+                      "Unexpected raw-GitHub file path")
+              url = f"https://raw.githubusercontent.com/{REPO}/{delivery_commit}/{path}"
+              # Public repository bytes: never attach the GitHub token or another authorization header.
+              request = Request(url, headers={"Accept-Encoding": "identity", "User-Agent": "Aaris-APK-Delivery/1"})
+              return build_opener(NoRedirects()).open(request, timeout=60)
+          
+          
+          def download_apk(destination):
+              with raw_response(MANIFEST_PATH) as response:
+                  require(response.status == 200, "Manifest did not return HTTP 200")
+                  manifest_bytes = response.read(512 * 1024 + 1)
+              require(len(manifest_bytes) <= 512 * 1024, "Delivery manifest exceeds its byte limit")
+              manifest = json.loads(manifest_bytes)
+              require(isinstance(manifest, dict) and set(manifest) == {
+                  "schema", "apk_name", "source_commit", "apk_sha256", "apk_bytes", "parts",
+              }, "Unexpected delivery manifest fields")
+              require(manifest["schema"] == 1 and manifest["apk_name"] == APK_NAME and
+                      manifest["source_commit"] == SOURCE and manifest["apk_sha256"] == APK_SHA256 and
+                      manifest["apk_bytes"] == APK_BYTES, "Delivery manifest does not describe the fixed APK")
+              parts = manifest["parts"]
+              require(isinstance(parts, list) and 1 <= len(parts) <= 1024, "Invalid delivery part count")
+              for index, part in enumerate(parts, start=1):
+                  require(isinstance(part, dict) and set(part) == {"path", "bytes", "sha256"}, "Invalid part fields")
+                  require(part["path"] == f"{DELIVERY_PATH}/parts/{index:04d}.bin", "Part paths/order differ")
+                  require(type(part["bytes"]) is int and 0 < part["bytes"] <= 8 * 1024 * 1024,
+                          "Invalid part byte count")
+                  require(isinstance(part["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", part["sha256"]),
+                          "Invalid part SHA-256")
+              require(sum(part["bytes"] for part in parts) == APK_BYTES, "Part byte counts do not equal APK size")
+              total = 0
+              digest = hashlib.sha256()
+              with destination.open("xb") as output:
+                  for part in parts:
+                      part_total = 0
+                      part_digest = hashlib.sha256()
+                      with raw_response(part["path"]) as response:
+                          require(response.status == 200, "Part did not return HTTP 200")
+                          declared = response.headers.get("Content-Length")
+                          require(declared is None or declared == str(part["bytes"]), "Part Content-Length differs")
+                          while True:
+                              block = response.read(1024 * 1024)
+                              if not block:
+                                  break
+                              part_total += len(block)
+                              require(part_total <= part["bytes"], "Part exceeded its expected byte count")
+                              total += len(block)
+                              digest.update(block)
+                              part_digest.update(block)
+                              output.write(block)
+                      require(part_total == part["bytes"] and part_digest.hexdigest() == part["sha256"],
+                              f"Part size/SHA-256 differs: {part['path']}")
+              require(total == APK_BYTES and digest.hexdigest() == APK_SHA256, "Assembled APK size/SHA-256 differs")
+              print(f"Assembled {len(parts)} public GitHub parts; exact APK size/SHA-256 verified", flush=True)
+          
+          
+          def report(release, assets, status):
+              result = {"status": status, "release_url": release["html_url"],
+                        "download_url": assets[APK_NAME]["browser_download_url"],
+                        "sha256_url": assets[CHECKSUM_NAME]["browser_download_url"],
+                        "apk_bytes": APK_BYTES, "apk_sha256": APK_SHA256, "source_commit": SOURCE}
+              print(json.dumps(result, indent=2))
+              summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary:
+                  with open(summary, "a", encoding="utf-8") as stream:
+                      stream.write(f"## Aaris Quran signed APK\n\n[Download APK]({result['download_url']})\n\n"
+                                   f"[Release]({result['release_url']}) · [SHA-256]({result['sha256_url']})\n\n"
+                                   f"Bytes: `{APK_BYTES}`\n\nSHA-256: `{APK_SHA256}`\n\nSource: `{SOURCE}`\n")
+          
+          
+          def main():
+              require(os.environ.get("GITHUB_ACTIONS") == "true" and
+                      os.environ.get("GITHUB_EVENT_NAME") == "push" and
+                      os.environ.get("GITHUB_REPOSITORY") == REPO and
+                      os.environ.get("GITHUB_REF") == f"refs/heads/{BRANCH}", "Unexpected workflow execution context")
+              require(bool(os.environ.get("GH_TOKEN")), "Ephemeral GitHub Actions token is missing")
+              require(api("GET", API_ROOT).get("private") is False, "Public raw download requires a public repository")
+              require(api("GET", f"{API_ROOT}/commits/{SOURCE}").get("sha") == SOURCE, "Source commit is unavailable")
+              check_tag()
+              matching = [item for item in collection(f"{API_ROOT}/releases") if item.get("tag_name") == TAG]
+              require(len(matching) <= 1, "Multiple releases use the destination tag")
+              release = matching[0] if matching else None
+              if release is not None:
+                  check_release(release)
+                  existing = check_assets(release, complete=release["draft"] is False)
+                  if release["draft"] is False:
+                      check_tag(required=True)
+                      report(release, existing, "already_published")
+                      return
+          
+              with tempfile.TemporaryDirectory(prefix="aaris-publish-") as temporary:
+                  directory = Path(temporary)
+                  apk = directory / APK_NAME
+                  download_apk(apk)  # All remote writes occur only after exact bytes are verified.
+                  checksum = directory / CHECKSUM_NAME
+                  checksum.write_bytes(CHECKSUM_BYTES)
+                  if release is None:
+                      release = api("POST", f"{API_ROOT}/releases", {
+                          "tag_name": TAG, "target_commitish": SOURCE, "name": TITLE, "body": BODY,
+                          "draft": True, "prerelease": True, "make_latest": "false", "generate_release_notes": False,
+                      })
+                  release = api("GET", f"{API_ROOT}/releases/{release['id']}")
+                  check_release(release)
+                  require(release["draft"] is True, "Release changed state before upload")
+                  check_tag()
+                  existing = check_assets(release, complete=False)
+                  missing = [str(directory / name) for name in EXPECTED if name not in existing]
+                  if missing:
+                      # Intentionally no --clobber: existing assets are never deleted or replaced.
+                      run_gh(["release", "upload", TAG, *missing, "--repo", f"github.com/{REPO}"])
+                  release = api("GET", f"{API_ROOT}/releases/{release['id']}")
+                  check_release(release)
+                  check_assets(release, complete=True)
+                  check_tag()
+                  if release["draft"] is True:
+                      release = api("PATCH", f"{API_ROOT}/releases/{release['id']}",
+                                    {"draft": False, "prerelease": True, "make_latest": "false"})
+                  release = api("GET", f"{API_ROOT}/releases/{release['id']}")
+                  check_release(release)
+                  require(release["draft"] is False, "Release was not published")
+                  check_tag(required=True)
+                  assets = check_assets(release, complete=True)
+                  report(release, assets, "published")
+          
+          
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as error:
+                  # Transport exceptions can embed URLs; do not print their raw details.
+                  message = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+                  print(f"Delivery stopped: {message}", file=sys.stderr)
+                  raise SystemExit(1)
+          PYCODE

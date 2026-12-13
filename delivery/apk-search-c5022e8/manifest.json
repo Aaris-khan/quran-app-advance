@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "apk_name": "Aaris-Quran-0.5.1-search-upgrade-c5022e8.apk",
+  "source_commit": "c5022e802ffe2132a162576c413261e084faa3d2",
+  "apk_sha256": "c1de0abe4e74cb69aac21542a576c42a25e32a8389ea861f394d26c689aecafc",
+  "apk_bytes": 80288114,
+  "parts": [
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0001.bin",
+      "bytes": 4194304,
+      "sha256": "842e48a6e47f06a4b7c2d8ccc6a484dd6aebae365e5091a110def31170804edd"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0002.bin",
+      "bytes": 4194304,
+      "sha256": "d2cdb0209fd06e4aa8b1ea2f4d6ec951a14df25ddaeede245bdaa43df024df13"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0003.bin",
+      "bytes": 4194304,
+      "sha256": "992b57913c51d76568731d8004324b3e3683cee6b7e071ba8300691cb089836b"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0004.bin",
+      "bytes": 4194304,
+      "sha256": "3cd38882fd4254ee90577efed0b251483650b6762a192253925a14dfbb016803"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0005.bin",
+      "bytes": 4194304,
+      "sha256": "a66a19551ff175a14ad8cf4e199081d6108534626bbc5ec608f5350aef0c4a64"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0006.bin",
+      "bytes": 4194304,
+      "sha256": "02dcf8321e419c2435b885d2d2ea7e1cfff750df66043e81e972a538686b6ee2"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0007.bin",
+      "bytes": 4194304,
+      "sha256": "89532e7dbdf9c0582840380980fc363bc09c7ba197a8cf99d2449168ef1c57e1"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0008.bin",
+      "bytes": 4194304,
+      "sha256": "89a1ae2e340a4ee8f05418556f1c92108244498ca74506ae23f8eae2ad19d43f"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0009.bin",
+      "bytes": 4194304,
+      "sha256": "9f694ce7da34d25b64dd451f5f0a94e0831baec9bde46fd1a9badd48102afb68"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0010.bin",
+      "bytes": 4194304,
+      "sha256": "922d51521bd00273bf002ef0566c9b3050c21b296c093bc94d95be1a793dd2af"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0011.bin",
+      "bytes": 4194304,
+      "sha256": "91610854a348af323d1272b84cbfa55929b00f141eb990548deab0d6ada47e55"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0012.bin",
+      "bytes": 4194304,
+      "sha256": "5aba60ac162f5a9c39012320619ceab95b968ed29ad865610920ec24d5bc896f"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0013.bin",
+      "bytes": 4194304,
+      "sha256": "9180808dcdec52bc415e01f829caa4088b836b940f89755cd335be70d205c0a1"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0014.bin",
+      "bytes": 4194304,
+      "sha256": "fffb561e6718cdc00ee84edf4d944135673851560a27a004426a453fd8d06201"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0015.bin",
+      "bytes": 4194304,
+      "sha256": "20258ffb2a531267efb2fc29beb55b7350998bddd21b68ac51dcc2b6163bd9aa"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0016.bin",
+      "bytes": 4194304,
+      "sha256": "8c6b9533945b3420a16844210a0bdde8c80dbfcac4d80b6e7d692f60e1bccb99"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0017.bin",
+      "bytes": 4194304,
+      "sha256": "a4605b1eb05e8041bda732bd16cf4082c7fb9e3ba5b06caa6a183d7897e8fc06"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0018.bin",
+      "bytes": 4194304,
+      "sha256": "258664551047ab28174da617fadc24d44369ff3585fa9c2a2e6b012ed1709596"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0019.bin",
+      "bytes": 4194304,
+      "sha256": "0edc3d10ed548e489042b3352fd5d7463a79dc128b020d46746f1042fd328131"
+    },
+    {
+      "path": "delivery/apk-search-c5022e8/parts/0020.bin",
+      "bytes": 596338,
+      "sha256": "5e833c52203eebe7395f72004e4e24cc1d8e47d4c22f8b9581a45026bd859793"
+    }
+  ]
+}
