@@ -101,6 +101,28 @@ public final class ArabicPassageChecks {
                 "المستقيم اهدناالصراط", "اهدناالصراطالمستقيم كلام", "اهدناالصراط المستقين", "السراط"))
             check(local(path, Collections.singletonList(path), query) == null, "Unsupported position for " + query);
         Ayah far = ayah(2, PRAISE);
+        for (String input : Arrays.asList("الحمدلله", "الحمد لل ه", "الحمد للح")) {
+            VoiceFollowTracker.Candidate marked = local(far, Collections.singletonList(far), input);
+            check(marked != null && marked.match.matched == 2 && marked.match.exact < 2
+                    && marked.match.activeText(PRAISE).equals("لِلَّهِ") && !marked.isReposition(),
+                    "Short local primary lost an original word " + input);
+        }
+        Ayah pair = ayah(3, "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ");
+        for (String input : Arrays.asList("الرحمنالرحيم", "الرحمانالرحيم", "الرحمن الرهيم")) {
+            VoiceFollowTracker.Candidate marked = local(pair, Collections.singletonList(pair), input);
+            check(marked != null && marked.match.activeText(pair.arabic).equals("ٱلرَّحِيمِ")
+                    && marked.match.exact < 2, "Short ayah with ordinary alif or sound " + input);
+            check(local(far, Arrays.asList(far, pair), input) == null, "Pair advanced to an unconfirmed neighbor");
+        }
+        for (String input : Arrays.asList("الرحمنالرهيم", "الرحمنالرحيم لا", "ما الرحمنالرحيم",
+                "الرحمنالرحيم كلام", "الرحيمالرحمن", "الرحمنالرحيم١", "الرحمنالرحيمabc"))
+            check(local(pair, Collections.singletonList(pair), input) == null, "Unsupported pair " + input);
+        Ayah repeatedPair = ayah(3, pair.arabic + " " + pair.arabic);
+        check(local(repeatedPair, Collections.singletonList(repeatedPair), "الرحمنالرحيم") == null,
+                "Repeated short words cannot determine the position");
+        Ayah ambiguousPair = ayah(3, pair.arabic + " الرحمنالرحيم");
+        check(local(ambiguousPair, Collections.singletonList(ambiguousPair), "الرحمنالرحيم") == null,
+                "A complete lexical word cannot be forced apart");
         check(local(far, Arrays.asList(far, path), "اهدناالصراطالمستقيم") == null,
                 "A merged local exception leaked into global navigation");
         VoiceFollowTracker.Match shortSound = VoiceFollowTracker.sourceMatch(ONE, "كل هو الله اهد");
@@ -121,6 +143,15 @@ public final class ArabicPassageChecks {
                 VoiceFollowTracker.evidenceKey(turn.primaryContextHypotheses), "H:open", -1, 100);
         check(active != null && active.match.activeText(hadith).equals("بِالنِّيَّاتِ") && active.match.exact == 0,
                 "The exact source word should be painted without claiming literal tokens");
+        tracker.reset();
+        candidates.clear();
+        turn = new VoiceTranscript().accept(1, Collections.singletonList("انماالاعمال"), false, 100);
+        retrieval = tracker.new Retrieval(turn.primaryContextHypotheses);
+        check(retrieval.considerCurrentHadith(candidates, "H:open", hadith, turn)
+                        && candidates.get("H:open").match.activeText(hadith).equals("الأَعْمَالُ"),
+                "Two joined words in the open narration should mark their original second word");
+        retrieval.consider(candidates, "H:elsewhere", -1, hadith);
+        check(!candidates.containsKey("H:elsewhere"), "Two joined words selected a distant narration");
 
         String opening = "تُسَبِّحُ لَهُ ٱلسَّمَٰوَٰتُ ٱلسَّبْعُ";
         Ayah here = ayah(5, opening + " وَٱلْأَرْضُ");

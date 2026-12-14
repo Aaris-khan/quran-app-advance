@@ -203,6 +203,22 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void shortJoinedPrimaryAdvancesThroughOriginalWordsAsThePhraseGrows() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,1,2);startMicrophone(activity);
+            Ayah source=app.content.ayah("Q:1:2");QuranText text=verse(activity,source.id);
+            VoiceTranscript speech=new VoiceTranscript();
+            String[] callbacks={"الحمدلله","الحمدلله رب","الحمدلله رب العالمين"};
+            for(int i=0;i<callbacks.length;i++){
+                hearLocal(activity,speech.accept(1,Collections.singletonList(callbacks[i]),false,1000+400*i));
+                assertEquals(source.id,field(activity,"voiceAnchorId"));
+                assertEquals(source.arabic,text.getText().toString());
+                assertEquals(app.content.words(source.id).get(i+1).arabic,
+                        source.arabic.substring((int)field(text,"voiceStart"),(int)field(text,"voiceEnd")));
+            }
+        }
+    }
+
     @Test public void continuousProviderCanTurnBackAfterAnOrdinaryAlif() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity activity=openFocusReader(host,1,2);startMicrophone(activity);

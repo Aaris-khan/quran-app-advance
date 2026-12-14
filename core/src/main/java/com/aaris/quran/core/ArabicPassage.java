@@ -31,6 +31,10 @@ public final class ArabicPassage {
 
     /** Inputs are the existing normalized search tokens. Mixed scripts, digits and long texts abstain. */
     public static ArabicPassage plan(List<String> words) {
+        return plan(words, MIN_LETTERS);
+    }
+
+    private static ArabicPassage plan(List<String> words, int minimum) {
         if (words.isEmpty() || words.size() > WordSpacing.MAX_WORDS) return null;
         int length = 0;
         for (String word : words) {
@@ -42,7 +46,7 @@ public final class ArabicPassage {
                     return null;
             }
         }
-        return length < MIN_LETTERS ? null : new ArabicPassage(words, String.join("", words));
+        return length < minimum ? null : new ArabicPassage(words, String.join("", words));
     }
 
     private static boolean protectedWord(String word) {
@@ -136,6 +140,55 @@ public final class ArabicPassage {
 
     Span forReading(String[] source, String[] withAlif) {
         return ordered(Arrays.asList(source), withAlif, null, true);
+    }
+
+    /**
+     * A short primary can mark two words in the source already open. Spacing must
+     * preserve every character. A changed consonant needs both original boundaries
+     * and an independent word of four letters. Never break ties by screen position.
+     */
+    static Span openPair(List<String> words, String[] source, String[] withAlif) {
+        if (source.length < 2 || words.size() > 3) return null;
+        ArabicPassage query = plan(words, 7);
+        if (query == null || !query.protectedLetters.isEmpty()) return null;
+        String text = query.compact;
+        Span found = null;
+        for (int i = 0; i < source.length; i++) {
+            if ((i & 63) == 0) check(null);
+            if (text.equals(source[i]) || text.equals(withAlif[i])) return null;
+            if (i + 1 == source.length) break;
+            String a = source[i], b = source[i + 1];
+            if (a.length() < 2 || b.length() < 2 || protectedWord(a) || protectedWord(b)) continue;
+            boolean first = text.startsWith(a), last = text.endsWith(b);
+            int ordinary = 0, sounds = 0, literal = 0;
+            boolean spacing = true;
+            if (first && last && text.length() == a.length() + b.length()) {
+                if (query.ends[0] == a.length() && words.size() == 2) return null;
+                if (query.ends[0] == a.length()) literal++;
+                if (query.ends[a.length()] == text.length()) literal++;
+            } else if (words.size() == 2 && words.get(0).equals(a) != words.get(1).equals(b)
+                    && text.length() == a.length() + b.length()) {
+                boolean changeLast = words.get(0).equals(a);
+                String fixed = changeLast ? a : b, changed = changeLast ? b : a;
+                if (fixed.length() < 4 || changed.length() < 3
+                        || !query.soundAt(changeLast ? a.length() : 0, changed)) continue;
+                sounds = literal = 1;
+                spacing = false;
+            } else {
+                String left = withAlif[i], right = withAlif[i + 1];
+                if (left != null && last && text.length() == left.length() + b.length() && text.startsWith(left)
+                        || right != null && first && text.length() == a.length() + right.length() && text.endsWith(right))
+                    ordinary = 1;
+                else if (left != null && right != null && text.length() == left.length() + right.length()
+                        && text.startsWith(left) && text.endsWith(right)) ordinary = 2;
+                else continue;
+                spacing = words.size() != 2 || !(words.get(0).equals(a) || words.get(0).equals(left));
+                if (!spacing) literal = 2 - ordinary;
+            }
+            if (found != null) return null;
+            found = new Span(i, i + 2, literal, sounds, ordinary, spacing, false);
+        }
+        return found;
     }
 
     private Span ordered(List<String> source, String[] withAlif, Runnable cancel, boolean reading) {

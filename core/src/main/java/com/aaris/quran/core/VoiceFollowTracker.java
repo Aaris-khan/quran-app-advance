@@ -1258,13 +1258,16 @@ public final class VoiceFollowTracker {
 
     private static Match localPassage(Prepared prepared, List<String> words, Ayah local, boolean current) {
         ArabicPassage passage = ArabicPassage.plan(words);
-        if (passage == null) return null;
-        ArabicPassage.Span span = passage.forReading(prepared.keys, prepared.withAlif);
+        ArabicPassage.Span span = passage == null ? null : passage.forReading(prepared.keys, prepared.withAlif);
+        if (current && span == null) {
+            ArabicPassage.Span pair = ArabicPassage.openPair(words, prepared.keys, prepared.withAlif);
+            if (pair != null) return fromPassage(prepared, words, pair);
+        }
         if (span == null) return null;
         // A confused consonant inside merged text requires a long, uniquely located
         // phrase with an unaffected whole word. It may only mark the source in view.
         boolean localFragment = current && (span.anchoredSound
-                || span.spacing && span.sounds == 0 && String.join("", words).length() >= 12);
+                || span.spacing && span.sounds == 0 && (span.literal >= 1 || String.join("", words).length() >= 12));
         if (!localFragment) {
             if (local == null) return null;
             if (span.end != prepared.keys.length || span.sounds > 1) return null;

@@ -316,6 +316,24 @@ public final class LiveReadingChecks {
     }
 
     private static void softVoiceFrames() {
+        Random faintNoise = new Random(1292);
+        for (int pitch : new int[]{105, 175, 235, 340}) {
+            short[] weak = new short[VoiceGain.FRAME_SAMPLES];
+            for (int i = 0; i < weak.length; i++) {
+                double angle = i * 2 * Math.PI * pitch / VoiceGain.SAMPLE_RATE;
+                weak[i] = (short)Math.round(8 * Math.sin(angle) + 2 * Math.sin(2 * angle) + faintNoise.nextGaussian());
+            }
+            double input = rms(weak);
+            new VoiceGain().process(weak);
+            check(rms(weak) > 2 * input, "A faint voiced start needed another frame at " + pitch);
+        }
+        VoiceGain background = new VoiceGain();
+        short[] hiss = new short[VoiceGain.FRAME_SAMPLES];
+        for (int n = 0; n < 60; n++) {
+            for (int i = 0; i < hiss.length; i++) hiss[i] = (short)Math.round(5 * faintNoise.nextGaussian());
+            background.process(hiss);
+            check(rms(hiss) < 7, "Weak steady background sounded like a voiced syllable");
+        }
         for (int frequency : new int[]{50, 60, 95, 180, 325, 425}) {
             for (int phase = 0; phase < 8; phase++) {
                 short[] wave = new short[VoiceGain.FRAME_SAMPLES];
