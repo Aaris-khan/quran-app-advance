@@ -64,6 +64,7 @@ public final class DownloadLifecycleTest {
         for(int percent=0;percent<100;percent++){
             assertEquals(percent,new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Words",percent,100,0,1,"Surah",true,"").percent());
             assertEquals(percent,new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Reciter",0,-1,percent,100,"ayahs",false,"").percent());
+            assertEquals(percent,new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Reciter",percent,100,0,1,"ayahs",false,"").percent());
         }
         for(DownloadProgress.Phase phase:DownloadProgress.Phase.values()){
             boolean active=Arrays.asList(DownloadProgress.Phase.CHECKING,DownloadProgress.Phase.CONNECTING,

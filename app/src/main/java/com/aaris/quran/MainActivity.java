@@ -136,6 +136,7 @@ public final class MainActivity extends Activity {
     private View recitationBannerPrevious,recitationBannerNext,recitationControlsPrevious,recitationControlsNext,recitationControlsStop;
     private ProgressBar searchProgress,operationDownloadProgress,recitationDownloadProgress,wordAudioDownloadProgress;
     private ProgressBar operationSpinner,recitationSpinner,wordAudioSpinner;
+    private LinearLayout operationStatusRow;
     private final Map<Integer,FrameLayout> recitationRowIcons=new HashMap<>();
     private int spinningRecitationSurah;
     private TextView recitationCurrentDownloadStatus,recitationCurrentDownloadButton;
@@ -2084,6 +2085,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(this,24),dp(this,24));
         size.setMarginEnd(dp(this,8));
         if(parent==layout){
+            operationStatusRow=line;
             size.setMarginStart(dp(this,12));
             line.setOnClickListener(v->openOperationStatus());
             line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -2134,7 +2136,8 @@ public final class MainActivity extends Activity {
         operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);
         operationSpinner=addDownloadStatus(layout,operationBanner);
         operationDownloadProgress=downloadProgressBar();addDownloadProgress(layout,operationDownloadProgress);
-        observeVoiceDockFooter(operationBanner);observeVoiceDockFooter(operationDownloadProgress);
+        // The row is the direct child whose measured top includes the entire banner.
+        observeVoiceDockFooter(operationStatusRow);observeVoiceDockFooter(operationDownloadProgress);
         refreshOperationUi();
     }
     private void openOperationStatus(){
@@ -2171,6 +2174,7 @@ public final class MainActivity extends Activity {
         if(operationBanner!=null){
             operationBanner.setText(status);operationBanner.setContentDescription(status);
             operationBanner.setVisibility((active>0||reciterVisible||wordVisible)&&!quietReader?View.VISIBLE:View.GONE);
+            operationStatusRow.setVisibility(operationBanner.getVisibility());
             boolean spinning=reciterBusy&&reciterProgress.inProgress()||wordBusy&&wordProgress.inProgress();
             operationSpinner.setVisibility(spinning&&!quietReader?View.VISIBLE:View.GONE);
         }
@@ -3011,7 +3015,7 @@ public final class MainActivity extends Activity {
         if(!searching){
             bottomEdge=voiceDockBottomAbove(bottom,bottomEdge);
             bottomEdge=voiceDockBottomAbove(operationDownloadProgress,bottomEdge);
-            bottomEdge=voiceDockBottomAbove(operationBanner,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(operationStatusRow,bottomEdge);
             bottomEdge=voiceDockBottomAbove(recitationBanner,bottomEdge);
         }
         if(lp.getMarginEnd()!=right||lp.bottomMargin!=bottomEdge){lp.setMarginEnd(right);lp.bottomMargin=bottomEdge;voiceDock.setLayoutParams(lp);}

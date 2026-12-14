@@ -253,7 +253,7 @@ public final class DownloadUiTest {
     private static void assertDockClearsFooter(MainActivity activity,String name)throws Exception{
         View dock=(View)field(activity,"voiceDock");Rect voice=rect(dock),root=rect((View)field(activity,"root"));
         assertTrue(name+": the full microphone dock remains visible",voice.left>=root.left&&voice.top>=root.top&&voice.right<=root.right&&voice.bottom<=root.bottom);
-        for(String field:new String[]{"bottom","operationBanner","operationDownloadProgress","recitationBanner"}){
+        for(String field:new String[]{"bottom","operationStatusRow","operationBanner","operationDownloadProgress","recitationBanner"}){
             View footer=(View)field(activity,field);if(footer==null||footer.getVisibility()!=View.VISIBLE)continue;
             Rect bounds=rect(footer);
             assertFalse(name+": microphone and "+field+" touch regions overlap "+voice+" / "+bounds,Rect.intersects(voice,bounds));

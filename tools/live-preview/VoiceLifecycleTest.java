@@ -157,6 +157,7 @@ public final class VoiceLifecycleTest {
     @Test public void permissionPromptAcrossRotationWaitsForItsActualResult() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);
+            invoke(host.get(),"searchScreen");pump(30);
             Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO);
             invoke(host.get(),"voiceSearch");host.recreate();pump(30);
             MainActivity current=host.get();

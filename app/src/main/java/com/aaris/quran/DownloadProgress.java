@@ -34,8 +34,9 @@ final class DownloadProgress {
             value=bytesDone*100d/bytesTotal;
         }else{
             if(itemsTotal<=0)return -1;
-            double current=bytesTotal>0?Math.min(1d,(double)bytesDone/bytesTotal):0d;
-            value=(itemsDone*100d+current*100d)/itemsTotal;
+            // Multiply first so an exact 29/100 interval cannot floor to 28%.
+            double current=bytesTotal>0?Math.min(100d,bytesDone*100d/bytesTotal):0d;
+            value=(itemsDone*100d+current)/itemsTotal;
         }
         // Receiving the last byte is not success: validation and installation must finish first.
         return Math.max(0,Math.min(99,(int)Math.floor(value)));
