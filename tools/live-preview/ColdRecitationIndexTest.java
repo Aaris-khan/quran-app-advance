@@ -74,6 +74,13 @@ public final class ColdRecitationIndexTest {
                 assertEquals(app.content.ayah("Q:112:1").arabic,response.results.get(0).ayah.arabic);
                 assertEquals(Integer.valueOf(0),response.trace.get("gloss_bm25"));
                 assertEquals(Integer.valueOf(0),response.trace.get("phonetic"));
+                SearchEngine.Response preview=reader.searchArabicPreview("المستقيم اهدناالصراط",16);
+                assertEquals("Q:1:6",preview.results.get(0).ayah.id);
+                assertEquals(Integer.valueOf(1),preview.trace.get("arabic_preview"));
+                assertEquals(Integer.valueOf(0),preview.trace.get("gloss_bm25"));
+                assertTrue(preview.results.get(0).match.spacingRepaired);
+                assertFalse(preview.results.get(0).match.verifiedSpacing);
+                assertTrue(reader.searchRecitation(preview.query,16).results.stream().noneMatch(r->r.match.spacingRepaired));
             }
             SearchEngine full=building.get(90,TimeUnit.SECONDS);
             assertNotSame(reader,full);

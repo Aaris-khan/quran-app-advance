@@ -153,6 +153,34 @@ public final class HadithRuntimeChecks {
                         &&hit.record.number.equals(number)&&hit.match.pronunciation&&!hit.match.verifiedSpacing
                         &&!hit.match.phrase&&hit.evidenceQuery.isEmpty()),
                         "Parallel pronunciation evidence lost or relabeled Tirmidhi "+number);
+            CancellationSignal cancelledPhrase=new CancellationSignal();
+            SQLiteDatabase.fullRecordsRead.set(0);
+            SQLiteDatabase.queryObserver=(sql,signal)->{
+                if(sql.startsWith("SELECT h.id FROM hadith_fts f ")&&sql.contains("f.arabic MATCH")){
+                    check(signal==cancelledPhrase,"Missing sound probe cancellation");cancelledPhrase.cancel();
+                }
+            };
+            boolean aborted=false;
+            try{store.searchPage("ابيتالب قال نحاني",10,0,cancelledPhrase);}
+            catch(OperationCanceledException expected){aborted=true;}
+            finally{SQLiteDatabase.queryObserver=null;}
+            check(aborted&&SQLiteDatabase.fullRecordsRead.get()==0,"Cancelled sound lookup fetched a source record");
+            for(String[] sound:new String[][]{
+                    {"ابيتالب قال نحاني","muslim","3876"},
+                    {"يدههسنات ومن احصن","ahmad","21132"},
+                    {"بمنيرقعتين وابو بقر","darimi","1467"},
+                    {"الله عليح وسلم سقيف","ahmad","18939"},
+                    {"Muslim ابيتالب قال نحاني","muslim","3876"}}){
+                SQLiteDatabase.fullRecordsRead.set(0);
+                HadithStore.SearchPage page=store.searchPage(sound[0],10,0);
+                check(page.hits.stream().anyMatch(hit->hit.record.collectionId.equals(sound[1])
+                        &&hit.record.number.equals(sound[2])&&hit.match.pronunciation&&!hit.match.verifiedSpacing
+                        &&!hit.reference&&!hit.match.phrase&&hit.match.coverage==1&&hit.evidenceQuery.isEmpty()),
+                        "Two sound errors lost the source or its evidence label: "+sound[0]);
+                check(SQLiteDatabase.fullRecordsRead.get()<=128&&page.limited,"Excessive sound probe payloads");
+                if(sound[0].startsWith("Muslim"))check(page.hits.stream().allMatch(hit->hit.record.collectionId.equals("muslim")),
+                        "A sound suggestion escaped the requested book");
+            }
             CancellationSignal cancelledProbe=new CancellationSignal();
             SQLiteDatabase.fullRecordsRead.set(0);
             SQLiteDatabase.queryObserver=(sql,signal)->{

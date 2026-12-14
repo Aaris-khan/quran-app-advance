@@ -49,8 +49,15 @@ public final class ArabicPassage {
         return length < minimum ? null : new ArabicPassage(words, String.join("", words));
     }
 
-    private static boolean protectedWord(String word) {
+    static boolean protectedWord(String word) {
         return TextMatch.negative(word) || word.equals("ما") || word.equals("وما") || word.equals("فما");
+    }
+
+    /** The entire input token must be the particle and its immediate source neighbor. */
+    private boolean attachedUnit(int at, String particle, String next) {
+        return TextMatch.negative(particle) && next.length() >= 3 && !protectedWord(next)
+                && ends[at] == at + particle.length() + next.length()
+                && compact.startsWith(particle, at) && compact.startsWith(next, at + particle.length());
     }
 
     private static void check(Runnable cancel) {
@@ -81,7 +88,7 @@ public final class ArabicPassage {
     }
 
     /** A closed, non-transitive list. Never fold a letter across the entire vocabulary. */
-    private static boolean similar(char a, char b) {
+    static boolean similar(char a, char b) {
         char first = (char)Math.min(a, b), second = (char)Math.max(a, b);
         switch (first) {
             case 'ا': return second == 'ع';
@@ -217,9 +224,8 @@ public final class ArabicPassage {
                 if (guarded >= 0 && guarded < end) {
                     if (!plain || !sameBoundary || !protectedLetters.get(at)) break;
                 } else if (protectedWord(word)) {
-                    // A joined source particle can only be recovered character for
-                    // character. Never use it to support sound edits or reader movement.
-                    if (!plain || reading) break;
+                    // A reader needs the intact unit and two independent literal words.
+                    if (!plain || reading && (i + 1 == source.size() || !attachedUnit(at, word, source.get(i + 1)))) break;
                     joinedParticle = true;
                 } else if (!sound && word.length() >= 2) {
                     anchors++;
@@ -233,6 +239,7 @@ public final class ArabicPassage {
                 if (at != compact.length()) continue;
                 int count = i + 1 - start;
                 if (count < 3 || !spacing && sounds == 0 && ordinary == 0) break;
+                if (reading && joinedParticle && (literal < 2 || anchors < 3 || ordinary != 0)) break;
                 if (sounds > 0 && (joinedParticle || letters < 4 || anchors < (shortChange || sounds > 1 ? 2 : 1))) break;
                 boolean anchoredSound = spacing && sounds > 0 && !shortChange && literalAnchor
                         && count >= 4 && compact.length() >= 15 && anchors >= 2 && letters >= 7;
@@ -307,7 +314,17 @@ public final class ArabicPassage {
         int n = split.size();
         if (!protectedLetters.isEmpty() || n < 3 || n > WordSpacing.MAX_WORDS || source.size() < n
                 || !compact.equals(String.join("", split))) return null;
-        for (String word : split) if (protectedWord(word)) return null;
+        // A negative may move with the verb it was attached to, never on its own.
+        // Require that entire two-word unit and two other words in one source span.
+        int locked = -1, offset = 0;
+        for (int j = 0; j < n; j++) {
+            String word = split.get(j);
+            if (protectedWord(word)) {
+                if (n < 4 || locked >= 0 || j + 1 == n || !attachedUnit(offset, word, split.get(j + 1))) return null;
+                locked = j;
+            }
+            offset += word.length();
+        }
         for (int start = 0; start + n <= source.size(); start++) {
             if ((start & 63) == 0) check(cancel);
             int used = 0, ordered = 0, previous = -1, expanded = 0;
@@ -320,6 +337,8 @@ public final class ArabicPassage {
                     if (withAlif != null && split.get(j).equals(withAlif[i])) found = j;
                 }
                 if (found < 0) break;
+                if (found == locked && (i + 1 == start + n || !split.get(locked).equals(word)
+                        || !split.get(locked + 1).equals(source.get(i + 1)))) break;
                 if (!split.get(found).equals(word)) expanded++;
                 used |= 1 << found;
                 if (found > previous) ordered++;

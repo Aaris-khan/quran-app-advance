@@ -46,6 +46,17 @@ public final class ArabicPassageChecks {
                     "An intervening source word must break the repaired passage");
         }
         check(engine.search(ONE, 1).results.get(0).match.phrase, "Literal evidence lost priority");
+        SearchEngine light = SearchEngine.forRecitation(Arrays.asList(path, one, praise));
+        SearchEngine.Response preview = light.searchArabicPreview("المستقيم اهدناالصراط", 10);
+        check(!preview.results.isEmpty() && preview.results.get(0).ayah.id.equals(path.id)
+                && preview.trace.containsKey("arabic_preview") && !preview.trace.containsKey("recitation_source_only"),
+                "Cold Arabic search lost the full source-based suggestion");
+        SearchEngine.Result result = preview.results.get(0);
+        check(result.match.spacingRepaired && !result.match.verifiedSpacing && !result.reference
+                && result.evidenceQuery.isEmpty(), "An early suggestion must retain approximate evidence");
+        SearchEngine withGloss = new SearchEngine(Collections.singletonList(new SearchEngine.Document(path, ONE)));
+        check(withGloss.searchArabicPreview(ONE, 10).results.isEmpty()
+                && withGloss.searchArabicPreview("1:6", 10).results.isEmpty(), "Preview searched translations or coordinates");
         check(engine.searchRecitation("المستقيم اهدناالصراط", 10).results.stream()
                 .noneMatch(r -> r.match.spacingRepaired), "Reordering is not reader movement evidence");
         for (String query : Arrays.asList("لا اهدناالصراط المستقيم", "المستقيم المستقيم اهدناالصراط",
@@ -73,12 +84,54 @@ public final class ArabicPassageChecks {
                 "One source word counted twice");
         check(plan("لا يحب الخير").ordered(TextMatch.tokens("لا يحب الخير"), null, null) == null,
                 "Exact text must remain in the literal path");
+        String query = "الحق ولاتلبسوا بالبطل", original = "ولا تلبسوا الحق بالبطل";
+        List<String> split = TextMatch.tokens("الحق ولا تلبسوا بالبطل");
+        check(plan(query).reordered(split, TextMatch.tokens(original), null, null) != null,
+                "Search must preserve the joined particle and its neighbor as one unit");
+        for (String wrong : Arrays.asList("ولا الحق تلبسوا بالبطل", "تلبسوا الحق ولا بالبطل",
+                "لا تلبسوا الحق بالبطل", "تلبسوا الحق بالبطل", "ولا تلبسوا الحق فاصل بالبطل"))
+            check(plan(query).reordered(split, TextMatch.tokens(wrong), null, null) == null,
+                    "A detached, changed or missing negative was accepted: " + wrong);
+        check(plan("الحق ولا تلبسوا بالبطل").reordered(split, TextMatch.tokens(original), null, null) == null,
+                "Only a joined negative can move as an intact unit");
+        check(VoiceFollowTracker.sourceMatch(original, query) == null
+                && VoiceFollowTracker.sourceMatch("تلبسوا الحق بالبطل", "ولاتلبسوا الحق بالبطل") == null,
+                "A partial reader alignment discarded a joined negative");
+        VoiceFollowTracker.Match spoken = VoiceFollowTracker.sourceMatch(original, "ولاتلبسوا الحق بالبطل");
+        check(spoken != null && spoken.matched == 4 && spoken.exact == 2, "Ordered negative unit lost its source span");
         check(plan("كل هو الله اهد").forReading(TextMatch.tokens(ONE + " " + ONE).toArray(new String[0]), null) == null,
                 "Two equal repaired positions are ambiguous");
         boolean cancelled = false;
         try { plan("انماالاعمالبلنيات").search(words, null, () -> { throw new CancellationException(); }); }
         catch (CancellationException expected) { cancelled = true; }
         check(cancelled, "Cancellation must interrupt passage scans");
+    }
+
+    private static void probes() {
+        List<String> tokens = TextMatch.tokens("ابيتالب قال نحاني");
+        Set<String> known = Set.of("ابي", "قال", "لا");
+        int[] lookups = {0};
+        List<String> phrases = ArabicSoundProbes.phrases(ArabicPassage.plan(tokens), tokens, known::contains, keys -> {
+            lookups[0]++;
+            check(keys.size() <= 256 && keys.containsAll(Arrays.asList("طالب", "نهاني")), "Invalid vocabulary batch");
+            return Set.of("طالب", "نهاني");
+        }, null);
+        check(lookups[0] == 1 && phrases.equals(Collections.singletonList("ابي طالب قال نهاني")),
+                "Recover one split and two attested consonants in a single lookup");
+        for (String query : Arrays.asList("لا ابيتالب قال نحاني", "ابيتالب قال نحاني", "ابيتالب قال نحاني9",
+                "ابيتالب قال nahani", "قال ".repeat(12))) {
+            List<String> suggestions = ArabicSoundProbes.phrases(plan(query), TextMatch.tokens(query), known::contains,
+                    keys -> query.startsWith("لا") ? Set.of("طالب", "نهاني") : Set.of("طالب"), null);
+            check(suggestions.isEmpty() || query.startsWith("لا") && suggestions.stream().allMatch(s -> s.startsWith("لا ")),
+                    "Unattested word, script, length or missing negative: " + query);
+        }
+        boolean cancelled = false;
+        try {
+            ArabicSoundProbes.phrases(ArabicPassage.plan(tokens), tokens, known::contains,
+                    keys -> { throw new AssertionError("Cancelled probe opened a lookup"); },
+                    () -> { throw new CancellationException(); });
+        } catch (CancellationException expected) { cancelled = true; }
+        check(cancelled, "Sound probes ignored cancellation");
     }
 
     private static VoiceFollowTracker.Candidate local(Ayah current, List<Ayah> page, String spoken) {
@@ -183,6 +236,7 @@ public final class ArabicPassageChecks {
         checks = 0;
         search();
         boundaries();
+        probes();
         speech();
         return checks;
     }

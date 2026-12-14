@@ -244,16 +244,18 @@ public final class SmartSearchUiTest {
             assertEquals("Q:1:6",first.ayah.id);
             assertNotNull(findText((View)field(activity,"root"),"QURAN · "+first.match.band+" APPROXIMATE MATCH · 3 / 3 words"));
             assertNotNull(findText((View)field(activity,"root"),app.content.ayah(first.ayah.id).arabic));
-            for(String typed:new String[]{"بالنيات انماالاعمال","انماالاعمالبالنياث"}){
+            for(String[] example:new String[][]{{"بالنيات انماالاعمال","bukhari","1"," APPROXIMATE MATCH"},
+                    {"انماالاعمالبالنياث","bukhari","1"," PRONUNCIATION MATCH"},
+                    {"ابيتالب قال نحاني","muslim","3876"," PRONUNCIATION MATCH"}}){
+                String typed=example[0];
                 query.setText(typed);pump(180);
                 await(()->typed.equals(field(activity,"renderedSearchQuery"))&&!((List<?>)field(activity,"hadithHits")).isEmpty()
                         &&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,30);
                 HadithStore.Hit hit=(HadithStore.Hit)((List<?>)field(activity,"hadithHits")).get(0);
                 assertEquals(typed,query.getText().toString());
-                assertEquals("bukhari",hit.record.collectionId);assertEquals("1",hit.record.number);
+                assertEquals(example[1],hit.record.collectionId);assertEquals(example[2],hit.record.number);
                 assertFalse(hit.match.phrase||hit.match.verifiedSpacing||hit.reference);
-                String label=typed.contains(" ")?" APPROXIMATE MATCH":" PRONUNCIATION MATCH";
-                assertNotNull(findText((View)field(activity,"root"),"HADITH · "+hit.match.band+label));
+                assertNotNull(findText((View)field(activity,"root"),"HADITH · "+hit.match.band+example[3]));
             }
         }
     }

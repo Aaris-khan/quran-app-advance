@@ -135,7 +135,7 @@ final class FederatedSearch {
             if(sourcePreview&&!reference.isReference()&&!Arabic.hasArabic(intent.quranText))continue;
             SearchEngine.Response response=content!=null&&reference.isReference()
                 ?SearchEngine.reference(inputs.get(i),reference.isValid()?content.ayah(reference.ayahId()):null)
-                :sourcePreview?engine.get().searchRecitation(intent.quranText,liveVoice?201:6236)
+                :sourcePreview?engine.get().searchArabicPreview(intent.quranText,liveVoice?201:6236)
                 :reference.isReference()?engine.get().search(inputs.get(i),liveVoice?201:6236)
                 :engine.get().searchText(intent.quranText,liveVoice?201:6236);
             cancelled(signal);lane.responses.add(response);

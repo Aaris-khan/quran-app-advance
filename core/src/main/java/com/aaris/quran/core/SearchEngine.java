@@ -4,7 +4,8 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-25-arabic-passages";
+    public static final String VERSION = "ranked-26-arabic-preview";
+    private enum Mode { FULL, ARABIC_PREVIEW, READER }
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
     public static final class Query {
@@ -281,7 +282,7 @@ public final class SearchEngine {
         List<Query> all=new ArrayList<>();
         boolean eligible=allowReference&&!userPlan.segmented&&raw.length()<=QuranReference.MAX_CHARS;
         for(String window:userPlan.windows)all.add(new Query(window,Origin.USER,eligible));
-        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,false);
+        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,Mode.FULL);
     }
     /**
      * Reader-follow candidates come from the original Arabic source only. Translation words,
@@ -290,10 +291,17 @@ public final class SearchEngine {
      * Ordinary multilingual search retains its independent full retrieval lanes.
      */
     public Response searchRecitation(String input,int limit) {
+        return searchArabic(input,limit,Mode.READER);
+    }
+    /** Display-only suggestions while the full translation index is starting. */
+    public Response searchArabicPreview(String input,int limit) {
+        return searchArabic(input,limit,Mode.ARABIC_PREVIEW);
+    }
+    private Response searchArabic(String input,int limit,Mode mode) {
         String raw=input==null?"":input;
         LongQuery.Plan plan=LongQuery.plan(raw);List<Query> queries=new ArrayList<>();
-        for(String window:plan.windows)if(arabicOnly(window))queries.add(new Query(window,Origin.USER,!plan.segmented));
-        return searchQueries(raw,queries,limit,plan.segmented,plan.sourceWindows,true);
+        for(String window:plan.windows)if(arabicOnly(window))queries.add(new Query(window,Origin.USER,mode==Mode.READER&&!plan.segmented));
+        return searchQueries(raw,queries,limit,plan.segmented,plan.sourceWindows,mode);
     }
     private void indexAlif(String source, int doc) {
         String[] alternatives = null;
@@ -451,9 +459,9 @@ public final class SearchEngine {
             }
             if(all.size()>=24)break;
         }
-        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,false);
+        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,Mode.FULL);
     }
-    private Response searchQueries(String original,List<Query> queries,int limit,boolean longUser,int sourceWindows,boolean sourceOnly) {
+    private Response searchQueries(String original,List<Query> queries,int limit,boolean longUser,int sourceWindows,Mode mode) {
         long started=System.nanoTime();List<Variant> variants=new ArrayList<>();Map<String,Integer> trace=new LinkedHashMap<>();
         String raw=original==null?"":original;
         Map<String,Variant> distinct=new LinkedHashMap<>();
@@ -482,7 +490,7 @@ public final class SearchEngine {
         List<Variant> originals=new ArrayList<>(variants);
         for(Variant source:originals){
             if(variants.size()>=24)break;
-            for(String repaired:spacingForms(source.retrievalText,sourceOnly)){
+            for(String repaired:spacingForms(source.retrievalText,mode==Mode.READER)){
                 Variant candidate=new Variant(new Query(source.original,source.origin,false),repaired);
                 if(distinct.putIfAbsent(variantKey(candidate),candidate)==null)variants.add(candidate);
                 if(variants.size()>=24)break;
@@ -501,7 +509,7 @@ public final class SearchEngine {
                 if(variants.size()==1)intent="COORDINATE";
                 Integer d=coordinate.isValid()?coordinates.get(coordinate.canonical):null;
                 lane=new ArrayList<>();if(d!=null){candidates.add(d);lane.add(result(d,Strength.STRONG_TEXT,Collections.singletonList("Ayah reference"),1,0));}
-            }else lane=retrieve(variant,candidates,trace,sourceOnly);
+            }else lane=retrieve(variant,candidates,trace,mode);
             for(int rank=0;rank<lane.size();rank++) {
                 Result r=lane.get(rank);int d=coordinates.get(r.ayah.surah+":"+r.ayah.number);
                 Result prev=best.get(d);
@@ -521,10 +529,11 @@ public final class SearchEngine {
         results.sort(RESULT_ORDER);
         trace.put("variants",variants.size());trace.put("candidates",candidates.size());trace.put("accepted",results.size());
         trace.put("rejected",Math.max(0,candidates.size()-results.size()));
-        if(sourceOnly)trace.put("recitation_source_only",1);
+        if(mode==Mode.READER)trace.put("recitation_source_only",1);
+        if(mode==Mode.ARABIC_PREVIEW)trace.put("arabic_preview",1);
         if(longUser){trace.put("long_query",1);trace.put("source_windows",sourceWindows);}
         FragmentSearch.Report partial=null;
-        if(!sourceOnly&&fragments!=null&&!longUser&&originals.size()==1&&originals.get(0).origin==Origin.USER&&intent.equals("TEXT")&&
+        if(mode==Mode.FULL&&fragments!=null&&!longUser&&originals.size()==1&&originals.get(0).origin==Origin.USER&&intent.equals("TEXT")&&
             (results.isEmpty()||results.get(0).strength!=Strength.STRONG_TEXT))partial=fragments.search(originals.get(0).original);
         if(partial!=null){trace.put("fragments",partial.fragments.size());trace.put("fragment_matched_words",partial.matchedTokens);trace.put("fragment_query_words",partial.totalTokens);}
         int count=Math.min(Math.max(1,Math.min(6236,limit)),results.size());
@@ -535,8 +544,9 @@ public final class SearchEngine {
         // the same words while having different reference intent and provenance.
         return (variant.referenceEligible?"reference:":"text:")+variant.tolerant;
     }
-    private List<Result> retrieve(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean sourceOnly) {
-        if(variant.spacingRepaired&&arabicOnly(variant.original))return retrieveArabicSpacing(variant,allCandidates,trace,sourceOnly);
+    private List<Result> retrieve(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,Mode mode) {
+        boolean sourceOnly=mode!=Mode.FULL;
+        if(variant.spacingRepaired&&arabicOnly(variant.original))return retrieveArabicSpacing(variant,allCandidates,trace,mode==Mode.READER);
         List<String> originalHints=TextMatch.tokens(variant.retrievalText);
         List<String> hints=sourceOnly?originalHints:MeaningSearch.requestTokens(originalHints);
         boolean searchRequest=!hints.equals(originalHints);
@@ -607,7 +617,8 @@ public final class SearchEngine {
         Map<Integer,TextMatch> joinedArabic=joinedAllowed&&arabicOnly(retrievalText)
                 ?joinedSpelling(arabic,terms):Collections.emptyMap();
         Map<Integer,TextMatch> joinedGloss=joinedAllowed?joinedSpelling(gloss,hints):Collections.emptyMap();
-        ArabicPassage passage=joinedAllowed?ArabicPassage.plan(terms):null;
+        boolean previewPassage=mode==Mode.ARABIC_PREVIEW&&!variant.spacingRepaired&&protectedJoined.isEmpty();
+        ArabicPassage passage=joinedAllowed||previewPassage?ArabicPassage.plan(terms):null;
         BitSet anchors=passage==null?new BitSet():passageCandidates(passage,terms);
         for(int d=anchors.nextSetBit(0);d>=0;d=anchors.nextSetBit(d+1))
             if(pool.add(d))allCandidates.add(d);
@@ -746,7 +757,7 @@ public final class SearchEngine {
         return candidates;
     }
 
-    private List<Result> retrieveArabicSpacing(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean sourceOnly){
+    private List<Result> retrieveArabicSpacing(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean reader){
         List<String> terms=TextMatch.tokens(variant.retrievalText);
         // A complete split requires every word. Intersect postings before inspecting
         // the original characters, especially for common words like الله.
@@ -754,10 +765,11 @@ public final class SearchEngine {
         for(int i=1;i<terms.size()&&!pool.isEmpty();i++)pool.and(wordDocuments(arabic,terms.get(i)));
         trace.merge("spacing_candidates",pool.cardinality(),Integer::sum);
         List<String> original=TextMatch.tokens(variant.original);
-        ArabicPassage passage=sourceOnly?null:ArabicPassage.plan(original);
-        for(String term:original)if(WordSpacing.hasJoinedNegative(term,arabic.terms::containsKey,SearchEngine::cancelled)){
-            passage=null;break;
-        }
+        ArabicPassage passage=reader?null:ArabicPassage.plan(original);
+        if(passage!=null&&terms.stream().noneMatch(TextMatch::negative))
+            for(String term:original)if(WordSpacing.hasJoinedNegative(term,arabic.terms::containsKey,SearchEngine::cancelled)){
+                passage=null;break;
+            }
         List<Result> out=new ArrayList<>();
         int verified=0;
         for(int d=pool.nextSetBit(0);d>=0;d=pool.nextSetBit(d+1)){cancelled();allCandidates.add(d);
@@ -888,12 +900,12 @@ public final class SearchEngine {
         wordFormCache.put(key,result);return result;
     }
     private boolean knownWord(String word){return arabic.terms.containsKey(word)||gloss.terms.containsKey(word);}
-    private List<String> spacingForms(String input,boolean sourceOnly){
+    private List<String> spacingForms(String input,boolean reader){
         if(input.length()>512||QuranReference.parse(input).isReference())return Collections.emptyList();
         List<String> terms=TextMatch.tokens(input);
         if(terms.isEmpty()||terms.size()>16)return Collections.emptyList();
         LinkedHashSet<String> forms=new LinkedHashSet<>(WordSpacing.forms(input,
-            word->arabic.terms.containsKey(word)||!sourceOnly&&alifDocs.containsKey(word),SearchEngine::cancelled));
+            word->arabic.terms.containsKey(word)||!reader&&alifDocs.containsKey(word),SearchEngine::cancelled));
         // Preserve existing non-Arabic compound/split recovery. Arabic forms require the
         // shared character-conserving planner and its explicit negative-boundary guards.
         if(arabicOnly(input))return new ArrayList<>(forms);

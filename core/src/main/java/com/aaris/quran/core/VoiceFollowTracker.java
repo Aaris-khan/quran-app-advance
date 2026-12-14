@@ -105,6 +105,11 @@ public final class VoiceFollowTracker {
     private static final class Prepared {
         final SourceText source;
         final String[] keys, withAlif;
+        boolean containsWord(String key) {
+            for (int i = 0; i < keys.length; i++)
+                if (key.equals(keys[i]) || key.equals(withAlif[i])) return true;
+            return false;
+        }
         Prepared(String original) {
             source = new SourceText(original);
             int count = source.tokens.size();
@@ -1175,6 +1180,10 @@ public final class VoiceFollowTracker {
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
         String[] keys = prepared.keys;
+        // Local alignment may skip a noisy word. If it can be a joined negative,
+        // require a complete ordered witness instead of dropping that context.
+        for (String word : query)
+            if (WordSpacing.joinedNegativeInSource(word, prepared::containsWord)) return passageMatch(prepared, query);
         // A valid path must end on the final spoken word. Most nearby ayahs
         // cannot supply it, so reject them before allocating a trace or filling
         // the preceding rows. Keep the exact same spelling and polarity tests.
