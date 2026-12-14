@@ -268,8 +268,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/live_preview.py \
-            --state-dir "$RUNNER_TEMP/voice-soak" \\
-            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \\
+            --state-dir "$RUNNER_TEMP/voice-soak" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --voice-soak-seconds "$SOAK_SECONDS"
       - name: Preserve elapsed-time, source-identity and resource evidence
         if: always()
