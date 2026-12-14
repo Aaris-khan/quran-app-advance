@@ -19,6 +19,7 @@ public final class VoiceChecks {
         persistentSilence();
         pendingFinalAndStaleEvents();
         retryAndLifecycle();
+        explicitPhraseBoundary();
         transcriptRevisions();
         transcriptBoundaries();
         emptyCallbacksDoNotCaptureContext();
@@ -110,6 +111,38 @@ public final class VoiceChecks {
             require(limited.nextStartAt()-clock>=5000&&limited.nextStartAt()-clock<=30000,"Rate limits avoid a tight retry loop");
             clock=limited.nextStartAt();
         }
+    }
+
+    private static void explicitPhraseBoundary() {
+        VoiceSessionPolicy p = new VoiceSessionPolicy();
+        p.start(0);
+        long oldEpoch = p.epoch(), oldRequest = p.begin(0);
+        p.restart(100);
+        require(p.isEnabled() && p.isForeground(), "New phrase preserves the active microphone intent");
+        require(p.epoch() != oldEpoch && p.activeRequest() == 0, "New phrase invalidates the old provider identity");
+        require(!p.accepts(oldEpoch, oldRequest), "A cumulative old final cannot contaminate the new phrase");
+        require(p.begin(399) == 0, "Fresh phrase respects the provider release gap");
+        long request = p.begin(400);
+        require(request != 0 && request != oldRequest, "Exactly one new provider request begins after the gap");
+        require(p.begin(400) == 0, "A repeated scheduling callback cannot create overlapping capture");
+        p.finish(p.epoch(), request, VoiceSessionPolicy.End.TRANSIENT, 450);
+        p.restart(500);
+        require(p.isEnabled() && p.nextStartAt() == 800 && p.consecutiveFailures() == 0,
+            "Explicit new phrase replaces queued retry work with one fresh bounded start");
+        p.setForeground(false, 600);
+        oldEpoch = p.epoch();
+        p.restart(650);
+        require(p.epoch() != oldEpoch && p.isEnabled() && !p.isForeground(),
+            "New phrase while suspended preserves intent without capture");
+        require(p.nextStartAt() == Long.MAX_VALUE && p.begin(10000) == 0,
+            "A suspended phrase reset cannot start a microphone timer");
+        p.setForeground(true, 10001);
+        require(p.begin(10001) != 0, "Foreground return resumes the fresh phrase once");
+        p.stop(); oldEpoch = p.epoch(); p.restart(20000);
+        require(!p.isEnabled() && p.epoch() == oldEpoch && p.begin(30000) == 0,
+            "New phrase cannot turn a stopped microphone back on");
+        p.close(); p.restart(40000);
+        require(p.isClosed() && p.begin(50000) == 0, "Closed owners remain closed across phrase resets");
     }
 
     private static void transcriptRevisions() {

@@ -3,23 +3,37 @@ package com.aaris.quran;
 import static org.junit.Assert.*;
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.speech.RecognitionListener;
 import android.speech.RecognitionSupport;
+import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.view.View;
+import android.view.ViewGroup;
 import com.aaris.quran.core.Ayah;
+import com.aaris.quran.core.SourceText;
 import com.aaris.quran.core.VoiceFollowTracker;
 import com.aaris.quran.core.VoiceSessionPolicy;
 import com.aaris.quran.core.VoiceTranscript;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Constructor;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Before;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -52,6 +66,37 @@ public final class VoiceLifecycleTest {
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().clear()
             .putString("language","ar").putInt("provider_policy",1).putBoolean("auto_language",false).commit();
+    }
+
+    @After public void closeTestApplication()throws Exception{
+        if(app==null)return;
+        app.main.removeCallbacksAndMessages(null);
+        List<ExecutorService> workers=new ArrayList<>();
+        List<String> workerNames=new ArrayList<>();
+        for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+            field.setAccessible(true);ExecutorService worker=(ExecutorService)field.get(app);
+            if(worker!=null){workers.add(worker);workerNames.add(field.getName());worker.shutdownNow();}
+        }
+        for(int index=0;index<workers.size();index++){
+            boolean stopped=workers.get(index).awaitTermination(15,TimeUnit.SECONDS);
+            if(!stopped)for(java.util.Map.Entry<Thread,StackTraceElement[]> entry:Thread.getAllStackTraces().entrySet()){
+                if(!entry.getKey().getName().startsWith("Aaris-"))continue;
+                System.err.println("Unfinished test worker "+entry.getKey().getName()+" "+entry.getKey().getState());
+                for(StackTraceElement frame:entry.getValue())System.err.println("  at "+frame);
+            }
+            assertTrue("Test-owned source worker stopped: "+workerNames.get(index),stopped);
+        }
+        app.main.removeCallbacksAndMessages(null);
+        if(app.audio!=null)app.audio.close();
+        if(app.hadith!=null)app.hadith.close();
+        if(app.translations!=null)app.translations.close();
+        if(app.content!=null)app.content.close();
+        if(app.learning!=null)app.learning.close();
+        app.search=null;
+        // Each case owns its disposable copied source packs; no repository assets are removed.
+        if(Files.exists(app.getFilesDir().toPath()))try(java.util.stream.Stream<Path> paths=Files.walk(app.getFilesDir().toPath())){
+            for(Path path:(Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
+        }
     }
 
     @Test public void configurationRecreationResumesOnlyTheLiveForegroundIntent() throws Exception {
@@ -133,7 +178,7 @@ public final class VoiceLifecycleTest {
         }
     }
 
-    @Test public void searchToFollowReanchorsToTheVisiblePassageWithoutRestartingCapture() throws Exception {
+    @Test public void searchToFollowReanchorsToTheVisiblePassageWithAFreshPhrase() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);
             MainActivity activity=host.get();invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pump(30);
@@ -147,6 +192,7 @@ public final class VoiceLifecycleTest {
             set(activity,"voiceAnchorId",previous.id);set(activity,"voiceCheckpointId",previous.id);
             invoke(activity,"searchScreen");invoke(activity,"open",new Class<?>[]{int.class,int.class},103,3);pump(30);
             assertFalse((Boolean)field(activity,"voiceFollowMode"));
+            pump(300);readyProvider();
             PersistentVoiceController sameVoice=voice(activity);
             SpeechRecognizer sameRecognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
             int generation=((AtomicInteger)field(activity,"voiceGeneration")).get();
@@ -157,7 +203,10 @@ public final class VoiceLifecycleTest {
             awaitVoiceWorker(activity);
             assertTrue((Boolean)field(activity,"voiceFollowMode"));
             assertTrue(sameVoice.isEnabled());assertSame(sameVoice,voice(activity));
-            assertSame("A mode change must not interrupt audio capture",sameRecognizer,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertTrue("A new mode must fence cumulative results from the earlier request",Shadows.shadowOf(sameRecognizer).isDestroyed());
+            pump(300);
+            assertNotSame("The same enabled controller begins a fresh phrase after its short release gap",sameRecognizer,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            readyProvider();
             assertTrue(((AtomicInteger)field(activity,"voiceGeneration")).get()>generation);
             assertEquals("",""+field(activity,"voiceAnchorId"));
             assertEquals("",""+field(activity,"voiceCheckpointId"));
@@ -168,6 +217,219 @@ public final class VoiceLifecycleTest {
             invoke(activity,"followRecognizedSpeech",new Class<?>[]{VoiceTranscript.Update.class},update);
             awaitVoiceWorker(activity);pump(0);
             assertEquals("Visible passage needs no distant-jump confirmation",visible.id,field(activity,"voiceAnchorId"));
+        }
+    }
+
+    @Test public void automaticSearchToArabicFollowReconfiguresTheSameBaseLanguageAndReturnsCleanly() throws Exception {
+        app.getSharedPreferences("voice_session",0).edit().putString("language","ar")
+            .putBoolean("auto_language",true).commit();
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");invoke(activity,"voiceSearch");pump(0);
+            PersistentVoiceController controller=voice(activity);assertTrue(controller.isEnabled());
+            readyProvider("ar","hi-IN");awaitVoiceWorker(activity);
+            SpeechRecognizer autoSearch=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            Intent searchRequest=Shadows.shadowOf(autoSearch).getLastRecognizerIntent();
+            assertTrue(searchRequest.getBooleanExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION,false));
+            assertEquals(RecognizerIntent.LANGUAGE_SWITCH_BALANCED,searchRequest.getStringExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},103,3);pump(30);
+            invoke(activity,"voiceOptions");
+            AlertDialog options=ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(options.getListView().performItemClick(null,1,1));pump(0);
+            SpeechRecognizer following=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            assertNotSame(autoSearch,following);assertTrue(Shadows.shadowOf(autoSearch).isDestroyed());
+            pump(300);
+            assertSame("A config change consumes the queued phrase restart instead of opening another capture",following,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            readyProvider("ar","hi-IN");
+            Intent followRequest=Shadows.shadowOf(following).getLastRecognizerIntent();
+            assertEquals("ar",followRequest.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+            assertFalse("Arabic following must disable automatic detection even when its base tag stays ar",followRequest.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION));
+            assertFalse(followRequest.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+            assertSame(controller,voice(activity));assertTrue(controller.isEnabled());
+
+            invoke(activity,"voiceOptions");options=ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(options.getListView().performItemClick(null,0,0));pump(0);
+            SpeechRecognizer searchAgain=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            assertNotSame(following,searchAgain);assertTrue(Shadows.shadowOf(following).isDestroyed());
+            pump(300);assertSame(searchAgain,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            readyProvider("ar","hi-IN");
+            Intent restored=Shadows.shadowOf(searchAgain).getLastRecognizerIntent();
+            assertTrue(restored.getBooleanExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION,false));
+            assertEquals(RecognizerIntent.LANGUAGE_SWITCH_BALANCED,restored.getStringExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+            assertFalse((Boolean)field(activity,"voiceFollowMode"));assertTrue(controller.isEnabled());
+            assertSame(controller,voice(activity));
+        }
+    }
+
+    @Test public void directSearchNavigationStartsANewQueryAndRejectsThePreviousRecitation() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();invoke(activity,"open",new Class<?>[]{int.class,int.class},1,2);pump(30);
+            startMicrophone(activity);
+            SpeechRecognizer reciting=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            RecognitionListener oldCallbacks=recognitionListener(reciting);
+            oldCallbacks.onResults(recognizedWords("الحمد لله رب العالمين"));pump(0);
+            invoke(activity,"searchScreen");pump(0);
+            assertFalse((Boolean)field(activity,"voiceFollowMode"));
+            assertTrue(Shadows.shadowOf(reciting).isDestroyed());assertTrue(voice(activity).isEnabled());
+            oldCallbacks.onPartialResults(recognizedWords("old recitation partial"));
+            oldCallbacks.onResults(recognizedWords("old recitation final"));
+            pump(300);readyProvider();
+            SpeechRecognizer searching=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotSame(reciting,searching);
+            recognitionListener(searching).onPartialResults(recognizedWords("2:255"));pump(0);
+            android.widget.EditText query=(android.widget.EditText)field(activity,"searchField");
+            assertEquals("Opening search directly must discard the recitation prefix immediately","2:255",query.getText().toString());
+            oldCallbacks.onResults(recognizedWords("late cumulative old recitation"));pump(0);
+            assertEquals("A late final from the closed reader session cannot replace the new search","2:255",query.getText().toString());
+            assertSame(searching,ShadowSpeechRecognizer.getLatestSpeechRecognizer());assertTrue(voice(activity).isEnabled());
+        }
+    }
+
+    @Test public void manualAyahNavigationStartsFreshSpeechWhileRebuildsAndAutomaticFollowingKeepCapture() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();invoke(activity,"open",new Class<?>[]{int.class,int.class},92,15);pump(30);
+            startMicrophone(activity);
+            SpeechRecognizer previous=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            RecognitionListener obsolete=recognitionListener(previous);
+            Ayah oldSource=app.content.ayah("Q:92:15"),chosen=app.content.ayah("Q:112:1");
+            Shadows.shadowOf(previous).triggerOnPartialResults(recognizedWords(oldSource.arabic));pump(0);
+
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pump(0);
+            assertTrue("An explicit ayah choice releases the previous capture",Shadows.shadowOf(previous).isDestroyed());
+            assertTrue("The user's microphone on switch is preserved",voice(activity).isEnabled());
+            assertTrue((Boolean)field(activity,"voiceFollowMode"));
+            obsolete.onPartialResults(recognizedWords(oldSource.arabic));
+            obsolete.onResults(recognizedWords(oldSource.arabic+" "+app.content.ayah("Q:92:16").arabic));pump(0);
+            assertEquals("Late old speech cannot refill the new passage's feedback","",field(activity,"voiceHeardText"));
+            assertEquals("Late old speech cannot restore the previous source anchor","",field(activity,"voiceAnchorId"));
+            assertEquals(112,field(activity,"readerSurah"));
+            assertTrue(((List<?>)field(activity,"voiceHypotheses")).isEmpty());
+
+            pump(300);readyProvider();
+            SpeechRecognizer fresh=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotSame(previous,fresh);
+            Shadows.shadowOf(fresh).triggerOnResults(recognizedWords(chosen.arabic));pump(0);awaitVoiceWorker(activity);
+            pump(4100);awaitVoiceWorker(activity);
+            assertEquals("The new request follows only the user-selected passage",chosen.id,field(activity,"voiceAnchorId"));
+            assertEquals(Collections.singletonList(chosen.arabic),field(activity,"voiceHypotheses"));
+            readyProvider();SpeechRecognizer continuous=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            invoke(activity,"show");pump(0);awaitVoiceWorker(activity);
+            assertSame("A layout/appearance rebuild does not restart capture",continuous,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertFalse(Shadows.shadowOf(continuous).isDestroyed());
+
+            Ayah automatic=app.content.ayah("Q:105:1");
+            VoiceFollowTracker.Match match=VoiceFollowTracker.sourceMatch(automatic.arabic,automatic.arabic);assertNotNull(match);
+            set(activity,"manualVoiceYieldUntilMs",0L);
+            invoke(activity,"applyVoiceTarget",new Class<?>[]{VoiceFollowTracker.Candidate.class,HadithStore.Record.class},
+                new VoiceFollowTracker.Candidate(automatic,match),null);pump(0);
+            assertEquals(105,field(activity,"readerSurah"));
+            assertEquals(automatic.id,field(activity,"voiceAnchorId"));
+            assertSame("An automatic source/page advance keeps its current request",continuous,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertFalse(Shadows.shadowOf(continuous).isDestroyed());
+        }
+    }
+
+    @Test public void explicitSourceAndBackFenceOldSearchSpeechWithoutChangingTheChosenMode() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");startMicrophone(activity);
+            assertFalse((Boolean)field(activity,"voiceFollowMode"));
+            SpeechRecognizer old=ShadowSpeechRecognizer.getLatestSpeechRecognizer();RecognitionListener obsolete=recognitionListener(old);
+            Shadows.shadowOf(old).triggerOnPartialResults(recognizedWords("2:25"));pump(0);
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pump(0);
+            assertTrue("Choosing an explicit source fences the previous search phrase",Shadows.shadowOf(old).isDestroyed());
+            obsolete.onResults(recognizedWords("2:255"));pump(350);awaitVoiceWorker(activity);
+            assertFalse("A late old search result cannot close the chosen reader",(Boolean)field(activity,"searching"));
+            assertEquals(112,field(activity,"readerSurah"));
+            assertFalse("The user's search mode is retained",(Boolean)field(activity,"voiceFollowMode"));
+            readyProvider();SpeechRecognizer fresh=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            Shadows.shadowOf(fresh).triggerOnResults(recognizedWords("25:32"));pump(0);
+            assertTrue("New speech can still open search",(Boolean)field(activity,"searching"));
+            assertEquals(Collections.singletonList("25:32"),field(activity,"voiceHypotheses"));
+            pump(300);readyProvider();
+            old=ShadowSpeechRecognizer.getLatestSpeechRecognizer();obsolete=recognitionListener(old);
+            View back=findDescription((View)field(activity,"root"),"Back");assertNotNull(back);
+            assertTrue("The visible toolbar Back uses the same exit fence",back.performClick());pump(0);
+            assertTrue("Back from search releases its old speech request",Shadows.shadowOf(old).isDestroyed());
+            obsolete.onPartialResults(recognizedWords("old partial"));obsolete.onResults(recognizedWords("25:32"));pump(350);
+            assertTrue(voice(activity).isEnabled());assertFalse((Boolean)field(activity,"searching"));
+            assertEquals("",""+field(activity,"voiceHeardText"));
+            readyProvider();
+            Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnResults(recognizedWords("2:255"));pump(0);
+            assertTrue((Boolean)field(activity,"searching"));
+            assertEquals(Collections.singletonList("2:255"),field(activity,"voiceHypotheses"));
+        }
+    }
+
+    @Test public void hadithPostedVoiceTargetHonorsCancellationOnTheSameAttachedSource() throws Exception {
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        while(app.hadithLoading&&System.nanoTime()<deadline){pump(30);Thread.sleep(10);}
+        assertFalse("The actual Hadith source store finished loading",app.hadithLoading);
+        assertNotNull(app.hadithLoadError,app.hadith);
+        HadithStore.Record record=null;
+        for(HadithStore.Hit hit:app.hadith.searchPage("bukhari 1",8,0).hits)
+            if(hit.record!=null&&hit.record.collectionId.equals("bukhari")&&hit.record.number.equals("1")){record=hit.record;break;}
+        assertNotNull("The fixture uses the archived Bukhari 1 source",record);
+        String original=record.arabic;SourceText sourceWords=new SourceText(original);
+        assertTrue(sourceWords.tokens.size()>=4);
+        VoiceFollowTracker.Match match=VoiceFollowTracker.sourceMatch(original,sourceWords.range(0,4).text);
+        assertNotNull("The posted target has an actual original-source witness",match);
+        VoiceFollowTracker.Candidate target=new VoiceFollowTracker.Candidate(record.id,-1,match);
+
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},92,15);pump(30);startMicrophone(activity);
+            Class<?> readerType=Class.forName(MainActivity.class.getName()+"$HadithRecordReader");
+            Constructor<?> readerConstructor=readerType.getDeclaredConstructor(MainActivity.class,HadithStore.class,String.class,String.class,Runnable.class);
+            readerConstructor.setAccessible(true);Object reader=readerConstructor.newInstance(activity,app.hadith,null,null,null);
+            pump(30);
+            Class<?> detailType=Class.forName(MainActivity.class.getName()+"$HadithDetailMeta");
+            Constructor<?> detailConstructor=detailType.getDeclaredConstructor(HadithStore.Record.class,List.class,List.class,HadithStore.Neighbors.class);
+            detailConstructor.setAccessible(true);Object detail=detailConstructor.newInstance(record,
+                    app.hadith.grades(record.id),app.hadith.references(record.id),app.hadith.neighbors(record,null,null));
+
+            // Positive control: render synchronously into the real attached dialog,
+            // leaving only its existing source.post callback in the paused main queue.
+            set(activity,"pendingVoiceTarget",target);
+            invoke(reader,"render",new Class<?>[]{detailType},detail);
+            VoiceArabicText first=(VoiceArabicText)field(activity,"hadithVoiceText");
+            assertTrue("The real source view is attached before its posted target runs",first.isAttachedToWindow());
+            assertNull("The renderer has captured and consumed its pending target",field(activity,"pendingVoiceTarget"));
+            assertNull("The posted callback has not run inline",field(activity,"voiceDeferredTarget"));
+            assertEquals(-1,field(first,"voiceStart"));
+            pump(0);
+            assertSame("Without cancellation the actual callback defers its accepted target during manual yield",target,field(activity,"voiceDeferredTarget"));
+            assertSame(record,field(activity,"voiceDeferredHadith"));
+            assertEquals("The positive control preserves the manual reader pause","",field(activity,"voiceAnchorId"));
+            long remaining=Math.max(0,(Long)field(activity,"manualVoiceYieldUntilMs")-SystemClock.uptimeMillis());
+            pump(remaining+1);
+            assertEquals("The valid posted target commits after the unchanged yield deadline",record.id,field(activity,"voiceAnchorId"));
+            assertEquals(first.utf16OffsetForCodePoint(match.activeStart),field(first,"voiceStart"));
+            assertEquals(first.utf16OffsetForCodePoint(match.activeEnd),field(first,"voiceEnd"));
+            assertNull(field(activity,"voiceDeferredTarget"));assertNull(field(activity,"voiceDeferredHadith"));
+            assertEquals(original,first.getText().toString());
+
+            invoke(activity,"resetVoiceFollowPosition");awaitVoiceWorker(activity);
+            set(activity,"pendingVoiceTarget",target);
+            invoke(reader,"render",new Class<?>[]{detailType},detail);
+            VoiceArabicText sameSource=(VoiceArabicText)field(activity,"hadithVoiceText");
+            assertTrue(sameSource.isAttachedToWindow());assertSame(record,field(activity,"voiceHadithRecord"));
+            int postedGeneration=((AtomicInteger)field(activity,"voiceGeneration")).get();
+            assertEquals(-1,field(sameSource,"voiceStart"));
+            // This is the same explicit Follow action used by Voice options. It
+            // resets the phrase while keeping this record/view attached and mic on.
+            invoke(activity,"beginFollowingVisiblePassage");
+            assertTrue(((AtomicInteger)field(activity,"voiceGeneration")).get()>postedGeneration);
+            assertTrue(voice(activity).isEnabled());assertTrue((Boolean)field(activity,"voiceFollowMode"));
+            assertSame(sameSource,field(activity,"hadithVoiceText"));assertTrue(sameSource.isAttachedToWindow());
+            pump(0);
+            assertNull("The old render callback cannot refill a cleared accepted cursor",field(activity,"voiceDeferredTarget"));
+            assertNull(field(activity,"voiceDeferredHadith"));
+            assertEquals("The same-source old target cannot re-anchor the new phrase","",field(activity,"voiceAnchorId"));
+            assertEquals(-1,field(sameSource,"voiceStart"));assertEquals(-1,field(sameSource,"voiceEnd"));
+            assertEquals(original,sameSource.getText().toString());
+            assertEquals("Queued paint never changes the archived source",original,app.hadith.record(record.id).arabic);
         }
     }
 
@@ -214,17 +476,33 @@ public final class VoiceLifecycleTest {
     private static void startMicrophone(MainActivity activity)throws Exception{
         invoke(activity,"voiceSearch");pump(0);assertTrue(voice(activity).isEnabled());readyProvider();awaitVoiceWorker(activity);
     }
-    private static void readyProvider(){
+    private static void readyProvider(String... languages){
         SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotNull(recognizer);
-        Shadows.shadowOf(recognizer).triggerSupportResult(new RecognitionSupport.Builder()
-            .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        if(Shadows.shadowOf(recognizer).getLastRecognizerIntent()==null){
+            Shadows.shadowOf(recognizer).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(languages.length==0?Collections.singletonList("ar"):Arrays.asList(languages)).build());pump(0);
+        }
         Shadows.shadowOf(recognizer).triggerOnReadyForSpeech(new Bundle());pump(0);
+    }
+    private static Bundle recognizedWords(String... text){
+        Bundle result=new Bundle();result.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,new ArrayList<>(Arrays.asList(text)));return result;
+    }
+    private static RecognitionListener recognitionListener(SpeechRecognizer recognizer)throws Exception{
+        Method state=ShadowSpeechRecognizer.class.getDeclaredMethod("getState");state.setAccessible(true);
+        return (RecognitionListener)field(state.invoke(Shadows.shadowOf(recognizer)),"recognitionListener");
     }
     private static PersistentVoiceController voice(MainActivity activity)throws Exception{return (PersistentVoiceController)field(activity,"voiceController");}
     private static void awaitVoiceWorker(MainActivity activity)throws Exception{
         ((ExecutorService)field(activity,"voiceWorker")).submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
     }
     private static void pump(long millis){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));}
+    private static View findDescription(View view,String description){
+        if(description.contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
+            View found=findDescription(((ViewGroup)view).getChildAt(i),description);if(found!=null)return found;
+        }
+        return null;
+    }
     private static Object field(Object owner,String name)throws Exception{Field f=owner.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(owner);}
     private static void set(Object owner,String name,Object value)throws Exception{Field f=owner.getClass().getDeclaredField(name);f.setAccessible(true);f.set(owner,value);}
     private static void invoke(Object owner,String name)throws Exception{invoke(owner,name,new Class<?>[0]);}

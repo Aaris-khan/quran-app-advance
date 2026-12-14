@@ -29,6 +29,9 @@ with authored Arabic–Hindi word/phrase links and separate learning notes:
 Architecture coverage and remaining work: [docs/ARCHITECTURE_STATUS.md](docs/ARCHITECTURE_STATUS.md).
 Persistent microphone, unified search, Arabic reader following and current verification limits:
 [December 2026 voice/search upgrade](docs/VOICE_SEARCH_UPGRADE_2026_12.md).
+The [13 December live-recitation update](docs/LIVE_RECITATION_UPGRADE_2026_12_13.md)
+adds source-only reader retrieval, segmented-ayah continuity, clearer live feedback,
+and explicit phrase boundaries between search and following.
 The generated SQLite pack is not checked in; its archived sources and deterministic builder are.
 
 Offline verification (without CI or an APK build):

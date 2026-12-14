@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-20-remembered-topics";
+    public static final String VERSION = "ranked-21-source-recitation";
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
     public static final class Query {
@@ -114,7 +114,15 @@ public final class SearchEngine {
         Posting(int doc,int tf){this.doc=doc;this.tf=tf;}
     }
     private static final class Index {
+        private static final int FIELD_CACHE_LIMIT=4096,FIELD_CACHE_RAW_CHARS=96;
+        private static final int FIELD_CACHE_NORMALIZED_CHARS=192,FIELD_CACHE_TOKENS=32;
         final Map<String,List<Posting>> terms=new HashMap<>();
+        // Normalized text repeats across translations and word glosses. Share equal immutable
+        // tokens only while building this index; no process-wide intern pool survives it.
+        private Map<String,String> canonicalWords=new HashMap<>();
+        // Exact raw fields recur across source word glosses. Both the entry count and
+        // each key/value are bounded; this temporary LRU is released with the builder.
+        private Map<String,List<String>> normalizedFieldTokens;
         final List<List<String>> tokens=new ArrayList<>();
         final List<BitSet> fieldStarts=new ArrayList<>(),generatedTokens=new ArrayList<>();
         double averageLength;
@@ -125,21 +133,55 @@ public final class SearchEngine {
             List<String> words=new ArrayList<>();BitSet starts=new BitSet(),generated=new BitSet();
             for(HintField field:fields){
                 cancelled();if(field==null)continue;
-                List<String> next=TextMatch.tokens(field.text);if(next.isEmpty())continue;
+                List<String> next=tokensForField(field.text);if(next.isEmpty())continue;
                 int start=words.size();starts.set(start);words.addAll(next);
                 if(field.generated)generated.set(start,words.size());
             }
             addWords(words,doc,starts,generated);
         }
+        private List<String> tokensForField(String text){
+            boolean shortField=text.length()<=FIELD_CACHE_RAW_CHARS;
+            if(shortField&&normalizedFieldTokens!=null){
+                List<String> cached=normalizedFieldTokens.get(text);if(cached!=null)return cached;
+            }
+            List<String> words=TextMatch.tokens(text);
+            if(shortField&&words.size()<=FIELD_CACHE_TOKENS){
+                int characters=Math.max(0,words.size()-1);
+                for(String word:words)characters+=word.length();
+                if(characters<=FIELD_CACHE_NORMALIZED_CHARS){
+                    if(normalizedFieldTokens==null)normalizedFieldTokens=new LinkedHashMap<>(256,.75f,true);
+                    if(normalizedFieldTokens.size()==FIELD_CACHE_LIMIT)
+                        normalizedFieldTokens.remove(normalizedFieldTokens.keySet().iterator().next());
+                    // addFields copies references into its own list before addWords may
+                    // canonicalize them. Cached lists and original fields are not modified.
+                    normalizedFieldTokens.put(text,words);
+                }
+            }
+            return words;
+        }
         private void addWords(List<String> words,int doc,BitSet starts,BitSet generated){
             tokens.add(words);fieldStarts.add(starts);generatedTokens.add(generated);averageLength+=words.size();
-            Map<String,Integer> counts=new HashMap<>();for(String w:words)counts.merge(w,1,Integer::sum);
-            for(Map.Entry<String,Integer> e:counts.entrySet())terms.computeIfAbsent(e.getKey(),k->new ArrayList<>()).add(new Posting(doc,e.getValue()));
+            Map<String,Integer> counts=new HashMap<>();
+            for(int i=0;i<words.size();i++){
+                if((i&127)==0)cancelled();String word=words.get(i);
+                String canonical=canonicalWords.putIfAbsent(word,word);
+                if(canonical!=null){word=canonical;words.set(i,canonical);}
+                counts.merge(word,1,Integer::sum);
+            }
+            int emitted=0;
+            for(Map.Entry<String,Integer> e:counts.entrySet()){
+                if((emitted++&127)==0)cancelled();
+                terms.computeIfAbsent(e.getKey(),k->new ArrayList<>()).add(new Posting(doc,e.getValue()));
+            }
         }
         TextMatch compare(int doc,List<String> query,Map<String,List<String>> alternatives,Map<String,Double> weights){
             return TextMatch.compare(query,tokens.get(doc),alternatives,weights,fieldStarts.get(doc),generatedTokens.get(doc));
         }
-        void finish(){averageLength=Math.max(1,averageLength/Math.max(1,tokens.size()));}
+        void finish(){
+            averageLength=Math.max(1,averageLength/Math.max(1,tokens.size()));
+            canonicalWords=null;
+            normalizedFieldTokens=null;
+        }
         Map<Integer,Double> rank(List<String> query) {
             Map<Integer,Double> scores=new HashMap<>();
             for(String term:new LinkedHashSet<>(query)) {
@@ -164,7 +206,17 @@ public final class SearchEngine {
     private final Map<String,List<String>> arabicRepairCache=repairCache(),glossRepairCache=repairCache(),soundRepairCache=repairCache();
     private final Map<String,List<String>> formRepairCache=repairCache(),wordFormCache=repairCache();
     private final FragmentSearch fragments;
+    /** Lightweight reader index. It never loads or retains translation / pronunciation fields. */
+    public static SearchEngine forRecitation(List<Ayah> sources){
+        List<Document> documents=new ArrayList<>(sources.size());
+        for(Ayah source:sources){cancelled();documents.add(new Document(source,"",""));}
+        return new SearchEngine(documents,true);
+    }
     public SearchEngine(List<Document> documents) {
+        this(documents,false);
+    }
+    private SearchEngine(List<Document> documents,boolean readerOnly) {
+        cancelled();
         List<Document> sorted=new ArrayList<>(documents);
         sorted.sort(Comparator.comparingInt((Document d)->d.ayah.surah).thenComparingInt(d->d.ayah.number));
         List<Document> compact=new ArrayList<>(sorted.size());
@@ -182,23 +234,46 @@ public final class SearchEngine {
         docs=Collections.unmodifiableList(compact);
         arabic.finish();gloss.finish();sound.finish();
         indexByLength(arabic.terms.keySet(),arabicByLength);indexByLength(gloss.terms.keySet(),glossByLength);indexByLength(sound.terms.keySet(),soundByLength);
-        for(String word:sound.terms.keySet())for(String gram:Arabic.trigrams(word))soundVocabulary.computeIfAbsent(gram,k->new ArrayList<>()).add(word);
-        for(String word:gloss.terms.keySet())for(String gram:Arabic.trigrams(word))glossVocabulary.computeIfAbsent(gram,k->new ArrayList<>()).add(word);
-        List<String> vocabulary=new ArrayList<>(arabic.terms.keySet());Collections.sort(vocabulary);
+        for(String word:sound.terms.keySet()){
+            cancelled();for(String gram:Arabic.trigrams(word))soundVocabulary.computeIfAbsent(gram,k->new ArrayList<>()).add(word);
+        }
+        for(String word:gloss.terms.keySet()){
+            cancelled();for(String gram:Arabic.trigrams(word))glossVocabulary.computeIfAbsent(gram,k->new ArrayList<>()).add(word);
+        }
+        cancelled();List<String> vocabulary=new ArrayList<>(arabic.terms.keySet());Collections.sort(vocabulary);
         for(String word:vocabulary){
+            cancelled();
             for(String gram:Arabic.trigrams(word))trigramVocabulary.computeIfAbsent(gram,k->new ArrayList<>()).add(word);
             for(String form:Arabic.lightForms(word))arabicForms.computeIfAbsent(form,k->new ArrayList<>()).add(word);
         }
         indexByLength(arabicForms.keySet(),formsByLength);
-        for(String form:arabicForms.keySet())for(String gram:Arabic.trigrams(form))formTrigrams.computeIfAbsent(gram,k->new ArrayList<>()).add(form);
-        List<Ayah> sources=new ArrayList<>();for(Document document:docs)sources.add(document.ayah);fragments=new FragmentSearch(sources);
+        for(String form:arabicForms.keySet()){
+            cancelled();for(String gram:Arabic.trigrams(form))formTrigrams.computeIfAbsent(gram,k->new ArrayList<>()).add(form);
+        }
+        // Reader alignment consumes Ayah.arabic directly; a second per-word fragment index
+        // would duplicate offsets/vocabulary that only mixed-quotation search needs.
+        if(readerOnly)fragments=null;
+        else{List<Ayah> sources=new ArrayList<>();for(Document document:docs)sources.add(document.ayah);fragments=new FragmentSearch(sources);}
+        cancelled();
     }
     public Response search(String input,int limit) {
         String raw=input==null?"":input;
         LongQuery.Plan userPlan=LongQuery.plan(raw);
         List<Query> all=new ArrayList<>();
         for(String window:userPlan.windows)all.add(new Query(window,Origin.USER));
-        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows);
+        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,false);
+    }
+    /**
+     * Reader-follow candidates come from the original Arabic source only. Translation words,
+     * generated hint fields and pronunciation shadows cannot identify an Arabic reading position.
+     * The caller still has to align each candidate against its source and apply continuity gates.
+     * Ordinary multilingual search retains its independent full retrieval lanes.
+     */
+    public Response searchRecitation(String input,int limit) {
+        String raw=input==null?"":input;
+        LongQuery.Plan plan=LongQuery.plan(raw);List<Query> queries=new ArrayList<>();
+        for(String window:plan.windows)if(arabicOnly(window))queries.add(new Query(window,Origin.USER));
+        return searchQueries(raw,queries,limit,plan.segmented,plan.sourceWindows,true);
     }
     /** Exact coordinate results can be prepared without building or waiting for a text index. */
     public static Response reference(String original,Ayah ayah){
@@ -241,9 +316,9 @@ public final class SearchEngine {
             }
             if(all.size()>=24)break;
         }
-        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows);
+        return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,false);
     }
-    private Response searchQueries(String original,List<Query> queries,int limit,boolean longUser,int sourceWindows) {
+    private Response searchQueries(String original,List<Query> queries,int limit,boolean longUser,int sourceWindows,boolean sourceOnly) {
         long started=System.nanoTime();List<Variant> variants=new ArrayList<>();Map<String,Integer> trace=new LinkedHashMap<>();
         String raw=original==null?"":original;
         Map<String,Variant> distinct=new LinkedHashMap<>();
@@ -288,7 +363,7 @@ public final class SearchEngine {
                 if(variants.size()==1)intent="COORDINATE";
                 Integer d=coordinate.isValid()?coordinates.get(coordinate.canonical):null;
                 lane=new ArrayList<>();if(d!=null){candidates.add(d);lane.add(result(d,Strength.STRONG_TEXT,Collections.singletonList("Ayah reference"),1,0));}
-            }else lane=retrieve(variant,candidates,trace);
+            }else lane=retrieve(variant,candidates,trace,sourceOnly);
             for(int rank=0;rank<lane.size();rank++) {
                 Result r=lane.get(rank);int d=coordinates.get(r.ayah.surah+":"+r.ayah.number);
                 Result prev=best.get(d);
@@ -308,18 +383,19 @@ public final class SearchEngine {
         results.sort(RESULT_ORDER);
         trace.put("variants",variants.size());trace.put("candidates",candidates.size());trace.put("accepted",results.size());
         trace.put("rejected",Math.max(0,candidates.size()-results.size()));
+        if(sourceOnly)trace.put("recitation_source_only",1);
         if(longUser){trace.put("long_query",1);trace.put("source_windows",sourceWindows);}
         FragmentSearch.Report partial=null;
-        if(!longUser&&originals.size()==1&&originals.get(0).origin==Origin.USER&&intent.equals("TEXT")&&
+        if(!sourceOnly&&fragments!=null&&!longUser&&originals.size()==1&&originals.get(0).origin==Origin.USER&&intent.equals("TEXT")&&
             (results.isEmpty()||results.get(0).strength!=Strength.STRONG_TEXT))partial=fragments.search(originals.get(0).original);
         if(partial!=null){trace.put("fragments",partial.fragments.size());trace.put("fragment_matched_words",partial.matchedTokens);trace.put("fragment_query_words",partial.totalTokens);}
         int count=Math.min(Math.max(1,Math.min(6236,limit)),results.size());
         return new Response(raw,intent,new ArrayList<>(results.subList(0,count)),variants,trace,started,partial);
     }
-    private List<Result> retrieve(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace) {
+    private List<Result> retrieve(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean sourceOnly) {
         if(variant.spacingRepaired&&arabicOnly(variant.original))return retrieveArabicSpacing(variant,allCandidates,trace);
         List<String> originalHints=TextMatch.tokens(variant.retrievalText);
-        List<String> hints=MeaningSearch.requestTokens(originalHints);
+        List<String> hints=sourceOnly?originalHints:MeaningSearch.requestTokens(originalHints);
         boolean searchRequest=!hints.equals(originalHints);
         // Explicit instructions may also be quoted from a source. Preserve a complete literal
         // witness independently; only the additional request formulation omits scaffold words.
@@ -329,17 +405,17 @@ public final class SearchEngine {
         if(hints.isEmpty())return originalMatches;
         String retrievalText=searchRequest?String.join(" ",hints):variant.retrievalText;
         List<String> terms=searchRequest?Arabic.tokens(Arabic.tolerant(retrievalText)):Arabic.tokens(variant.tolerant);
-        List<String> focusedHints=MeaningSearch.focusTokens(hints);
+        List<String> focusedHints=sourceOnly?hints:MeaningSearch.focusTokens(hints);
         List<String> protectedJoined=new ArrayList<>();
         for(String term:new LinkedHashSet<>(TextMatch.tokens(variant.original)))
             if(WordSpacing.hasJoinedNegative(term,arabic.terms::containsKey,SearchEngine::cancelled))protectedJoined.add(term);
-        Pronunciation.Matcher pronunciation=new Pronunciation.Matcher(retrievalText);
-        List<String> sounds=Pronunciation.keys(pronunciation.query);
-        boolean pronunciationEligible=!hints.stream().anyMatch(term->TextMatch.negative(term)&&!Pronunciation.isNegation(term))&&!sounds.isEmpty()
+        Pronunciation.Matcher pronunciation=sourceOnly?null:new Pronunciation.Matcher(retrievalText);
+        List<String> sounds=sourceOnly?Collections.emptyList():Pronunciation.keys(pronunciation.query);
+        boolean pronunciationEligible=!sourceOnly&&!hints.stream().anyMatch(term->TextMatch.negative(term)&&!Pronunciation.isNegation(term))&&!sounds.isEmpty()
             &&sounds.size()>=Math.min(2,hints.size())&&sounds.size()>=hints.size()*.6;
-        boolean mixedScript=mixedScripts(hints);
+        boolean mixedScript=!sourceOnly&&mixedScripts(hints);
         if(variant.safe.codePointCount(0,variant.safe.length())<2)return Collections.emptyList();
-        Map<Integer,Double> lexical=arabic.rank(terms),meanings=gloss.rank(hints),
+        Map<Integer,Double> lexical=arabic.rank(terms),meanings=sourceOnly?Collections.emptyMap():gloss.rank(hints),
             phonetic=pronunciationEligible?sound.rank(sounds):Collections.emptyMap();
         Map<String,List<String>> arRepairs=new HashMap<>(),glossRepairs=new HashMap<>(),soundRepairs=new HashMap<>();
         Set<Integer> pool=new TreeSet<>(lexical.keySet());pool.addAll(meanings.keySet());pool.addAll(phonetic.keySet());
@@ -347,7 +423,10 @@ public final class SearchEngine {
             List<String> alternatives=mergeAlternatives(arabicWordForms(term,terms.size()>1),repairs(term,terms.size()>=2));
             arRepairs.put(term,alternatives);for(String w:alternatives)for(Posting p:arabic.terms.get(w))pool.add(p.doc);
         }
-        for(String term:new LinkedHashSet<>(hints)){
+        Map<String,List<String>> shortTranspositions=shortArabicTranspositions(terms);
+        for(List<String> alternatives:shortTranspositions.values())for(String word:alternatives)
+            for(Posting posting:arabic.terms.get(word))pool.add(posting.doc);
+        if(!sourceOnly)for(String term:new LinkedHashSet<>(hints)){
             List<String> alternatives=mergeAlternatives(
                 // Arabic source tokens keep their own occurrence accounting. Translating an
                 // Arabic token into another field would let one source occurrence satisfy a
@@ -358,14 +437,20 @@ public final class SearchEngine {
         }
         if(pronunciationEligible&&sounds.size()>=3)for(String term:new LinkedHashSet<>(sounds)){List<String> alternatives=spellingAlternatives(term,soundVocabulary,soundByLength,3,soundRepairCache);soundRepairs.put(term,alternatives);for(String word:alternatives)for(Posting p:sound.terms.get(word))pool.add(p.doc);}
         allCandidates.addAll(pool);trace.merge("arabic_bm25",lexical.size(),Integer::sum);trace.merge("gloss_bm25",meanings.size(),Integer::sum);trace.merge("phonetic",phonetic.size(),Integer::sum);
-        Map<String,Double> weights=weights(terms,arabic),hintWeights=weights(hints,gloss),mixedWeights=new HashMap<>();
+        Map<String,Double> weights=weights(terms,arabic),hintWeights=sourceOnly?Collections.emptyMap():weights(hints,gloss),mixedWeights=new HashMap<>();
         Map<String,List<String>> mixedRepairs=new HashMap<>();
         if(mixedScript)for(String term:hints){
             mixedWeights.put(term,Math.min(weights.getOrDefault(term,1.),hintWeights.getOrDefault(term,1.)));
             mixedRepairs.put(term,mergeAlternatives(arRepairs.getOrDefault(term,Collections.emptyList()),glossRepairs.getOrDefault(term,Collections.emptyList())));
         }
-        BitSet arabicEvidence=candidateCoverage(arabic,terms,arRepairs,mixedScript);
-        BitSet meaningEvidence=candidateCoverage(gloss,hints,glossRepairs,mixedScript);
+        Map<String,List<String>> retrievalRepairs=arRepairs;
+        if(!shortTranspositions.isEmpty()){
+            retrievalRepairs=new HashMap<>(arRepairs);
+            for(Map.Entry<String,List<String>> entry:shortTranspositions.entrySet())
+                retrievalRepairs.put(entry.getKey(),mergeAlternatives(arRepairs.getOrDefault(entry.getKey(),Collections.emptyList()),entry.getValue()));
+        }
+        BitSet arabicEvidence=candidateCoverage(arabic,terms,retrievalRepairs,mixedScript);
+        BitSet meaningEvidence=sourceOnly?new BitSet():candidateCoverage(gloss,hints,glossRepairs,mixedScript);
         // A posting proves whether a field can supply any literal or repaired token. Avoid
         // rebuilding positions for an unrelated full field on every live-search candidate.
         TextMatch noArabic=TextMatch.compare(terms,Collections.emptyList(),Collections.emptyMap(),weights);
@@ -380,13 +465,14 @@ public final class SearchEngine {
                 if(evidence!=null)out.add(spacingResult(d,evidence));
                 continue;
             }
-            TextMatch ar=arabicEvidence.get(d)?TextMatch.compare(terms,arabic.tokens.get(d),arRepairs,weights):noArabic;
+            Map<String,List<String>> attestedRepairs=adjacentArabicTranspositions(terms,arabic.tokens.get(d),arRepairs,shortTranspositions);
+            TextMatch ar=arabicEvidence.get(d)?TextMatch.compare(terms,arabic.tokens.get(d),attestedRepairs,weights):noArabic;
             TextMatch hint=meaningEvidence.get(d)?gloss.compare(d,hints,glossRepairs,hintWeights):noMeaning;
             TextMatch focused=focusedHints.equals(hints)||!meaningEvidence.get(d)?hint:gloss.compare(d,focusedHints,glossRepairs,hintWeights);
             TextMatch phone=pronunciationEligible?pronunciation.compare(pronunciationForms.get(d)):null;
             boolean exact=!variant.spacingRepaired&&Arabic.hasArabic(variant.original)&&phrase(safe.get(d),variant.safe);
             TextMatch chosen=ar;String reason="Arabic text overlap";double penalty=0;boolean meaning=false;
-            if(!ar.accepted||hint.accepted&&TextMatch.compareRank(hint,ar)<0){
+            if(!sourceOnly&&(!ar.accepted||hint.accepted&&TextMatch.compareRank(hint,ar)<0)){
                 chosen=hint;reason="Translation / source word meaning";penalty=.005;
                 meaning=hint.derived||MeaningSearch.usesConceptBridge(hints,gloss.tokens.get(d));
                 if(hint.derived)reason="Generated Hindi transliteration / translation retrieval; check the original source";
@@ -531,6 +617,55 @@ public final class SearchEngine {
         }
         return arabic&&other;
     }
+    /**
+     * Three-letter transpositions share no trigram (يمو / يوم). Only an unknown, unrepeated
+     * Arabic token gets this tiny vocabulary lookup; known short words and negatives retain
+     * their literal meanings. Candidate recall here is followed by per-source adjacency proof.
+     */
+    private Map<String,List<String>> shortArabicTranspositions(List<String> terms){
+        if(terms.size()<2)return Collections.emptyMap();
+        Map<String,Integer> counts=new HashMap<>();for(String term:terms)counts.merge(term,1,Integer::sum);
+        Map<String,List<String>> found=new HashMap<>();
+        for(int i=0;i<terms.size();i++){
+            cancelled();String term=terms.get(i);
+            if(term.length()!=3||counts.get(term)!=1||arabic.terms.containsKey(term)||TextMatch.negative(term)
+                    ||!term.codePoints().allMatch(cp->Character.isLetter(cp)&&Character.UnicodeScript.of(cp)==Character.UnicodeScript.ARABIC))continue;
+            if(!(i>0&&strongArabicNeighbor(terms.get(i-1)))&&!(i+1<terms.size()&&strongArabicNeighbor(terms.get(i+1))))continue;
+            List<String> alternatives=new ArrayList<>();
+            for(int at=0;at<2;at++){
+                char[] letters=term.toCharArray();char previous=letters[at];letters[at]=letters[at+1];letters[at+1]=previous;
+                String swapped=new String(letters);
+                if(!swapped.equals(term)&&!TextMatch.negative(swapped)&&arabic.terms.containsKey(swapped)&&!alternatives.contains(swapped))alternatives.add(swapped);
+            }
+            if(!alternatives.isEmpty())found.put(term,alternatives);
+        }
+        return found;
+    }
+    private boolean strongArabicNeighbor(String token){
+        return token.length()>=4&&!TextMatch.negative(token)&&arabic.terms.containsKey(token)
+            &&token.codePoints().allMatch(cp->Character.isLetter(cp)&&Character.UnicodeScript.of(cp)==Character.UnicodeScript.ARABIC);
+    }
+    /** The exact neighboring word must touch the repaired source word in the spoken order. */
+    private Map<String,List<String>> adjacentArabicTranspositions(List<String> query,List<String> source,
+            Map<String,List<String>> ordinary,Map<String,List<String>> transpositions){
+        if(transpositions.isEmpty())return ordinary;
+        Map<String,List<String>> result=ordinary;
+        for(int q=0;q<query.size();q++){
+            String term=query.get(q);List<String> alternatives=transpositions.get(term);if(alternatives==null)continue;
+            List<String> attested=new ArrayList<>();
+            for(int at=0;at<source.size();at++){
+                if((at&127)==0)cancelled();String candidate=source.get(at);if(!alternatives.contains(candidate))continue;
+                boolean left=q>0&&at>0&&strongArabicNeighbor(query.get(q-1))&&query.get(q-1).equals(source.get(at-1));
+                boolean right=q+1<query.size()&&at+1<source.size()&&strongArabicNeighbor(query.get(q+1))&&query.get(q+1).equals(source.get(at+1));
+                if((left||right)&&!attested.contains(candidate))attested.add(candidate);
+            }
+            if(!attested.isEmpty()){
+                if(result==ordinary)result=new HashMap<>(ordinary);
+                result.put(term,mergeAlternatives(ordinary.getOrDefault(term,Collections.emptyList()),attested));
+            }
+        }
+        return result;
+    }
     private List<String> arabicWordForms(String term,boolean context){
         if(term.length()<3||term.length()>128||TextMatch.negative(term))return Collections.emptyList();
         String key=(context?"context:":"single:")+term;List<String> cached=wordFormCache.get(key);if(cached!=null)return cached;
@@ -608,8 +743,13 @@ public final class SearchEngine {
         });
     }
     private static void indexByLength(Set<String> words,Map<Integer,List<String>> index){
-        for(String word:words)index.computeIfAbsent(word.length(),k->new ArrayList<>()).add(word);
-        for(List<String> bucket:index.values())Collections.sort(bucket);
+        cancelled();int count=0;
+        for(String word:words){
+            if((count++&127)==0)cancelled();
+            index.computeIfAbsent(word.length(),k->new ArrayList<>()).add(word);
+        }
+        for(List<String> bucket:index.values()){cancelled();Collections.sort(bucket);}
+        cancelled();
     }
     private static void addShortRepairs(String term,int max,Map<Integer,List<String>> byLength,Map<String,Integer> overlap,Map<String,Integer> distances){
         if(term.length()<4||term.length()>6)return;

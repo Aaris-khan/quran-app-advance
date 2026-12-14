@@ -35,9 +35,19 @@ public final class VoiceTranscript {
         public final long revision;
         /** Final state may change without new ordered retrieval text. The final still reaches the UI. */
         public final boolean retrievalChanged;
+        /** Previous committed endpoint, frozen when this utterance began; -1 after a reset or context gap. */
+        public final long previousUtteranceId;
+        /** The previous endpoint's actual primary, never a retrieval alternative or inferred source text. */
+        public final String previousPrimaryText;
+        /** A clipped endpoint cannot certify an exact source boundary even if its retained tail matches. */
+        public final boolean primaryTextTruncated, previousPrimaryTextTruncated;
+        /** True when the primary rolling search window has omitted any spoken history in this phrase. */
+        public final boolean primaryContextTruncated;
 
         private Update(String displayText, List<String> hypotheses, List<String> primaryContextHypotheses, List<String> utteranceHypotheses,
-                boolean isFinal, long utteranceId, long revision, boolean retrievalChanged) {
+                boolean isFinal, long utteranceId, long revision, boolean retrievalChanged,
+                long previousUtteranceId, String previousPrimaryText, boolean primaryTextTruncated,
+                boolean previousPrimaryTextTruncated, boolean primaryContextTruncated) {
             this.displayText = displayText;
             this.hypotheses = Collections.unmodifiableList(hypotheses);
             this.primaryContextHypotheses = Collections.unmodifiableList(primaryContextHypotheses);
@@ -46,6 +56,11 @@ public final class VoiceTranscript {
             this.utteranceId = utteranceId;
             this.revision = revision;
             this.retrievalChanged = retrievalChanged;
+            this.previousUtteranceId = previousUtteranceId;
+            this.previousPrimaryText = previousPrimaryText;
+            this.primaryTextTruncated = primaryTextTruncated;
+            this.previousPrimaryTextTruncated = previousPrimaryTextTruncated;
+            this.primaryContextTruncated = primaryContextTruncated;
         }
     }
 
@@ -53,6 +68,9 @@ public final class VoiceTranscript {
     private List<List<String>> committedAlternatives = new ArrayList<>(), prefixAlternatives = new ArrayList<>();
     private long currentId = -1, lastFinalAt = Long.MIN_VALUE;
     private long observedId = -1, discardedThroughId = -1, revision;
+    private long lastFinalId = -1, prefixFinalId = -1;
+    private String lastFinalPrimary = "", prefixFinalPrimary = "";
+    private boolean lastFinalTruncated, prefixFinalTruncated, committedTruncated, prefixTruncated;
     private boolean finalized;
     private String lastSignature = "";
     private List<String> lastQueries = Collections.emptyList();
@@ -61,6 +79,8 @@ public final class VoiceTranscript {
         committed.clear(); prefix.clear(); committedAlternatives.clear(); prefixAlternatives.clear(); currentId = -1;
         observedId = discardedThroughId = -1; lastQueries = Collections.emptyList();
         lastFinalAt = Long.MIN_VALUE; finalized = false; lastSignature = "";
+        lastFinalId = prefixFinalId = -1; lastFinalPrimary = prefixFinalPrimary = "";
+        lastFinalTruncated = prefixFinalTruncated = committedTruncated = prefixTruncated = false;
     }
 
     /** Null means an empty, duplicate, finalized, or stale callback caused no change. */
@@ -70,10 +90,14 @@ public final class VoiceTranscript {
         if (alternatives == null || utteranceId == currentId && finalized) return null;
         LinkedHashSet<String> clean = new LinkedHashSet<>();
         int inspected = 0;
+        boolean primaryTruncated = false;
         for (String alternative : alternatives) {
             if (++inspected > 32) break;
-            List<String> words = tokens(alternative);
-            if (!words.isEmpty()) clean.add(join(boundedTail(words, DISPLAY_TOKENS, DISPLAY_CHARS)));
+            BoundedUtterance bounded = boundedUtterance(alternative);
+            if (!bounded.text.isEmpty()) {
+                if (clean.isEmpty()) primaryTruncated = bounded.truncated;
+                clean.add(bounded.text);
+            }
             if (clean.size() == MAX_ALTERNATIVES) break;
         }
         if (clean.isEmpty()) return null;
@@ -82,14 +106,18 @@ public final class VoiceTranscript {
         if (utteranceId != currentId) {
             if (lastFinalAt != Long.MIN_VALUE && (now < lastFinalAt || now - lastFinalAt > CONTEXT_GAP_MS)) {
                 committed.clear(); committedAlternatives.clear();
+                committedTruncated = false;
+                lastFinalId = -1; lastFinalPrimary = ""; lastFinalTruncated = false;
             }
             prefix = new ArrayList<>(committed);
             prefixAlternatives = new ArrayList<>(committedAlternatives);
+            prefixTruncated = committedTruncated;
+            prefixFinalId = lastFinalId; prefixFinalPrimary = lastFinalPrimary; prefixFinalTruncated = lastFinalTruncated;
             currentId = utteranceId;
             finalized = false;
             lastSignature = "";
         }
-        String signature = (isFinal ? "F\n" : "P\n") + String.join("\n", clean);
+        String signature = (isFinal ? "F\n" : "P\n") + (primaryTruncated ? "T\n" : "U\n") + String.join("\n", clean);
         if (signature.equals(lastSignature)) return null;
         lastSignature = signature;
         ArrayList<String> utterances = new ArrayList<>(clean);
@@ -101,19 +129,26 @@ public final class VoiceTranscript {
             primaryQueries.add(join(boundedTail(combined, SEARCH_TOKENS, SEARCH_CHARS)));
         }
         if (best == null) return null;
+        List<String> primaryHistory = new ArrayList<>(prefix);
+        primaryHistory.addAll(tokens(utterances.get(0)));
+        boolean contextTruncated = prefixTruncated || primaryTruncated
+                || !primaryHistory.equals(boundedTail(primaryHistory, SEARCH_TOKENS, SEARCH_CHARS));
         String display = join(boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS));
         List<List<String>> beam = extendBeam(prefixAlternatives, utterances);
         ArrayList<String> retrieval = new ArrayList<>();
         for (List<String> context : beam) retrieval.add(join(boundedTail(context, SEARCH_TOKENS, SEARCH_CHARS)));
         if (isFinal) {
             committed = boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS);
+            committedTruncated = prefixTruncated || primaryTruncated || !primaryHistory.equals(committed);
             committedAlternatives = beam;
             lastFinalAt = now;
+            lastFinalId = utteranceId; lastFinalPrimary = utterances.get(0); lastFinalTruncated = primaryTruncated;
             finalized = true;
         }
         boolean changed = !retrieval.equals(lastQueries);
         lastQueries = new ArrayList<>(retrieval);
-        return new Update(display, retrieval, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, ++revision, changed);
+        return new Update(display, retrieval, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, ++revision, changed,
+                prefixFinalId, prefixFinalPrimary, primaryTruncated, prefixFinalTruncated, contextTruncated);
     }
 
     /** No final result means provisional words must not leak into the next utterance. */
@@ -130,6 +165,23 @@ public final class VoiceTranscript {
     public static String trailingQuery(String text, int maxWords) {
         int limit = Math.max(1, Math.min(SEARCH_TOKENS, maxWords));
         return join(boundedTail(tokens(text), limit, SEARCH_CHARS));
+    }
+
+    /** Shared provider-candidate identity: whitespace and display bounds match accept(). */
+    public static String boundedDisplayText(String text) {
+        return boundedUtterance(text).text;
+    }
+
+    private static final class BoundedUtterance {
+        final String text;
+        final boolean truncated;
+        BoundedUtterance(String text, boolean truncated) { this.text = text; this.truncated = truncated; }
+    }
+
+    private static BoundedUtterance boundedUtterance(String text) {
+        List<String> input = tokens(text);
+        List<String> bounded = boundedTail(input, DISPLAY_TOKENS, DISPLAY_CHARS);
+        return new BoundedUtterance(join(bounded), text != null && text.length() > MAX_INPUT_CHARS || !input.equals(bounded));
     }
 
     /**
@@ -190,12 +242,13 @@ public final class VoiceTranscript {
         }
         if (first > 0) {
             String preceding = words.get(first - 1);
-            if (preceding.length() <= NEGATION_CONTEXT_CHARS && negative(preceding)) result.add(0, preceding);
+            if (preceding.length() <= NEGATION_CONTEXT_CHARS && preserveBoundaryWord(preceding)) result.add(0, preceding);
         }
         return result;
     }
 
-    private static boolean negative(String original) {
+    /** Conservative window boundary context; ambiguous particles are not classified globally. */
+    static boolean preserveBoundaryWord(String original) {
         if (TextMatch.negative(Arabic.safe(original))) return true;
         List<String> normalized = TextMatch.tokens(original);
         if (normalized.size() != 1) return false;

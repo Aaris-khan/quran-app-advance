@@ -2,9 +2,11 @@ package com.aaris.quran.core;
 
 import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Search shadows only. Never pass any of these strings to the scripture renderer. */
 public final class Arabic {
+    private static final Pattern SEARCH_SPACES = Pattern.compile("\\s+");
     private Arabic() {}
     public static String safe(String input) {
         // Compatibility shaping/ligatures and copied bidi controls affect retrieval only.
@@ -19,7 +21,7 @@ public final class Arabic {
                 type == Character.COMBINING_SPACING_MARK) out.appendCodePoint(Character.toLowerCase(cp));
             else out.append(' ');
         });
-        return out.toString().trim().replaceAll("\\s+", " ");
+        return SEARCH_SPACES.matcher(out.toString().trim()).replaceAll(" ");
     }
     static boolean searchMark(int cp) {
         return (cp >= 0x610 && cp <= 0x61A) || (cp >= 0x64B && cp <= 0x65F) || cp == 0x670 ||

@@ -236,6 +236,17 @@ final class ContentStore implements AutoCloseable {
         try(Cursor c=db.rawQuery("SELECT * FROM word WHERE surface_key=? AND gloss_en=? AND ayah_id<>? ORDER BY id LIMIT 4",new String[]{w.surface,w.en,w.ayahId})){while(c.moveToNext())result.add(new Word(c,authoredHindi));}
         return result;
     }
+    /** Arabic reading positions need only the immutable source table, never translation packs. */
+    SearchEngine buildRecitationSearch(){
+        List<Ayah> rows=new ArrayList<>(6236);
+        try(Cursor c=db.rawQuery("SELECT id,surah,number,arabic,sha256,ordinal FROM ayah ORDER BY ordinal",null)){
+            while(c.moveToNext()){
+                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+                rows.add(ayah(c));
+            }
+        }
+        return SearchEngine.forRecitation(rows);
+    }
     SearchEngine buildSearch(TranslationStore translations) {
         Map<String,List<SearchEngine.HintField>> meanings=translations==null?Collections.emptyMap():translations.searchFields();
         List<SearchEngine.Document> rows=new ArrayList<>();

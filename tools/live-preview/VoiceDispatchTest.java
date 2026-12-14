@@ -15,6 +15,7 @@ import android.widget.CheckBox;
 import android.widget.TextView;
 import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.SearchEngine;
+import com.aaris.quran.core.UnifiedQuery;
 import com.aaris.quran.core.VoiceDispatchQueue;
 import com.aaris.quran.core.VoiceTranscript;
 import java.lang.reflect.Field;
@@ -71,6 +72,7 @@ public final class VoiceDispatchTest {
             if(worker!=null){workers.add(worker);worker.shutdownNow();}
         }
         for(ExecutorService worker:workers)assertTrue("Test-owned worker stopped",worker.awaitTermination(15,TimeUnit.SECONDS));
+        app.main.removeCallbacksAndMessages(null);
         if(app.audio!=null)app.audio.close();
         if(app.hadith!=null)app.hadith.close();
         if(app.translations!=null)app.translations.close();
@@ -120,6 +122,139 @@ public final class VoiceDispatchTest {
             assertEquals("Q:1:2",((SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0)).ayah.id);
             assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
             invoke(activity,"stopVoice");
+        }
+    }
+
+    @Test public void coldSourcePreviewKeepsLiveQueueMovingAndFullResultsUseTheLatestQuery() throws Exception {
+        // Hold only shared preparation. Real source retrieval, speech callbacks, rendering
+        // and the eventual full multilingual constructor all remain active production code.
+        try(WorkerBlock preparation=new WorkerBlock(app.searchIndexWorker,120);
+                ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            for(String[] phrase:new String[][]{{"الحمد لله رب العالمين","Q:1:2"},{"اهدنا الصراط المستقيم","Q:1:6"}}){
+                Bundle partial=new Bundle();partial.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
+                    new ArrayList<>(Collections.singletonList(phrase[0])));
+                provider.triggerOnPartialResults(partial);pump(15);
+                await(()->firstQuran(activity,phrase[1])&&!queue.isBusy()&&!queue.hasPending()
+                    &&field(activity,"searchTimeout")==null,45);
+                assertEquals(phrase[0],((EditText)field(activity,"searchField")).getText().toString());
+                assertNull("Preview does not wait for the held multilingual constructor",app.search);
+                assertTrue(app.searchIndexPreparing());
+                assertNotNull("Exactly the current round continues waiting for full results",field(activity,"searchIndexReadyCheck"));
+                assertTrue(((String)field(activity,"renderedSearchSummary")).contains("More languages are preparing"));
+                SearchEngine.Result result=(SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0);
+                assertEquals(app.content.ayah(phrase[1]).arabic,result.ayah.arabic);
+            }
+            Bundle reference=new Bundle();reference.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
+                new ArrayList<>(Arrays.asList("2:255","two fifty five")));
+            provider.triggerOnPartialResults(reference);pump(15);
+            await(()->firstQuran(activity,"Q:2:255")&&!queue.isBusy()&&!queue.hasPending()
+                &&field(activity,"searchTimeout")==null,30);
+            assertNull("A mixed reference/free-text hypothesis must still resolve its direct source while cold",app.search);
+            // Readiness is background preparation, not an unbounded active query or a busy
+            // speech ticket. Advancing past the unchanged20s query deadline preserves it.
+            pump(21000);
+            assertTrue(firstQuran(activity,"Q:2:255"));
+            assertFalse(((TextView)field(activity,"searchStatus")).isClickable());
+            assertFalse(queue.isBusy());
+
+            // Typed ALL keeps its honest cross-corpus ranking: exact Hadith quotations can
+            // fill the page before a source-normalized Quran match. The available corpus
+            // must remain discoverable even while only shared preparation is outstanding.
+            ((EditText)field(activity,"searchField")).setText("الحمد لله رب العالمين");pump(150);
+            await(()->field(activity,"searchTimeout")==null
+                &&findText(activity.getWindow().getDecorView(),"Show Quran matches")!=null,30);
+            assertNull(app.search);
+            TextView quran=findText(activity.getWindow().getDecorView(),"Show Quran matches");
+            assertNotNull(quran);quran.performClick();
+            await(()->firstQuran(activity,"Q:1:2")&&field(activity,"searchTimeout")==null,30);
+            // The selected scope and a different-language query supersede both previews.
+            ((EditText)field(activity,"searchField")).setText("parents kindness");pump(150);
+            assertEquals(UnifiedQuery.QURAN,field(activity,"searchScope"));
+            preparation.release();
+            await(()->app.readySearchIndex()!=null&&field(activity,"searchCancellation")==null
+                &&firstQuran(activity,"Q:17:23"),90);
+            assertEquals("parents kindness",((EditText)field(activity,"searchField")).getText().toString());
+            assertNull(field(activity,"searchIndexReadyCheck"));
+            assertFalse(((String)field(activity,"renderedSearchSummary")).contains("preparing"));
+            assertEquals(app.content.ayah("Q:17:23").arabic,
+                ((SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0)).ayah.arabic);
+        }
+    }
+
+    @Test public void failedColdPreparationKeepsSourceAndExplicitRetryCannotResurrectClosedSearch() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");
+            View quran=findDescription(activity.getWindow().getDecorView(),"Quran");assertNotNull(quran);quran.performClick();
+            // A real unavailable translation pack is allowed to fail full search, while
+            // the independent original Arabic source remains usable and unchanged.
+            app.translations.close();
+            ((EditText)field(activity,"searchField")).setText("الحمد لله رب العالمين");pump(150);
+            await(()->firstQuran(activity,"Q:1:2")&&field(activity,"searchCancellation")==null
+                &&((TextView)field(activity,"searchStatus")).isClickable(),45);
+            assertNotNull(app.searchIndexError());assertNull(app.search);assertFalse(app.searchIndexPreparing());
+            assertNull(field(activity,"searchIndexReadyCheck"));
+            String failure=app.searchIndexError();pump(21000);
+            assertEquals("A poll or passive warmup cannot retry a failed build",failure,app.searchIndexError());
+            assertFalse(app.searchIndexPreparing());assertTrue(firstQuran(activity,"Q:1:2"));
+
+            app.translations=new TranslationStore(app);
+            ((TextView)field(activity,"searchStatus")).performClick();pump(150);
+            await(()->app.searchIndexPreparing()||app.readySearchIndex()!=null,10);
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},25,32);pump(30);
+            assertFalse((Boolean)field(activity,"searching"));
+            assertNull(field(activity,"searchIndexReadyCheck"));assertNull(field(activity,"searchCancellation"));
+            await(()->app.readySearchIndex()!=null,90);pump(500);
+            assertFalse("A late shared index cannot reopen a search after manual navigation",(Boolean)field(activity,"searching"));
+            assertEquals(25,field(activity,"readerSurah"));
+            assertNull(field(activity,"searchIndexReadyCheck"));
+            assertNull(app.searchIndexError());
+        }
+    }
+
+    private static boolean firstQuran(MainActivity activity,String id)throws Exception{
+        List<?> hits=(List<?>)field(activity,"quranHits");
+        return !hits.isEmpty()&&id.equals(((SearchEngine.Result)hits.get(0)).ayah.id);
+    }
+
+    @Test public void readerShowsProviderPrimaryImmediatelyWhileLookupWaitsAndSpansRemainAlternatives() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},1,2);pump(30);
+            invoke(activity,"voiceSearch");readyProvider();
+            String source=app.content.ayah("Q:1:2").arabic;
+            QuranText verse=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get("Q:1:2");
+            String primary="الحمد لله رب العلمين",alternative="الحمد لله رب العالمين";
+            Bundle partial=new Bundle();
+            partial.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,new ArrayList<>(Collections.singletonList(primary)));
+            partial.putParcelableArrayList(SpeechRecognizer.RESULTS_ALTERNATIVES,new ArrayList<>(Collections.singletonList(
+                new android.speech.AlternativeSpans(Collections.singletonList(new android.speech.AlternativeSpan(
+                    primary.indexOf("العلمين"),primary.length(),Collections.singletonList("العالمين")))))));
+            VoiceDock dock=(VoiceDock)field(activity,"voiceDock");
+            try(WorkerBlock block=new WorkerBlock((ExecutorService)field(activity,"voiceWorker"))){
+                Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnPartialResults(partial);pump(15);
+                assertEquals("Heard text is responsive even under source-worker backpressure",primary,field(activity,"voiceHeardText"));
+                TextView heard=(TextView)field(dock,"heard");
+                assertTrue(heard.getText().toString().contains("Hearing: "+primary));
+                assertEquals("The recognizer cannot rewrite the displayed Quran",source,verse.getText().toString());
+                assertFalse((Boolean)field(activity,"voiceHeardFinal"));
+                block.release();
+            }
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            await(()->!queue.isBusy()&&!queue.hasPending(),45);
+            assertTrue("Provider span wording reaches bounded retrieval hypotheses",((List<?>)field(activity,"voiceHypotheses")).contains(alternative));
+            assertEquals(primary,field(activity,"voiceHeardText"));
+            assertEquals(source,verse.getText().toString());
+            Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnResults(partial);pump(15);
+            assertTrue("Finality is visible without replacing the primary",(Boolean)field(activity,"voiceHeardFinal"));
+            assertEquals(primary,field(activity,"voiceHeardText"));
+            invoke(activity,"stopVoice");
+            assertEquals("",field(activity,"voiceHeardText"));
+            assertEquals("",((TextView)field(dock,"heard")).getText().toString());
         }
     }
 
@@ -502,8 +637,11 @@ public final class VoiceDispatchTest {
     private static final class WorkerBlock implements AutoCloseable {
         final CountDownLatch exit=new CountDownLatch(1);final Future<?> future;
         WorkerBlock(ExecutorService worker)throws Exception{
+            this(worker,45);
+        }
+        WorkerBlock(ExecutorService worker,int seconds)throws Exception{
             CountDownLatch entered=new CountDownLatch(1);
-            future=worker.submit(()->{entered.countDown();try{exit.await(45,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}});
+            future=worker.submit(()->{entered.countDown();try{exit.await(seconds,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}});
             assertTrue("Real worker accepted the backpressure fixture",entered.await(30,TimeUnit.SECONDS));
         }
         void release(){exit.countDown();}

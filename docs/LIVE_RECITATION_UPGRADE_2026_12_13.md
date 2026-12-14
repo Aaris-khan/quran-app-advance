@@ -1,0 +1,567 @@
+# Live recitation and search reliability
+
+Baseline: `c5022e8` (the previously merged search upgrade). Work started on
+13 December 2026 at 22:48:44 IST. This change improves the Android speech-session
+integration and the source-grounded matching that follows it. It does not install
+a new acoustic model, identify a speaker, or grade tajwid or pronunciation.
+
+## Reader behavior
+
+The microphone dock now shows a small input-level meter and a separate, labelled
+preview of the provider's current words while following Arabic. Provisional
+words are labelled “Hearing”; a final is labelled “Heard”. An accepted reader
+coordinate is identified separately. The Quran/Hadith view continues to contain
+the original source text, with an independent paint-only word marker.
+
+The preview updates before a source lookup completes. It is bounded to the recent
+utterance and does not resize or rewrite the scripture. The compact view may
+ellipsize long recognized text. Voice options expose the current bounded preview
+on demand. Neither the preview nor the focusable options label announces every
+partial through a TalkBack live region. The input meter uses only the provider's
+RMS callbacks, expires stale level data, and stops on suspension or Stop. It is
+not a recording, waveform analysis, or a recognition-confidence percentage.
+
+An explicit change between spoken search and Arabic following starts a separate
+phrase. The old request is invalidated before cancellation; a fresh request
+normally rearms after 300 ms. Previously a correctly spoken new reference such
+as `2:255` could acquire the preceding recitation as an unwanted prefix. Direct
+Search navigation and the Voice options menu now share this boundary. The
+existing provider choice and permission are preserved. The configured automatic
+search language policy is re-evaluated, so an Arabic-base automatic search does
+not accidentally leave automatic language switching enabled during fixed Arabic
+following. Ordinary automatic word/ayah following does not restart capture.
+
+An explicit ayah/page or Hadith passage change also invalidates the preceding
+speech request before the new source opens. Late callbacks cannot refill the old
+words or pull the reader back after its manual-navigation grace period. An
+ordinary appearance/layout rebuild, scrolling and an automatic source advance
+keep their existing request. This distinction is covered by the real Activity
+lifecycle tests.
+The same phrase boundary applies when opening a source from spoken search or
+pressing Back from search: the selected voice mode and microphone switch remain
+on, and only words from the new request can open another search.
+
+Accepted speech also keeps its own bounded, deferred source while manual scrolling
+or a passage change gives the visible reader its existing grace period. Previously,
+speaking 92:15, 92:16 and 92:17 immediately after selecting 92:15 left the next lookup
+anchored to the still-held display; an actual Activity regression stopped at 92:16.
+Subsequent lookups now use the already accepted source while the visible highlight,
+scroll and saved checkpoint wait for the grace period to end. Manual changes,
+mode changes, backgrounding and Stop clear the deferred source with the existing
+cancellation generation. A posted Hadith render target also checks that generation
+before applying, so it cannot restore a cursor cleared by a newer action.
+
+## Smaller source-only candidate retrieval
+
+The global Quran fallback used by the reader now calls
+`QuranApp.recitationSearchIndex().searchRecitation(...)`. This lane uses original
+Arabic postings and the existing bounded spelling/spacing safeguards. It does
+not let translation, generated Hindi, pronunciation or conversational request
+scaffolding displace the source candidates in the reader's small result list.
+Each candidate still has to pass independent source-word alignment, ambiguity,
+continuity and changed-evidence gates before the reader moves.
+
+This fixes a reproduced ranking failure in which twenty-one matching translation
+fields displaced the relevant Uthmani Arabic source beyond a sixteen-candidate
+reader budget. Ordinary multilingual search retains its existing lanes.
+
+Cold following can construct a smaller index from the 6,236 immutable ayah rows
+without waiting for translation/gloss loading. It has its own lock and temporary
+cache; an already completed general index is reused, and completion of the general
+index releases the temporary cache. Cancellation never publishes a partial index.
+The lightweight index also omits the separate mixed-quotation fragment index,
+which source following does not consume. A global one-word guess is skipped
+because it cannot pass the distant-follow gate; local short/one-word ayah
+continuations are still checked first.
+
+## Ordinary search while the full index prepares
+
+A cold ordinary Arabic query exposed a separate integration problem: its query
+worker could spend the active search timeout constructing the full multilingual
+index. The query was cancelled even though a separate warm-up later completed
+the same index. Source following and the microphone session were still healthy,
+but the cancelled search did not acquire those later results.
+
+The Application now owns one shared full-index preparation attempt on a dedicated
+worker. Readiness, preparation status and failure are nonblocking snapshots;
+reading them never starts another attempt. A completed index is published as a
+whole and reused. The Application retains no Activity completion listener.
+Each active search owns one readiness polling callback, removed when the query
+is cancelled, replaced, navigated away from, or destroyed.
+
+During cold preparation, ordinary search can show original Arabic source matches
+from the smaller index. The caption says “Quran text matching is ready. More
+languages are preparing…” Coverage and ranking remain provisional while the
+full index prepares; the displayed original Arabic text is unchanged. Valid exact references use the source store directly, including a valid
+reference accompanied by non-reference recognition alternatives. Non-Arabic
+free-text alternatives are skipped by this preview; they still run through the
+ordinary multilingual engine when it is ready. An empty source preview is not
+a conclusion that the full query has no matches. Hadith results can complete
+independently, and the final Quran lane still uses the full ordinary search engine.
+
+The active twenty-second timeout remains in force while preview lookup, Hadith
+lookup or result rendering is unfinished. Only after that work settles can a
+round waiting solely for shared index preparation pause its query timer and
+release its live-speech dispatch ticket. New recognized words can then start
+another query without waiting for the full index. Once the index is ready,
+the current round starts its full query with a fresh twenty-second timeout.
+
+Cancelling a query cancels its preview, query and rendering work, but does not
+interrupt the Application's shared preparation. Generation and cancellation
+checks prevent older rounds from restoring results after navigation or a new
+query. If full results arrive while a preview is being rendered, the superseded
+visual snapshot is discarded before its result and selection identities publish.
+Displayed source text, source coordinates and retrieval provenance remain attached
+to the actual returned records throughout.
+
+A preparation failure clears the pending state without publishing a partial
+index. Available source matches are retained with a retry message. Status polling
+does not retry, and automatic warm-up does not repeatedly restart a failed build.
+An explicit new query or retry may request a new shared attempt. Failure of the
+full query or its rendering also retains the existing actionable retry behavior.
+These semantics separate cancellable search work from reusable preparation;
+they do not remove timeouts from active queries.
+
+### Contextual short-word typing repair
+
+The installed-corpus query `يمو الدين` previously missed `يوم الدين` in 1:4.
+An unknown three-letter Arabic adjacent transposition can now be considered when
+an exact neighboring word touches it in the same source order. Known words,
+protected negative particles, duplicate typo occurrences, reversed neighbors and
+distant neighbors are excluded from this new path. The input, source and repair
+provenance remain separate; this is a bounded retrieval aid, not a root stemmer or
+a declaration that the user's spelling is wrong.
+
+## Following segmented or ambiguous speech
+
+The controller already accepts ordinary partial/final callbacks and supported
+segment callbacks. The source proof now also recognizes a short complete ayah
+assembled from consecutive provider utterances when the full primary rolling
+source remains available. This fixes the reproduced split reading of 92:15
+followed by 92:16. Normalization-only punctuation or vowel-mark changes in a final
+do not invalidate the proof, while a changed negative or different normalized
+word does. A short last segment cannot stand in for the entire prior source when
+deciding that old context was consumed.
+
+The next ayah may itself span several endpoints, including a one-word first
+segment. One endpoint may also grow across consecutive complete ayahs when its
+actual primary and rolling context retain the exact, untruncated prefixes already
+confirmed. A complete-looking partial may shorten to a literal finalized prefix
+and resume with the missing words. The tracker retains bounded rollback evidence
+for that endpoint instead of treating the provisional completion as irrevocable.
+
+Reordering the same N-best set does not count as new evidence for another movement.
+It may certify a source already accepted for that exact evidence set when the
+actual primary now supplies its whole text. Alternatives cannot certify a source
+that the primary did not complete. Silent/no-match requests may consume request
+IDs; the next spoken endpoint still has to identify the actual preceding committed
+primary and its exact words. Skipped spoken endpoints, stale revisions, clipped
+negative corrections and a context gap over five seconds remain guarded.
+
+The dispatch queue therefore includes the endpoint IDs, current utterances,
+previous actual primary and truncation flags in its follow-mode identity. An
+identical rolling tail can carry different chronological evidence. Finality and
+revision alone still do not trigger duplicate retrieval, and ordinary search-mode
+deduplication is unchanged. The transcript retains one previous final; the tracker
+holds at most five bounded context references, with no linked history.
+
+Follow dispatch also preserves up to three pending finalized endpoints in arrival
+order, plus one coalesced newest partial and one active lookup. Previously, when
+the lookup for 92:15 was still running, final results for 92:16 and 92:17 could
+replace each other before 92:16 was checked. Its missing proof correctly prevented
+the tracker from continuing. The bounded final queue keeps that actual intervening
+evidence; same-endpoint corrections replace their pending entry and same-evidence
+partials/finals still avoid duplicate retrieval. Search keeps its existing
+newest-only dispatch behavior. Overflow drops the oldest pending final without
+rewriting the surviving updates' previous-final identity or text. Missing proof
+therefore remains a reason to wait; no source-match threshold has been relaxed.
+The live heard-text preview remains current while these ordered lookups finish.
+
+The reader's ten-word tail and the tracker's own twenty-four-word limit must not
+discard retained adjacent negative/context words. A leading context witness
+requires its own source occurrence, including ambiguous `ما`, without changing
+the general search engine's semantic treatment of that word. Tests cover both
+the real ten-word path and the longer defensive cutoff, positive-only sources,
+source-attested controls and an archived 93:3 to 93:4 continuation.
+
+The candidate comparator is now transitive. Continuity preference is applied
+within identical strongest passage evidence, and every close competing source
+is checked. A second copy of the leading passage can no longer occupy runner-up
+and hide a different, equally plausible third candidate. Ambiguous recognition
+therefore waits for more evidence instead of moving to an arbitrary source.
+
+These changes do not certify arbitrary long-ayah segmentation, tajwid, phonemes,
+reciter identity, or religious correctness. Repeated/shared wording may still
+require more speech or an explicitly chosen reader location.
+
+A separate installed-corpus probe sampled 100 canonical adjacent-ayah pairs from
+2,414 eligible short pairs using the real twelve-plus-four local candidate windows
+and the reader's ten-word tails. All 100 whole-endpoint controls advanced, and all
+268 split variants and 268 cumulative-growth variants matched those controls.
+The probe exposed a thirteen-word predecessor in 71:21 to 71:22 that the ordinary
+ten-word tail could not certify. Current/canonical-next local candidates now have
+an additional whole-primary check for two to twenty-four source words. It requires
+the entire untruncated actual primary context to equal the full original source;
+prefix noise, negatives, changed words, unknown history and secondary alternatives
+cannot supply this proof. Global retrieval keeps its existing ten-word queries.
+This sample measures source-following behavior, not microphone recognition accuracy.
+
+### Starting with a first ayah's body
+
+The stored first ayah usually includes an unnumbered four-word Bismillah before
+its body. Reading only the body could locate that source without certifying its
+completion. The resulting missing boundary proof became visible when earlier
+recognized words included negatives: a body-only reading of 90:1 stalled before
+90:2, and a body-only start at 112:1 advanced through 112:3 but stalled before
+112:4. Complete-header controls did not have those stalls.
+
+An already fully matched body can now provide its own completion witness. This
+exception requires ayah 1 outside surahs 1 and 9, the exact normalized four-token
+Bismillah at the start of the stored source, and an exact match covering every
+body word through the source end. The accepted source must be the current or
+canonical-next ayah. Its entire actual primary rolling transcript must equal the
+body, and current-primary, previous-primary and rolling-context truncation flags
+must all be false.
+
+The witness contains only the recognized body; it does not pretend that the
+header was spoken or remove it from the Quran view. Original source offsets,
+vowel marks and the complete stored text remain intact. Missing body words,
+changed or added negatives, arbitrary skipped prefixes, secondary-only matches
+and unknown earlier history cannot supply this proof. A changed final can revoke
+an earlier provisional completion through the existing revision checks. The
+existing local singleton-body rule also applies without granting distant
+one-word jumps.
+
+Body witnesses are bounded to twenty-four words, but this change does not widen
+the ordinary ten-word retrieval tail. It certifies already fully matched bodies;
+it does not establish arbitrary longer first-ayah or incomplete-body segmentation.
+The native fixture now includes the 90:1-to-90:2 and complete 112:1-to-112:4
+body-only flows with canonical source and word-offset assertions. These flows
+passed both their standalone native regression and every complete matrix in the
+final 90-minute endurance run recorded below.
+
+## Speech service recovery and optional alternatives
+
+Support inspection errors now follow the same permission and recovery rules as
+recognition errors. Permission denial and a synchronous `SecurityException`
+cannot fall through into capture. Rate limiting waits for its existing backoff;
+service failure can reach a phone provider only under the user's existing policy.
+Unavailable optional support inspection still allows ordinary recognition.
+
+Three consecutive sub-second empty/no-match requests without observed speech
+trigger bounded retry instead of a permanent rapid restart loop. Real speech,
+ordinary silence and valid recognition retain normal warm reuse. Empty final
+callbacks no longer count as successful recognition. Installed language tags are
+canonicalized before both selected-model lookup and automatic switching.
+
+Source-index construction also observes cooperative cancellation during vocabulary
+and Arabic-form construction. The local Hindi alignment loader checks interruption
+during asset reads, clause/verse processing and nested values in Android's existing
+JSON parser. Interrupted work cannot publish a partial Hindi cache entry or search
+index. Real-store tests interrupt the Surah 2 load, confirm a clean 286-row retry,
+and compare the complete guarded-parser output with the standard parser.
+
+On Android 14/API 34 and later, provider-supplied `RESULTS_ALTERNATIVES` spans can
+supply additional hypotheses when the whole-result list leaves room. The app
+keeps the primary result and provider ordering, caps the complete candidate set
+at five, and applies at most one provider span per added candidate. It does not
+combine unrelated span guesses or substitute a Quran search winner into the
+heard text. Bounds, Unicode boundaries, malformed optional parcels, duplicates
+and protected negative occurrences are checked. Candidate identity uses the
+same whitespace/display bounds as `VoiceTranscript`, so five whitespace copies
+cannot hide a genuinely different sixth provider result. Older devices retain
+the ordinary whole-result path.
+
+The Android 13/API 33 compatibility fixture runs with both an actual API 33 host
+framework and its instrumented sandbox. It asserts that the API 34 speech-span
+classes are absent before exercising whole-result extraction and the controller's
+start, partial, final and Stop flow. This prevents a newer host classpath from
+silently making an older-device test look successful.
+
+Android documents these span alternatives, confidence values, biasing strings
+and language controls as optional/provider-dependent. There is no new audio
+upload, stored recording, paid API or model download in this change. On-device
+only remains a strict provider policy; an allowed phone speech service may use
+its own network service, as the existing choice explains.
+
+## Measured engineering sample
+
+The following warm-query measurements are an earlier implementation checkpoint,
+not timings of the final progressive-search UI. They use the host JVM and
+installed-corpus engineering queries, not a phone microphone or an acoustic
+benchmark. The warm comparison
+alternated lane order, with two warmups and five measured rounds per lane.
+
+| Arabic query | General search median | Source-only median |
+| --- | ---: | ---: |
+| Bismillah | 463 ms | 62 ms |
+| `قل هو الله احد` | 449 ms | 103 ms |
+| `الحمد لله رب العالمين` | 608 ms | 91 ms |
+| `اهدنا الصراط المستقيم` | 41 ms | 16 ms |
+| Ayat al-Kursi opening | 3,100 ms | 690 ms |
+
+Before the string-sharing change below, separate post-GC construction probes
+showed that the lightweight index retained about
+19.96 MiB and took 6.44 seconds, versus 147.02 MiB and 26.60 seconds for the probe's
+general index. The general probe uses the archived corpus harness; its combined
+translation fields do not reproduce every generated Hindi/gloss field of the
+native application. These figures are comparisons within that harness, not the
+app's total heap footprint or promises of device timing. Native integration tests
+also exercise the real production stores and their field boundaries.
+After string sharing, a fresh source-only run with a 128 MiB host heap retained
+16.82 MiB and constructed in 7.72 seconds. That later run occurred under a different
+shared-host load and is not a cold-start speed comparison.
+
+### Retained full-index storage
+
+A separate production-shaped probe includes all 350,480 translation/gloss fields,
+including generated Hindi fields. The general index contained 2,008,078 gloss
+token occurrences but only 50,222 distinct normalized words. Its construction now
+shares equal immutable strings within each index, preserves every positional
+occurrence and field/provenance bit, and releases its temporary vocabulary when
+construction completes. It does not use a process-wide intern pool.
+
+At the storage-sharing checkpoint, with a 384 MiB host JVM limit, the baseline
+retained 184.81 MiB after GC and the changed implementation retained 86.76 MiB:
+approximately 98.05 MiB (53%) less in this
+index probe. A digest of every ordered token, field boundary, generated flag,
+source coordinate, original text and source hash was identical, as was a separate
+fourteen-query result digest. Construction was 33.03 versus 33.19 seconds in these
+runs; this supports a retained-storage improvement, not a cold-start speed claim.
+The deterministic regression also fails against the original storage strategy
+and verifies that shared words never merge source and generated evidence. A
+mid-count interruption probe aborts within the next 128-token cancellation check.
+
+### Construction allocation and the temporary field cache
+
+A later controlled pair used the same production-shaped fields and a 384 MiB
+host JVM limit, with native timing work paused. Both sides already include the
+string-sharing change above. This follow-up reuses compiled constant regexes with
+the same patterns, flags and operation order, creating a fresh matcher for each
+call. It also caches exact raw short-field normalization results only while an
+individual index is being built.
+
+The temporary LRU retains at most 4,096 entries. Each cached key has at most 96
+UTF16 characters, and each cached value has at most 32 tokens and 192 normalized
+UTF16 characters including spaces. Longer or more expansive fields are indexed
+in full through the existing uncached path. Reusing token values never combines
+fields: every source and generated field keeps its own positions and evidence
+flags. The cache is released by `finish()` before the completed index is
+published. These are explicit storage bounds, not a measured byte-level peak
+memory guarantee.
+
+| Controlled host measurement | Baseline | Optimized |
+| --- | ---: | ---: |
+| Constructor elapsed time | 13.897 seconds | 14.104 seconds |
+| Constructor thread allocation volume | 2,453.70 MiB | 1,359.90 MiB |
+| Finished retained heap after GC | 86.82 MiB | 86.74 MiB |
+
+The constructor allocated 1,093.80 MiB less temporary memory, a 44.58% reduction
+in allocation volume. This counter totals allocations during construction; it
+does not measure peak heap use. Finished retention remained approximately
+86.7 MiB, and the elapsed-time pair did not demonstrate a construction speedup.
+The short warm-query sample also does not establish a steady-state query-speed
+improvement. These figures are separate from the earlier 184.81-to-86.76 MiB
+retained-storage checkpoint, and neither comparison is a phone timing or device
+memory claim.
+
+Focused validation completed 165 storage/normalization controls, including cache
+reuse, eviction, release, size limits, oversized-field preservation and distinct
+source/generated boundaries. A separate old/new comparison produced identical
+UTF16 outputs for 2,066 fixed and seeded Unicode inputs across eight
+normalization/pronunciation methods. The full ordered-token, field-boundary,
+generated-flag and source digest also remained identical, as did the separate
+fourteen-query result digest. These completed focused checks do not substitute
+for the integrated core, native and elapsed-time endurance runs below.
+
+## Verification record
+
+The final application and test snapshot is commit
+`b591dd66e82003449019b35c9d56b25a22337b36`, based on `c5022e8`. All **126** frozen
+source, test and configuration input hashes were rechecked after the complete
+suite and were unchanged. The validation manifest was recorded at
+`/tmp/quran-voice-upgrade/final-verification-inputs-b591dd6.json`; its combined
+input digest is
+`6919c57a768093c3d3538bc1ddfdf3e5bd9bad634e492b2085e63bbc5af0d1f5`.
+A documentation-only follow-up records the completed results below.
+
+### Core, content and Android compilation
+
+The final `tools/check.py` run passed **53,258 core checks**, the complete content
+integrity checks, official API35 resource/manifest linking and Java compilation.
+It verified all **6,236 ayahs**, **77,881 word ranges**, and the existing
+**31,180 translation texts/footnotes**. Quran, Hadith and translation source
+content was not changed. Corpus checks include 32 positive retrieval cases,
+20 absent queries, 6,122 within-surah transitions, 64 literal co-occurrences and
+six source-only regressions. These are source/search checks, not an acoustic
+recognition score.
+
+Official SDK D8 also passed with `--min-api 26` on the final production app/core
+classes and generated resources: **68 production Java files, 216 classes,
+913,844 bytes of DEX038**, with no D8 warnings. DEX SHA-256:
+`8945af5f3652cb3a109e69c655a912bc715374939550ba324bf51e365103faad`.
+The input digest was unchanged before and after verification. This verifies
+resource/Java/DEX compilation; it is not an APK, signing, installation, Gradle
+lint or physical-device result.
+
+### Complete Android integration suite
+
+All **14 native test families / 121 JUnit tests passed** on the frozen snapshot.
+The runner exited with code **0**, including test-owned worker and source-copy
+cleanup. These tests drive the actual Activity, controller and source workers in
+Robolectric, including native graphics; speech-provider callbacks are simulated.
+
+| Test family | Tests | Result |
+| --- | ---: | --- |
+| VoiceDockLayoutTest | 4 | PASS |
+| PreviewKeyboardTest | 1 | PASS |
+| VoiceLifecycleTest | 11 | PASS |
+| ReaderFollowTest | 7 | PASS |
+| VoiceLegacyCompatibilityTest | 4 | PASS |
+| ColdRecitationIndexTest | 7 | PASS |
+| VoiceResultCandidatesTest | 9 | PASS |
+| VoiceRecoveryTest | 32 | PASS |
+| VoiceDispatchTest | 16 | PASS |
+| HadithSnippetTest | 9 | PASS |
+| SmartSearchUiTest | 14 | PASS |
+| SearchPaginationTest | 2 | PASS |
+| SearchSoakTest | 1 | PASS |
+| VoiceSoakTest | 4 | PASS |
+
+The earlier four-case focused integration run also passed the held cold-index
+preview/full-query flow, failed preparation with explicit retry, first-ayah body
+continuations and one complete short voice matrix. That short matrix lasted
+71.2 real seconds, with 28 finals and 43 capture requests. Its 194.1 MiB final
+host reading versus 201.1 MiB baseline is a separate short-run observation, not
+the long-run memory result below.
+
+### Completed elapsed-time voice endurance
+
+The requested **5,400 seconds** completed as **5,437.7 real elapsed seconds**
+(**90 minutes 37.7 seconds**), finishing the final complete matrix. The sustained
+method ran from **14 December 2026, 01:23:06 to 02:53:44 IST**. Its enclosing
+four-test family completed in **5,526.841 seconds** and ended `OK (4 tests)`;
+the complete runner subsequently exited successfully.
+
+| Sustained-run observation | Completed count |
+| --- | ---: |
+| Complete behavior matrices | 122 |
+| Source/queue/lifecycle checkpoints | 1,586 |
+| Partial recognition events | 1,342 |
+| Final recognition events | 3,416 |
+| Capture requests | 5,246 |
+| Deliberately stale callbacks | 1,220 |
+| Explicit microphone-mode changes | 244 |
+| Silence, Back, rotation and Stop cases | 122 of each |
+| Explicit manual source changes | 1,098 |
+| Warmed and final host thread counts | 20 and 20 |
+
+The loop uses monotonic elapsed wall time and real-paced main-loop advancement.
+Android virtual-clock jumps do not satisfy the requested duration. Each complete
+matrix checks partial corrections, split/cumulative source evidence, body-only
+starts, ordered final bursts, manual-navigation yield, silence, stale callbacks,
+mode changes, background/resume, rotation and Stop. Original source text and
+word offsets remain under assertion. The ordinary short matrix and the long
+run retain the same behavioral assertions and fixed memory/thread alarms.
+
+**Memory interpretation:** final reported host heap was **329.1 MiB**, compared
+with a **201.2 MiB** warmed baseline. The approximately **127.9 MiB** difference
+is close to the unchanged **+128 MiB** alarm; the guarded measurements passed.
+It is not evidence of flat memory or a device-memory guarantee. The final
+telemetry samples used heap after the retained-heap check; its tiny reporting
+allocations and any main-loop work after GC are included. Ordinary 30-second
+progress snapshots are not a post-GC time series. Retained checks drain all five
+Application/Activity worker queues, including the shared index worker.
+
+A read-only audit identified a concrete host-framework retention path in the
+installed Robolectric 4.18 dependency: `ShadowDialog.shownDialogs` retains every
+shown dialog after dismissal until its test reset. This scenario opens voice
+options twice per matrix, so those 244 dialogs can retain their old Activity
+contexts through recreation. `ShadowAlertDialog` also keeps a bounded latest
+reference. The original long-run observation and its unchanged alarm are retained
+above; the diagnostic below does not replace or relax that test.
+
+A separate scratch-only causal diagnostic reused the same immutable application
+classes and frozen fixture helpers. After ten actual voice-options/recreation
+cycles, all twenty dialogs were dismissed and all ten old voice workers had
+terminated. Nevertheless, weak references showed that all ten old Activities and
+controllers remained reachable. Clearing only Robolectric's `shownDialogs`
+history, then collecting again, produced:
+
+| Isolated host diagnostic | Before history clear | After history clear |
+| --- | ---: | ---: |
+| Retained old Activities/controllers/workers | 10 each | 2 each |
+| Post-GC host heap | 200.188 MiB | 188.185 MiB |
+| All Activity instances in class histogram | 11 | 3 |
+| Dialog-history entries | 20 | 0 |
+
+Eight old Activities, controllers and workers became collectible, and measured
+heap decreased by approximately 12.00 MiB. The two surviving old Activities were
+explicitly accounted for by untouched bounded references: the fixture's initial
+obsolete request and the framework's latest-dialog pointers. The current Activity
+accounts for the third histogram instance. This diagnostic passed one test in
+52.972 seconds, exited successfully and preserved all 68 production-file hashes
+and the compiled-class digest.
+
+This demonstrates a material host-framework retention mechanism. It does not
+attribute every byte of the 90-minute heap increase, establish a device leak-free
+guarantee, or change application code, frozen tests or thresholds. No dialog-history
+clearing was performed in the original 90-minute run. The diagnostic is additional
+evidence outside the 121-test suite. Its receipt is
+`/tmp/quran-voice-upgrade/recitation-core/retention-diagnostic/run-1797197267549662339/receipt.json`.
+The corresponding upstream implementation is
+[ShadowDialog in Robolectric 4.18](https://github.com/robolectric/robolectric/blob/robolectric-4.18/shadows/framework/src/main/java/org/robolectric/shadows/ShadowDialog.java).
+
+### Additional evidence and limits
+
+The independent actual-corpus continuity sample passed 100 whole-source controls,
+268 split variants and 268 cumulative-growth variants, with changed/hidden-boundary
+rejections and punctuation/diacritic controls preserved. The construction follow-up
+passed 165 storage/normalization controls and exact UTF16 comparisons for 2,066
+inputs across eight transformations; full ordered-token/field/source and fourteen-
+query result digests were unchanged. These checks complement the integrated suite.
+
+The voice tests validate application behavior with recognized-text events. They
+do not measure physical microphone acoustics, phone-provider ASR accuracy, speaker
+identity, tajwid, battery use or phone latency. The source and memory samples are
+bounded engineering checks. Ambiguous wording and arbitrary long segmentation
+can still require more speech or an explicit reader location.
+
+### Publication status and reproduction
+
+The implementation and verification above were completed locally before
+publication. The initial feature-branch push was blocked by automatic approval
+review pending the owner's explicit permission to publish the changed code.
+On **14 December 2026**, the owner explicitly authorized publishing the prepared
+branch, creating its pull request, completing the repository's checks and merging
+into `main`. That authorization resolves the earlier publishing block.
+
+The fresh upstream fetch still found `main` at
+`c5022e802ffe2132a162576c413261e084faa3d2`, the tested baseline. Application and test
+inputs remain identical to `b591dd6`; subsequent edits only record validation and
+publication status. The pull request and its Actions results provide the current
+publication/merge status. All existing remote gates must pass before the authorized
+merge; this report's local results do not replace those gates.
+
+Reproducible commands:
+
+```sh
+python3 tools/check.py --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
+  --aapt2 "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+python3 tools/live_preview.py --check-layout --check-input --check-lifecycle \
+  --check-voice-recovery --check-search --check-snippets --voice-soak-seconds 0
+python3 tools/live_preview.py --voice-soak-seconds 5400
+```
+
+The final local run combined all fourteen families with `--voice-soak-seconds 5400`
+and used a 1,200 MiB host JVM limit; the separate API33 compatibility family used
+its actual API33 host and instrumented frameworks with a 384 MiB limit. Test
+assertions, timeouts and behavioral gates were not bypassed. Temporary evidence
+and diagnostics stay outside the repository under `/tmp/quran-voice-upgrade`.
+
+Primary Android API references:
+
+- [SpeechRecognizer results and optional alternatives](https://developer.android.com/reference/android/speech/SpeechRecognizer)
+- [AlternativeSpan substring boundaries](https://developer.android.com/reference/android/speech/AlternativeSpan)
+- [RecognitionListener callbacks](https://developer.android.com/reference/android/speech/RecognitionListener)
+- [RecognizerIntent capabilities and provider-dependent extras](https://developer.android.com/reference/android/speech/RecognizerIntent)

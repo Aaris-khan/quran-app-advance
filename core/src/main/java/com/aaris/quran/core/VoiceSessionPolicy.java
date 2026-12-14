@@ -31,6 +31,15 @@ public final class VoiceSessionPolicy {
 
     public void close() { stop(); closed = true; }
 
+    /** A deliberate new phrase fences all old callbacks while preserving desired-on/foreground. */
+    public void restart(long now) {
+        if (!isEnabled()) return;
+        epoch++;
+        request = 0;
+        failures = 0;
+        nextStart = foreground ? now + 300 : Long.MAX_VALUE;
+    }
+
     public void setForeground(boolean value, long now) {
         if (foreground == value || closed) return;
         epoch++;

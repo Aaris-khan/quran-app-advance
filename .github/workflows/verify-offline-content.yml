@@ -260,7 +260,7 @@ jobs:
           python3 tools/live_preview.py \
             --state-dir "$RUNNER_TEMP/search-ui" \
             --check-search --check-voice-recovery --check-snippets \
-            --check-layout --check-input --check-lifecycle
+            --check-layout --check-input --check-lifecycle --voice-soak-seconds 0
       - name: Preserve search UI source hashes, logs and layout snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -16,6 +16,9 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.After;
@@ -47,7 +50,28 @@ public final class VoiceDockLayoutTest {
         ShadowChoreographer.setPaused(true);ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
         Choreographer.getInstance().postFrameCallback(pulse);
     }
-    @After public void stopFrames(){Choreographer.getInstance().removeFrameCallback(pulse);}
+    @After public void stopFrames()throws Exception{
+        Choreographer.getInstance().removeFrameCallback(pulse);
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        app.main.removeCallbacksAndMessages(null);
+        List<ExecutorService> workers=new ArrayList<>();
+        for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+            field.setAccessible(true);ExecutorService worker=(ExecutorService)field.get(app);
+            if(worker!=null){workers.add(worker);worker.shutdownNow();}
+        }
+        for(ExecutorService worker:workers)assertTrue("Test-owned source worker stopped",worker.awaitTermination(15,TimeUnit.SECONDS));
+        app.main.removeCallbacksAndMessages(null);
+        if(app.audio!=null)app.audio.close();
+        if(app.hadith!=null)app.hadith.close();
+        if(app.translations!=null)app.translations.close();
+        if(app.content!=null)app.content.close();
+        if(app.learning!=null)app.learning.close();
+        app.search=null;
+        // Each case owns its isolated Application, including these disposable source-pack copies.
+        try(java.util.stream.Stream<Path> paths=Files.walk(app.getFilesDir().toPath())){
+            for(Path path:(Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
+        }
+    }
 
     @Test public void coldReaderSearchAndReaderRebuildKeepDockClear() throws Exception {
         readyApplication();
@@ -82,7 +106,7 @@ public final class VoiceDockLayoutTest {
             String detail="Listening for Arabic, Hindi and English search. Tap Stop when finished.";
             // Feed the real view a state to test geometry. No fake microphone or recognition result.
             dock.update(true,false,PersistentVoiceController.State.LISTENING,detail);pump(450);
-            TextView status=(TextView)dock.getChildAt(0);View button=dock.getChildAt(1);
+            TextView status=(TextView)((LinearLayout)dock.getChildAt(0)).getChildAt(0);View button=dock.getChildAt(1);
             assertEquals("The dock remains on the physical right in RTL",View.LAYOUT_DIRECTION_LTR,dock.getLayoutDirection());
             assertReaderDock(activity,"large text RTL");
             assertTrue("Status remains within the viewport",rect(status)[0]>=8);
@@ -93,6 +117,39 @@ public final class VoiceDockLayoutTest {
             assertTrue("Stop touch target stays at least48dp",button.getWidth()>=48&&button.getHeight()>=48);
             assertEquals("Stop is exposed as a button","android.widget.Button",button.getAccessibilityClassName().toString());
             snapshot(activity,"font2-rtl-voice-status-test-state.png");
+        }
+    }
+
+    @Test @Config(qualifiers="ldrtl-w320dp-h800dp-mdpi")
+    public void liveRecitationPreviewStaysSeparateReadableAndClearsWhenStopped() throws Exception {
+        RuntimeEnvironment.setFontScale(2f);readyApplication();
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
+            controller.create();pump(0);controller.start().resume().visible();pump(600);
+            MainActivity activity=controller.get();VoiceDock dock=(VoiceDock)view(activity,"voiceDock");
+            String original="بسم الله الرحمن الرحيم الحمد لله رب العالمين";
+            dock.update(true,true,PersistentVoiceController.State.HEARING,"Listening to Arabic on device");
+            dock.transcript(original,false,"1:2");dock.level(.9f);pump(150);
+            LinearLayout panel=(LinearLayout)dock.getChildAt(0);
+            TextView heard=(TextView)panel.getChildAt(1);View button=dock.getChildAt(1);
+            assertReaderDock(activity,"live recitation at large text");
+            assertTouchTarget(view(activity,"root"),button,"Stop microphone");
+            assertTrue("The heard words are explicitly labelled as recognition",heard.getText().toString().contains("Hearing: "+original));
+            assertTrue("The current reader reference is distinct from recognized text",heard.getText().toString().startsWith("Reader 1:2"));
+            assertEquals("Rapid provisional words are not a TalkBack live announcement",View.ACCESSIBILITY_LIVE_REGION_NONE,heard.getAccessibilityLiveRegion());
+            assertFalse("The focused options control does not announce every provisional word",panel.getContentDescription().toString().contains(original));
+            String optionsDescription=panel.getContentDescription().toString();
+            dock.transcript("قل هو الله أحد",false,"112:1");
+            assertEquals("Partial revisions keep the options accessibility label stable",optionsDescription,panel.getContentDescription().toString());
+            dock.transcript(original,false,"1:2");
+            assertEquals("The stop icon stays fully readable during level changes",1f,button.getAlpha(),.001f);
+            assertTrue("The compact heard preview stays within the reader width",rect(heard)[0]>=8);
+            snapshot(activity,"font2-rtl-live-recitation.png");
+            dock.transcript(original,true,"1:2");pump(30);
+            assertTrue(heard.getText().toString().contains("Heard: "+original));
+            dock.update(false,true,PersistentVoiceController.State.OFF,"Microphone off");pump(400);
+            assertEquals("Stopping clears recognition text", "",heard.getText().toString());
+            assertEquals(View.GONE,heard.getVisibility());
+            assertFalse("Stopped accessibility text retains no prior utterance",panel.getContentDescription().toString().contains(original));
         }
     }
 

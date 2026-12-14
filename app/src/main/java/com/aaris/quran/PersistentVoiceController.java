@@ -45,6 +45,8 @@ public final class PersistentVoiceController implements AutoCloseable {
     private static final long STARTUP_WAIT_MS = 12000;
     private static final long RESULT_WAIT_MS = 15000;
     private static final int SERVICE_FAILURES_BEFORE_FALLBACK = 3;
+    private static final long FAST_EMPTY_REQUEST_MS = 1000;
+    private static final int FAST_EMPTY_REQUESTS_BEFORE_RECOVERY = 3;
     // Optional partial/level callbacks cannot prove whether a provider is alive.
     // After speech actually starts, deliberately finish an unchanging utterance
     // after this lease, allowing its captured audio a normal final-result grace.
@@ -65,10 +67,10 @@ public final class PersistentVoiceController implements AutoCloseable {
     private boolean forceSystemProvider, preferPhone, basicRequest, onDevice, capabilityChecked, listeningStarted;
     private String requestLanguage;
     private boolean speechObserved, stopRequested;
-    private int onDeviceServiceFailures;
+    private int onDeviceServiceFailures, fastEmptyRequests;
     private List<String> installedLanguages = Collections.emptyList();
     private List<String> biasingPhrases = Collections.emptyList();
-    private long utteranceSequence, currentUtterance, lastLevelAt, lastSpeechProgressAt;
+    private long utteranceSequence, currentUtterance, lastLevelAt, lastSpeechProgressAt, requestStartedAt;
 
     public PersistentVoiceController(Context context, Listener listener) {
         requireMainThread();
@@ -113,7 +115,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         preferPhone = forceSystemProvider = direct;
         requestLanguage = chosen;
         basicRequest = automaticDisabled = capabilityChecked = false;
-        onDeviceServiceFailures = 0;
+        onDeviceServiceFailures = fastEmptyRequests = 0;
         installedLanguages = Collections.emptyList();
         detectedLanguage = "";
         policy.start(now());
@@ -131,11 +133,39 @@ public final class PersistentVoiceController implements AutoCloseable {
         changeState(State.OFF, "Microphone off");
     }
 
+    /**
+     * Explicit user intent starts a separate phrase, for example switching from
+     * recitation following to search. Clearing text alone cannot fence a provider's
+     * cumulative partial/final, so release this request and rearm after the normal
+     * short provider gap. Automatic reader following must not call this method.
+     * Provider consent and the desired microphone switch are preserved.
+     */
+    public void startNewPhrase() {
+        requireMainThread();
+        if (policy.isClosed()) return;
+        boolean enabled = policy.isEnabled();
+        policy.restart(now()); // Invalidate callbacks before cancel() can produce one.
+        removeScheduledWork();
+        releaseRecognizer();
+        transcript.reset();
+        fastEmptyRequests = 0;
+        detectedLanguage = "";
+        listener.onLevel(0f);
+        if (!enabled) return;
+        if (!policy.isForeground()) {
+            changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
+        } else {
+            changeState(State.RETRYING, "Starting a new phrase… Microphone stays on");
+            scheduleNext();
+        }
+    }
+
     /** Preserves the user's switch but releases capture immediately when backgrounded. */
     public void setForeground(boolean foreground) {
         requireMainThread();
         if (policy.isClosed() || policy.isForeground() == foreground) return;
         policy.setForeground(foreground, now());
+        fastEmptyRequests = 0;
         removeScheduledWork();
         releaseRecognizer();
         transcript.discardPartial(currentUtterance);
@@ -169,6 +199,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         long request = policy.begin(now());
         if (request == 0) return;
         long epoch = policy.epoch();
+        requestStartedAt = now();
         currentUtterance = ++utteranceSequence;
         listeningStarted = false;
         speechObserved = stopRequested = false;
@@ -271,9 +302,9 @@ public final class PersistentVoiceController implements AutoCloseable {
                     if (!accepts(epoch, request) || listeningStarted) return;
                     removeSupportFallback();
                     capabilityChecked = true;
-                    installedLanguages = new ArrayList<>(installed);
-                    if (onDevice && !installed.isEmpty()) {
-                        String model = installedLanguage(installed, languageTag);
+                    installedLanguages = canonicalModels(installed);
+                    if (onDevice && !installedLanguages.isEmpty()) {
+                        String model = installedLanguage(installedLanguages, languageTag);
                         if (model == null) {
                             unsupportedLanguage(epoch, request);
                             return;
@@ -285,12 +316,21 @@ public final class PersistentVoiceController implements AutoCloseable {
                 @Override public void unsupported(int error) {
                     if (!accepts(epoch, request) || listeningStarted) return;
                     removeSupportFallback();
-                    capabilityChecked = true;
-                    if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-                            || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) unsupportedLanguage(epoch, request);
-                    else listen(epoch, request);
+                    if (error >= SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+                            && error <= SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                        // Introspection is optional, permission and provider failures are not.
+                        // Honor the same terminal policy before any audio capture is started.
+                        handleError(epoch, request, error);
+                    } else {
+                        // ERROR_CANNOT_CHECK_SUPPORT and unknown capability-only errors do
+                        // not establish that normal recognition is unavailable.
+                        capabilityChecked = true;
+                        listen(epoch, request);
+                    }
                 }
             });
+        } catch (SecurityException exception) {
+            unavailable(epoch, request, "Microphone access was denied. Check the app permission.");
         } catch (RuntimeException ignored) {
             removeSupportFallback();
             capabilityChecked = true;
@@ -367,7 +407,21 @@ public final class PersistentVoiceController implements AutoCloseable {
     }
 
     private void finish(long epoch, long request, VoiceSessionPolicy.End reason, String message) {
-        if (!policy.finish(epoch, request, reason, now())) return;
+        if (!accepts(epoch, request)) return;
+        long time = now();
+        if (reason == VoiceSessionPolicy.End.SILENCE || reason == VoiceSessionPolicy.End.NO_MATCH) {
+            if (!speechObserved && time - requestStartedAt < FAST_EMPTY_REQUEST_MS) {
+                fastEmptyRequests = Math.min(FAST_EMPTY_REQUESTS_BEFORE_RECOVERY, fastEmptyRequests + 1);
+                if (fastEmptyRequests == FAST_EMPTY_REQUESTS_BEFORE_RECOVERY) {
+                    // A provider can return a terminal empty/no-match immediately forever.
+                    // Treat only that repeated sub-second loop as a service retry; a real
+                    // quiet wait or observed speech still keeps normal low-gap reuse.
+                    reason = VoiceSessionPolicy.End.TRANSIENT;
+                    message = "Speech service returned no words repeatedly. Reconnecting…";
+                }
+            } else fastEmptyRequests = 0;
+        } else if (reason == VoiceSessionPolicy.End.RESULT) fastEmptyRequests = 0;
+        if (!policy.finish(epoch, request, reason, time)) return;
         transcript.discardPartial(currentUtterance);
         removeScheduledWork();
         if (reason == VoiceSessionPolicy.End.RESULT || reason == VoiceSessionPolicy.End.SILENCE
@@ -385,6 +439,36 @@ public final class PersistentVoiceController implements AutoCloseable {
         else {
             changeState(State.RETRYING, message);
             scheduleNext();
+        }
+    }
+
+    private void handleError(long epoch, long request, int error) {
+        if (!accepts(epoch, request)) return;
+        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            unavailable(epoch, request, "Microphone access was denied. Check the app permission.");
+        } else if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+                || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+            unsupportedLanguage(epoch, request);
+        } else if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+            finish(epoch, request, VoiceSessionPolicy.End.SILENCE, "Still on · Ready for your next phrase");
+        } else if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+            finish(epoch, request, VoiceSessionPolicy.End.NO_MATCH, "No words recognized. Check the voice language.");
+        } else if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
+            finish(epoch, request, VoiceSessionPolicy.End.RATE_LIMIT, "Speech provider is busy. Microphone will retry shortly…");
+        } else if (error == SpeechRecognizer.ERROR_CLIENT && !basicRequest
+                && Build.VERSION.SDK_INT >= 33 && (!biasingPhrases.isEmpty() || requestedAutoSwitch)) {
+            // Some engines reject optional extras even after reporting support.
+            basicRequest = automaticDisabled = capabilityChecked = true;
+            switchBackend(epoch, request, "Retrying with basic speech recognition…");
+        } else if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                || error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_CLIENT) {
+            serviceFailed(epoch, request, "Speech service error. Retrying…");
+        } else if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+            finish(epoch, request, VoiceSessionPolicy.End.TRANSIENT, "Mic busy. Check microphone access or close other recording apps.");
+        } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+            finish(epoch, request, VoiceSessionPolicy.End.TRANSIENT, "Speech service offline. Check your connection.");
+        } else {
+            finish(epoch, request, VoiceSessionPolicy.End.TRANSIENT, "Speech service is reconnecting… Tap the microphone to stop");
         }
     }
 
@@ -454,7 +538,7 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     private boolean publish(long epoch, long request, Bundle result, boolean isFinal) {
         if (!accepts(epoch, request) || result == null) return false;
-        ArrayList<String> candidates = result.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        ArrayList<String> candidates = VoiceResultCandidates.read(result);
         if (candidates == null || candidates.isEmpty()) return false;
         // Provider order is retained; optional/missing/-1 confidence values never
         // manufacture an accuracy percentage or discard a useful alternative.
@@ -492,39 +576,14 @@ public final class PersistentVoiceController implements AutoCloseable {
             awaitFinalResult(epoch, request, "Finishing this phrase… Microphone stays on");
         }
         @Override public void onError(int error) {
-            if (!accepts(epoch, request)) return;
-            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                unavailable(epoch, request, "Microphone access was denied. Check the app permission.");
-            } else if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
-                    || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-                unsupportedLanguage(epoch, request);
-            } else if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                finish(epoch, request, VoiceSessionPolicy.End.SILENCE, "Still on · Ready for your next phrase");
-            } else if (error == SpeechRecognizer.ERROR_NO_MATCH) {
-                finish(epoch, request, VoiceSessionPolicy.End.NO_MATCH, "No words recognized. Check the voice language.");
-            } else if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
-                finish(epoch, request, VoiceSessionPolicy.End.RATE_LIMIT, "Speech provider is busy. Microphone will retry shortly…");
-            } else if (error == SpeechRecognizer.ERROR_CLIENT && !basicRequest
-                    && Build.VERSION.SDK_INT >= 33 && (!biasingPhrases.isEmpty() || requestedAutoSwitch)) {
-                // Some engines reject optional extras even after reporting support.
-                basicRequest = automaticDisabled = capabilityChecked = true;
-                switchBackend(epoch, request, "Retrying with basic speech recognition…");
-            } else if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
-                    || error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_CLIENT) {
-                serviceFailed(epoch, request, "Speech service error. Retrying…");
-            } else if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                finish(epoch, request, VoiceSessionPolicy.End.TRANSIENT, "Mic busy. Check microphone access or close other recording apps.");
-            } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
-                finish(epoch, request, VoiceSessionPolicy.End.TRANSIENT, "Speech service offline. Check your connection.");
-            } else {
-                finish(epoch, request, VoiceSessionPolicy.End.TRANSIENT, "Speech service is reconnecting… Tap the microphone to stop");
-            }
+            handleError(epoch, request, error);
         }
         @Override public void onResults(Bundle results) {
             if (!accepts(epoch, request)) return;
-            publish(epoch, request, results, true);
+            boolean recognized = publish(epoch, request, results, true);
             // Listener code may stop/reconfigure the controller; finish rechecks the token.
-            finish(epoch, request, VoiceSessionPolicy.End.RESULT, "Still on · Ready for your next phrase");
+            finish(epoch, request, recognized ? VoiceSessionPolicy.End.RESULT : VoiceSessionPolicy.End.NO_MATCH,
+                    recognized ? "Still on · Ready for your next phrase" : "No words recognized. Check the voice language.");
         }
         @Override public void onPartialResults(Bundle partialResults) {
             if (!accepts(epoch, request)) return;
@@ -603,6 +662,17 @@ public final class PersistentVoiceController implements AutoCloseable {
         if (tag == null || tag.trim().isEmpty()) return "hi-IN";
         String canonical = Locale.forLanguageTag(tag.replace('_', '-')).toLanguageTag();
         return canonical.equals("und") ? "hi-IN" : canonical;
+    }
+
+    private static List<String> canonicalModels(List<String> languages) {
+        ArrayList<String> result = new ArrayList<>();
+        if (languages == null) return result;
+        for (String value : languages) {
+            if (value == null || value.trim().isEmpty()) continue;
+            String tag = Locale.forLanguageTag(value.trim().replace('_', '-')).toLanguageTag();
+            if (!tag.equals("und") && !result.contains(tag)) result.add(tag);
+        }
+        return result;
     }
 
     // Providers can advertise only a regional model (e.g. ar-SA) for a generic request.
