@@ -16,6 +16,7 @@ import com.aaris.quran.core.VoiceGain;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.function.DoubleConsumer;
 
 /** One opt-in microphone pipe. Only the selected Android recognizer receives the live PCM. */
 final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
@@ -38,12 +39,12 @@ final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, VoiceGain.SAMPLE_RATE);
     }
 
-    @Override public void start(Runnable unavailable, Runnable denied) {
-        worker = new Thread(() -> capture(unavailable, denied), "Aaris-soft-voice");
+    @Override public void start(Runnable unavailable, Runnable denied, DoubleConsumer level) {
+        worker = new Thread(() -> capture(unavailable, denied, level), "Aaris-soft-voice");
         worker.start();
     }
 
-    private void capture(Runnable unavailable, Runnable denied) {
+    private void capture(Runnable unavailable, Runnable denied, DoubleConsumer level) {
         AudioRecord mic = null;
         short[] frame = new short[VoiceGain.FRAME_SAMPLES];
         byte[] pcm = new byte[BYTES_PER_FRAME];
@@ -69,7 +70,8 @@ final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
             if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IOException("Mic busy");
             VoiceGain filter = new VoiceGain();
             int used = 0;
-            long lastRead = android.os.SystemClock.elapsedRealtime();
+            long lastRead = android.os.SystemClock.elapsedRealtime(), nextLevel = 0;
+            long peakEnergy = 0;
             while (!closed) {
                 int count = mic.read(frame, used, frame.length - used, AudioRecord.READ_NON_BLOCKING);
                 if (count < 0) throw new IOException("Mic read failed");
@@ -83,11 +85,24 @@ final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
                 if (used < frame.length) continue;
                 used = 0;
                 filter.process(frame);
+                long energy = 0;
                 for (int i = 0; i < frame.length; i++) {
+                    energy += (long) frame[i] * frame[i];
                     pcm[2 * i] = (byte) frame[i];
                     pcm[2 * i + 1] = (byte) (frame[i] >> 8);
                 }
-                if (!closed) out.write(pcm);
+                if (closed) break;
+                out.write(pcm);
+                // Show the loudest 20 ms frame in each 80 ms interval. The
+                // logarithmic scale makes quiet sounds visible without clipping
+                // the audio itself. Only a bounded scalar leaves this worker.
+                peakEnergy = Math.max(peakEnergy, energy);
+                if (!closed && lastRead >= nextLevel) {
+                    double rms = Math.sqrt(peakEnergy / (double) frame.length);
+                    level.accept(Math.min(1, Math.log1p(rms / 32) / Math.log(129)));
+                    peakEnergy = 0;
+                    nextLevel = lastRead + 80;
+                }
             }
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();

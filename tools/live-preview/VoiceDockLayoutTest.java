@@ -117,6 +117,18 @@ public final class VoiceDockLayoutTest {
             assertTrue("Stop touch target stays at least48dp",button.getWidth()>=48&&button.getHeight()>=48);
             assertEquals("Stop is exposed as a button","android.widget.Button",button.getAccessibilityClassName().toString());
             snapshot(activity,"font2-rtl-voice-status-test-state.png");
+            dock.setHighContrast(false);
+            Object ripple=button.getBackground(),panel=dock.getChildAt(0).getBackground();
+            dock.update(true,false,PersistentVoiceController.State.HEARING,detail);
+            dock.setHighContrast(false);
+            assertSame("Speech state changes retain the active ripple",ripple,button.getBackground());
+            assertSame(panel,dock.getChildAt(0).getBackground());
+            dock.setHighContrast(true);
+            assertNotSame("High contrast still replaces the background",ripple,button.getBackground());
+            Object contrast=button.getBackground();
+            Glass.apply(Glass.appearance);
+            dock.setHighContrast(true);
+            assertNotSame("A reapplied palette refreshes the same contrast setting",contrast,button.getBackground());
         }
     }
 

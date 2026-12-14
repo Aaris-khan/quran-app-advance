@@ -186,6 +186,7 @@ final class QuranAudioDownloadManager {
         if(existing>expectedBytes){if(target.exists()&&!target.delete())throw new IOException("Invalid partial audio could not be cleared");existing=0;}
         listener.changed(existing,expectedBytes);
         boolean restarted=false;
+        int followUps=0;
         while(true){
             checkCancelled();
             HttpURLConnection c=connections.open(new URL(address));
@@ -233,9 +234,10 @@ final class QuranAudioDownloadManager {
                 }
                 if(responseLength>=0&&received!=responseLength)throw new IOException("Audio download was interrupted; retry will resume it");
                 long saved=target.length();
-                if(range!=null&&saved==range.end+1&&saved<expectedBytes){
+                if(range!=null&&range.continuesAt(saved)&&followUps++<AudioHttpRange.MAX_FOLLOW_UPS){
                     // A server may satisfy only part of an open-ended Range request. Its
                     // complete, validated interval is progress, not a failed network attempt.
+                    // Bound follow-ups even when the server returns one byte at a time.
                     existing=saved;listener.changed(saved,expectedBytes);continue;
                 }
                 if(saved!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");

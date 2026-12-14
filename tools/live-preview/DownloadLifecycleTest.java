@@ -101,6 +101,48 @@ public final class DownloadLifecycleTest {
         try{AudioHttpRange.total("bytes 100-999/1000",100,1000,899);fail("Mismatched response length accepted");}catch(IOException expected){}
     }
 
+    private static FakeConnection boundedRange(byte[] bytes,int start,int limit)throws IOException{
+        int end=Math.min(bytes.length,start+limit);
+        FakeConnection part=new FakeConnection(206,end-start,new ByteArrayInputStream(Arrays.copyOfRange(bytes,start,end)));
+        part.headers.put("Content-Range","bytes "+start+"-"+(end-1)+"/"+bytes.length);
+        part.headers.put("ETag","\"stable\"");return part;
+    }
+
+    @Test public void completeButCappedRangesDoNotUseUpWordRetryAttempts()throws Exception{
+        byte[] bytes=catalogFixture(store);
+        File partial=store.partialFile(1);
+        Files.write(partial.toPath(),Arrays.copyOf(bytes,1024));
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        words=new QuranAudioDownloadManager(store,worker,()->{},url->{
+            FakeConnection part=boundedRange(bytes,(int)partial.length(),16384);
+            requests.add(part);return part;
+        });
+        Completion done=new Completion();words.downloadSurah(1,done);
+        await(()->done.complete.get()||done.error.get());
+        assertTrue(words.progress(),done.complete.get());assertTrue(requests.size()>3);
+        for(int i=0;i<requests.size();i++)
+            assertEquals("bytes="+(1024+i*16384)+"-",requests.get(i).getRequestProperty("Range"));
+        assertArrayEquals(bytes,Files.readAllBytes(store.surahFile(1).toPath()));
+        assertEquals(100,words.snapshot().percent());
+    }
+
+    @Test public void cappedReciterRangesKeepTheValidatorAndResumeAtTheNextByte()throws Exception{
+        byte[] bytes=reciterFixture(context,1,1);
+        File partial=saveReciterPrefix(1,bytes,8192);
+        List<FakeConnection> requests=new ArrayList<>();
+        recitations=new RecitationDownloads(context,url->{
+            FakeConnection part=boundedRange(bytes,(int)partial.length(),4096);
+            requests.add(part);return part;
+        });
+        File installed=recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));
+        assertEquals(6,requests.size());
+        for(int i=0;i<requests.size();i++){
+            assertEquals("bytes="+(8192+i*4096)+"-",requests.get(i).getRequestProperty("Range"));
+            assertEquals("\"stable\"",requests.get(i).getRequestProperty("If-Range"));
+        }
+        assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
+    }
+
     @Test public void chunkedWordResumeRejectsBytesBeyondItsAdvertisedRangeAndCanRetry()throws Exception{
         byte[] bytes=catalogFixture(store);int prefix=1024;
         Files.write(store.partialFile(1).toPath(),Arrays.copyOf(bytes,prefix));

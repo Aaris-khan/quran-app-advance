@@ -2,10 +2,12 @@ package com.aaris.quran;
 
 import static org.junit.Assert.*;
 import android.Manifest;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.RecognitionSupport;
+import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.text.Layout;
 import android.text.Spanned;
@@ -101,6 +103,36 @@ public final class ReaderFollowTest {
     private static void tapSpan(TextView text,int index) {
         Spanned spans=(Spanned)text.getText();
         spans.getSpans(0,spans.length(),ClickableSpan.class)[index].onClick(text);
+    }
+
+    @Test public void nextRequestUsesTheMarkedWordInsideALongAyah() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            invoke(activity,"voiceSearch");pump(30);
+            SpeechRecognizer recognizer=(SpeechRecognizer)field(voice(activity),"recognizer");
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(recognizer);
+            provider.triggerSupportResult(new RecognitionSupport.Builder()
+                    .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(30);
+            Intent first=provider.getLastRecognizerIntent();
+            assertNotNull("The service received the initial listening request",first);
+            provider.triggerOnReadyForSpeech(new Bundle());pump(30);
+            QuranText text=verse(activity,"Q:2:282");
+            SourceText source=new SourceText(app.content.ayah("Q:2:282").arabic);
+            SourceText.Token word=source.tokens.get(40);
+            text.setVoiceRangeCodePoints(word.start,word.end,0x40338866);
+            String next=text.voiceHints(2).get(0);
+            assertTrue(next.contains(source.range(40,41).text));
+            assertFalse(first.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS).contains(next));
+            assertSame("Moving the highlight never interrupts capture",first,provider.getLastRecognizerIntent());
+            provider.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH);pump(1000);
+            Intent second=provider.getLastRecognizerIntent();
+            assertNotSame(first,second);
+            assertTrue("A fresh request uses current words, even far beyond the opening",
+                    second.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS).contains(next));
+            text.clearVoiceRange();
+            assertFalse(text.voiceHints(2).contains(next));
+            assertEquals(source.original,text.getText().toString());
+        }
     }
 
     @Test public void longAyahSelectionSurvivesScrollingAndOnlyMovesOnAnotherTap() throws Exception {

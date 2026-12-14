@@ -261,6 +261,22 @@ The complete 57-method controller suite also passes. The earlier complete hour
 and half-hour runs remain explicitly attached to their earlier `0b885fa` source;
 the pull request records separate validation of the final integrated revision.
 
+### Preserve the subsequent main update
+
+PR 229 then advanced main to
+`ae23a746445f87b4e70206dc4e3e3196e89cddda` while that integrated revision's
+verification was running. A separate working tree keeps the running revision
+and its evidence immutable while combining this update. The merge retains its
+multi-ayah matching, spoken reference parsing, request-time source hints,
+soft-input recovery and deferred search parsing. Its bounded HTTP range
+follow-ups coexist with the cancellation, byte validation, verified-staging
+preservation and measured progress fixes above. Existing and incoming regression
+methods are retained together.
+
+Earlier timed runs remain attributed to their exact original commits. The pull
+request records the separately verified final integration and required CI
+results; results from an earlier tree are not relabelled as the final tree.
+
 ## Verification paths
 
 The targeted changes are exercised by the existing CI families:

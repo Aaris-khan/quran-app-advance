@@ -150,6 +150,35 @@ public final class QuranReferenceChecks {
                 "पच्चीस सूरह बत्तीस आयत", "बत्तीस आयत पच्चीस सूरह",
                 "surah पच्चीस ayah ३२", "سورہ पच्चीस آیت बत्तीस" })
             valid(query, 25, 32);
+        for (String input : new String[] {
+                "mujhe surah do ki ayat do sau pachpan dikhao", "surah 2 ayah do sau 55",
+                "ayah do sau pachpan surah do", "surah Al-Baqara ayat do sau pachpan",
+                "سورہ دو آیت دو سو پچپن", "سورۃ نمبر دو کی آیت نمبر دو سو پچپن دکھائیں",
+                "مجھے سورہ ۲ آیت دو سو ۵۵ دکھائیں", "آیت دو سو پچپن سورہ دو"})
+            valid(input,2,255);
+        valid("surah ek sau chaudah ayat chhe",114,6);
+        valid("سورہ ایک سو چودہ آیت چھ",114,6);
+        valid("surah pachis ayat battis",25,32);
+        valid("surah do ayah do sau chhiyaasi",2,286);
+        valid("سورہ دو آیت دو سو چھیاسی",2,286);
+        valid("surah do ayat do dikha do",2,2);
+        check(QuranReference.suggestSurah("surah ek sau bara") == 112,"Roman Surah list number");
+        check(QuranReference.suggestNamedAyah("surah Baqarah ayat do sau pachpan").canonical.equals("2:255"),
+                "Alternative spelling stays a suggestion");
+        for (String input : new String[] {"do sau pachpan", "دو سو پچپن", "do teen", "do not open surah do ayat do",
+                "surah do ayat do nahi dikhao", "surah do ayat do teen", "surah do ayat do sau sattasi",
+                "surah do ayat do sau 87", "surah ek sau pandrah ayat ek", "سورہ دو آیت دو سو ستاسی",
+                "سورہ دو آیت دو نہ دکھاؤ", "surah do ayat do sau pachpan or teen", "surah do ayat -pachpan",
+                "surah do ayat 2.55","surah dono ayat teen", "Bukhari do sau pachpan"})
+            check(!QuranReference.parse(input).isValid(),"Unsafe spoken coordinate: "+input);
+        VoiceTranscript mic = new VoiceTranscript();
+        VoiceTranscript.Update partialNumber = mic.accept(1,Collections.singletonList("surah do ayat do sau"),true,10);
+        mic.markSearchReference(partialNumber,UnifiedQuery.ALL);
+        VoiceTranscript.Update completedNumber = mic.accept(2,Collections.singletonList("pachpan"),true,200);
+        valid(completedNumber.hypotheses.get(0),2,255);
+        mic.markSearchReference(completedNumber,UnifiedQuery.ALL);
+        check(mic.accept(3,Collections.singletonList("surah ek ayat teen"),true,350).displayText.equals("surah ek ayat teen"),
+                "The previous number must not leak into the next spoken lookup");
         valid("सूरह दो आयत दो सौ पचपन", 2, 255);
         valid("आयत दो सौ पचपन सूरह दो", 2, 255);
         valid("सूरह ٢ आयत दो सौ ५५", 2, 255);

@@ -29,6 +29,9 @@ public final class CorpusChecks {
         if(located==null||!located.id.equals(unique.id)||!located.isReposition())
             throw new AssertionError("Distinctive distant primary did not locate 1:5 across the complete Quran");
         System.out.println("Global recitation lookup: unique location and repeated preface verified");
+        multiAyahPartials(documents,engine,3,5078,5046);
+        multiAyahPartials(documents,engine,4,2638,2627);
+        multiAyahPartials(documents,engine,5,1570,1570);
         continuousReading(documents,false);
         continuousReading(documents,true);
         for(String[] test:new String[][]{
@@ -148,6 +151,40 @@ public final class CorpusChecks {
         Collections.sort(times);
         System.out.printf(Locale.ROOT,"Corpus checks: 6,236 coordinates; %d/%d retrieval cases; %d absent queries; MRR@10 %.3f; JVM p95 %.1f ms; total %.1f s%n",
             hit,cases.length,absent.length,reciprocal/cases.length,times.get((int)Math.ceil(times.size()*.95)-1)/1e6,(System.nanoTime()-started)/1e9);
+    }
+
+    /** Exact text probes, independent of any phone's acoustic recognizer. */
+    private static void multiAyahPartials(List<SearchEngine.Document> documents, SearchEngine engine,
+                                         int span, int expectedProbes, int expectedLocations) {
+        int probes=0, located=0;
+        VoiceFollowTracker tracker=new VoiceFollowTracker();
+        for(int i=span-1;i<documents.size();i++) {
+            int start=i-span+1;
+            Ayah first=documents.get(start).ayah, last=documents.get(i).ayah;
+            if(first.surah!=last.surah)continue;
+            List<String> begin=TextMatch.tokens(first.arabic),end=TextMatch.tokens(last.arabic);
+            if(begin.size()<2||end.size()<2)continue;
+            List<String> words=new ArrayList<>(begin.subList(begin.size()-2,begin.size()));
+            for(int j=start+1;j<i&&words.size()<=VoiceTranscript.SEARCH_TOKENS;j++)
+                words.addAll(TextMatch.tokens(documents.get(j).ayah.arabic));
+            words.addAll(end.subList(0,2));
+            if(words.size()>VoiceTranscript.SEARCH_TOKENS||String.join("",words).length()<14)continue;
+            probes++;
+            VoiceTranscript.Update update=new VoiceTranscript().accept(1,
+                    Collections.singletonList(String.join(" ",words)),false,0);
+            Ayah distant=documents.get((i+documents.size()/2)%documents.size()).ayah;
+            VoiceFollowTracker.Candidate candidate=tracker.locateRecitation(engine,update,distant.id,distant.ordinal);
+            if(candidate==null)continue;
+            if(!candidate.id.equals(last.id)||candidate.match.activeWordIndex!=1
+                    ||candidate.match.matched!=2||candidate.match.exact!=2)
+                throw new AssertionError("Three-ayah source location drift at "+last.id);
+            located++;
+        }
+        // The pinned corpus contains repeated runs. Losing a previously
+        // located endpoint or accepting every duplicate requires review.
+        if(probes!=expectedProbes||located!=expectedLocations)
+            throw new AssertionError("Unexpected "+span+"-ayah coverage "+located+"/"+probes);
+        System.out.println(span+"-ayah source positions verified "+located+"/"+probes);
     }
 
     /** Fresh start at each surah. Exercise both verbatim finals and growing, unvocalized Android callbacks. */
