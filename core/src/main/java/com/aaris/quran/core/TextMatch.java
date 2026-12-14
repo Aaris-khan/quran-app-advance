@@ -7,6 +7,10 @@ import java.util.regex.Pattern;
 /** Evidence of text overlap, not a probability of authenticity or a semantic verdict. */
 public final class TextMatch {
     private static final Pattern FOOTNOTE=Pattern.compile("\\[\\p{Nd}+\\]");
+    private static final Pattern PHONETIC_MARKS=Pattern.compile("\\p{M}+");
+    private static final Pattern PHONETIC_LETTERS=Pattern.compile("[a-z'’ -]+");
+    private static final Pattern PHONETIC_VOWELS=Pattern.compile("[aeiou'’ -]");
+    private static final Pattern PHONETIC_REPEATS=Pattern.compile("(.)\\1+");
     public enum Band { HIGH, MEDIUM, LOW }
     public final int matched,total,exact,meaningfulMatched,meaningfulTotal;
     public final double coverage,meaningfulCoverage,weightedCoverage,continuity,proximity,score;
@@ -400,10 +404,11 @@ public final class TextMatch {
     }
     /** A lossy retrieval shadow only; it is never displayed as translated scripture. */
     public static String phonetic(String value){
-        String roman=devanagari(value);String s=Normalizer.normalize(roman,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT);
-        if(!s.matches("[a-z'’ -]+"))return "";
-        return s.replace("kh","k").replace("gh","g").replace("dh","z").replace("th","s").replace("sh","s")
-            .replace('q','k').replace('j','z').replace('w','v').replaceAll("[aeiou'’ -]","").replaceAll("(.)\\1+","$1");
+        String roman=devanagari(value);String s=PHONETIC_MARKS.matcher(Normalizer.normalize(roman,Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT);
+        if(!PHONETIC_LETTERS.matcher(s).matches())return "";
+        s=s.replace("kh","k").replace("gh","g").replace("dh","z").replace("th","s").replace("sh","s")
+            .replace('q','k').replace('j','z').replace('w','v');
+        return PHONETIC_REPEATS.matcher(PHONETIC_VOWELS.matcher(s).replaceAll("")).replaceAll("$1");
     }
     public static List<String> phoneticTokens(String value){
         List<String> out=new ArrayList<>();for(String token:tokens(value)){

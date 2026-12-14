@@ -22,7 +22,7 @@ public final class CorpusChecks {
             {"2:255","Q:2:255"},{"٢:٢٥٥","Q:2:255"},{"۲:۲۵۵","Q:2:255"},
             {"قل هو الله أحد","Q:112:1"},{"قل هو الله احد","Q:112:1"},
             {"قُلْ هُوَ ٱللَّهُ أَحَدٌ","Q:112:1"},{"قل هو الله احذ","Q:112:1"},
-            {"مالك يوم الدين","Q:1:4"},{"اهدنا الصراط المستقيم","Q:1:6"},
+            {"مالك يوم الدين","Q:1:4"},{"يمو الدين","Q:1:4"},{"اهدنا الصراط المستقيم","Q:1:6"},
             {"بسم الله الرحمن الرحيم","Q:1:1"},{"الرحمن الرحيم","Q:1:3"},
             {"إن مع العسر يسرا","Q:94:6"},{"ان مع العسر يسرا","Q:94:6"},
             {"allazena yomenona bil gaib wa yuqimunas salat","Q:2:3"},
@@ -44,6 +44,7 @@ public final class CorpusChecks {
             int rank=-1;for(int i=0;i<response.results.size();i++)if(response.results.get(i).ayah.id.equals(test[1])){rank=i+1;break;}
             if(rank<0)throw new AssertionError("Missing "+test[1]+" for "+test[0]+"; got "+response.results.stream().map(r->r.ayah.id).collect(java.util.stream.Collectors.toList()));
             if(test[1].equals("Q:2:3")&&rank!=1)throw new AssertionError("Pronunciation query should rank 2:3 first");
+            if(test[0].equals("يمو الدين")&&rank!=1)throw new AssertionError("Adjacent literal context lost the short Arabic transposition repair");
             if(test[0].startsWith("rah")||test[0].equals("रहमान रहीम")){
                 if(rank!=1)throw new AssertionError("Direct remembered passage lost to a preface or vowel collision");
                 SearchEngine.Result first=response.results.get(0);
@@ -52,6 +53,19 @@ public final class CorpusChecks {
             }
             hit++;reciprocal+=1.0/rank;
         }
+        for(String[] test:new String[][]{
+                {"قل هو الله احد","Q:112:1"},{"الحمد لله رب العالمين","Q:1:2"},
+                {"يمو الدين","Q:1:4"},{"اهدنا الصراط المستقيم","Q:1:6"},
+                {"بسم الله الرحمن الرحيم","Q:1:1"},{"ولاتقتلواانفسكم","Q:4:29"}}){
+            SearchEngine.Response response=engine.searchRecitation(test[0],16);
+            if(response.results.isEmpty()||!response.results.get(0).ayah.id.equals(test[1]))
+                throw new AssertionError("Source-only recitation candidate failed: "+test[0]);
+            if(response.results.stream().anyMatch(result->result.meaning||result.pronunciation)
+                    ||response.trace.getOrDefault("gloss_bm25",0)!=0||response.trace.getOrDefault("phonetic",0)!=0)
+                throw new AssertionError("Non-Arabic fields entered the reader candidate lane");
+            if(!response.query.equals(test[0]))throw new AssertionError("Reader lookup rewrote recognized speech");
+        }
+        System.out.println("Source-only Arabic recitation: six full-corpus spelling, spacing and negation cases passed");
         String[] absent={"quantum flux capacitor","blockchain spaceship","galactic teleportation","neutrino supercomputer",
             "unicorn telescope","cryptographic nanobot","स्मार्टफोन ब्लूटूथ","क्वांटम कम्प्यूटर","مصطلحغيرموجودتجريبيا",
             "999:999","2:999","0:1","115:1","1:8","teleporting llama","abcdefzzzzz","फ्लक्स कैपेसिटर",

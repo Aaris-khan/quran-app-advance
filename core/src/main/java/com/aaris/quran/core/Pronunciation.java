@@ -2,6 +2,7 @@ package com.aaris.quran.core;
 
 import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * Pronunciation is a retrieval aid, never literal quotation evidence. Consonant keys recall
@@ -9,6 +10,10 @@ import java.util.*;
  */
 public final class Pronunciation {
     private Pronunciation() {}
+    private static final Pattern COMBINING_MARKS=Pattern.compile("\\p{M}+");
+    private static final Pattern APOSTROPHES=Pattern.compile("['’ʻʿʾ]");
+    private static final Pattern LATIN_WORD=Pattern.compile("[a-z]+");
+    private static final Pattern REPEATED_LETTERS=Pattern.compile("(.)\\1+");
     private static final Set<String> PARTICLES=new HashSet<>(Arrays.asList(
         "al","l","ar","as","ash","at","ath","ad","an","az","wa","wal","fa","fal","bi","li"));
     private static final Set<String> NEGATIVES=new HashSet<>(Arrays.asList("la","lam","lan","laysa","laysat"));
@@ -24,18 +29,19 @@ public final class Pronunciation {
         if(input==null||input.isEmpty())return Collections.emptyList();
         String roman=input.codePoints().anyMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.DEVANAGARI)
             ?MeaningSearch.romanizeHindi(input):input;
-        roman=Normalizer.normalize(roman,Normalizer.Form.NFD).replaceAll("\\p{M}+","")
-            .replaceAll("['’ʻʿʾ]","").toLowerCase(Locale.ROOT);
+        roman=APOSTROPHES.matcher(COMBINING_MARKS.matcher(Normalizer.normalize(roman,Normalizer.Form.NFD))
+            .replaceAll("")).replaceAll("").toLowerCase(Locale.ROOT);
         List<String> out=new ArrayList<>();
         for(String raw:Arabic.tokens(roman)){
-            if(raw.length()>128||!raw.matches("[a-z]+")||PARTICLES.contains(raw))continue;
+            if(raw.length()>128||!LATIN_WORD.matcher(raw).matches()||PARTICLES.contains(raw))continue;
             // Only attested negative particles admit a joined source conjunction. Never
             // remove a lexical "wa" from wahidan/walidun or arbitrary remembered words.
             if(source&&raw.length()>2&&(raw.startsWith("wa")||raw.startsWith("fa"))&&NEGATIVES.contains(raw.substring(2)))raw=raw.substring(2);
             if(NEGATIVES.contains(raw)){out.add(raw);continue;}
             String form=raw.replace("kh","k").replace("gh","g").replace("dh","z")
                 .replace("th","s").replace("sh","s").replace('q','k').replace('j','z').replace('w','v')
-                .replace("ee","i").replace("oo","u").replace("ay","ai").replaceAll("(.)\\1+","$1");
+                .replace("ee","i").replace("oo","u").replace("ay","ai");
+            form=REPEATED_LETTERS.matcher(form).replaceAll("$1");
             // Final short case vowels in the archived word transliteration are optional in speech.
             // Keep all interior vowels: rahman / rahimin and rahim / arham must stay distinct.
             if(form.length()>3&&"aiu".indexOf(form.charAt(form.length()-1))>=0)form=form.substring(0,form.length()-1);

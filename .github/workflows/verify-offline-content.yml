@@ -18,6 +18,7 @@ on:
       - 'app/src/main/assets/easy-hindi/**'
       - 'data/hadith/easy-hi/**'
       - 'docs/easy-hindi-reviews/native-reader/**'
+      - 'docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json'
       - 'docs/easy-hindi-reviews/juz-03-deep-review-2026-12-07/**'
       - 'docs/easy-hindi-reviews/juz-01-02-final-audit-2026-12-06/**'
       - 'docs/easy-hindi-reviews/juz-02-word-review-2026-12-07/**'
@@ -113,6 +114,7 @@ on:
       - 'app/src/main/assets/easy-hindi/**'
       - 'data/hadith/easy-hi/**'
       - 'docs/easy-hindi-reviews/native-reader/**'
+      - 'docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json'
       - 'docs/easy-hindi-reviews/juz-03-deep-review-2026-12-07/**'
       - 'docs/easy-hindi-reviews/juz-01-02-final-audit-2026-12-06/**'
       - 'docs/easy-hindi-reviews/juz-02-word-review-2026-12-07/**'
@@ -260,7 +262,7 @@ jobs:
           python3 tools/live_preview.py \
             --state-dir "$RUNNER_TEMP/search-ui" \
             --check-search --check-voice-recovery --check-snippets \
-            --check-layout --check-input --check-lifecycle
+            --check-layout --check-input --check-lifecycle --voice-soak-seconds 0
       - name: Preserve search UI source hashes, logs and layout snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -317,7 +319,8 @@ jobs:
       - name: Run the complete Para 1 reader review
         run: |
           set -euo pipefail
-          python3 docs/easy-hindi-reviews/juz-01-word-review-2026-12-10/run_native_review.py \
+          python3 docs/easy-hindi-reviews/native-reader/para-one-current/test_native_runner.py
+          python3 docs/easy-hindi-reviews/native-reader/para-one-current/run_native_review.py \
             --repo "$PWD" --workdir "$RUNNER_TEMP/native-reader" \
             --results-dir "$RUNNER_TEMP/para-one-native-results" \
             --maven-arg=-s \
@@ -379,6 +382,14 @@ jobs:
         with:
           # The successor preservation gate verifies ancestry, not just a matching tree.
           fetch-depth: 0
+      - name: Authenticate sealed Para 1 evidence before long verification
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 - <<'PY'
+          import check_para1_preservation as preservation
+          preservation.authenticate_history(preservation.ROOT)
+          print('Sealed Para 1 evidence authenticated; full offline replay remains mandatory.')
+          PY
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin

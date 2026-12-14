@@ -130,6 +130,10 @@ and native line geometry for a long ayah without changing its text or line wrapp
 `--check-voice-recovery` runs both the controller recovery suite and actual Activity/source-worker
 dispatch suite: long silence/speech, fixed deadlines, warm reuse, hints, rapid partials,
 immediate heard text, manual navigation, Stop and retrying the same words after lookup timeout.
+It also runs a small Android 13 compatibility suite against the actual API33 framework,
+with a separate 384 MiB JVM and pinned framework dependencies downloaded only for this flag.
+The check proves API34 speech-span classes are absent while ordinary results and controller
+start/partial/final/Stop still work; it does not emulate a physical microphone.
 They also cover service-health fallback within the existing provider choice,
 latest-query restoration, completed-result provenance, query-bound source selections,
 and retrieval through a previous provider alternative without rewriting the displayed primary.
@@ -166,6 +170,25 @@ The log reports activity counts, bounded recent latency samples, heap and thread
 observations every 30 seconds. These are host simulator diagnostics, not phone
 latency, microphone recognition or battery measurements. Long endurance runs are
 opt-in; CI runs the short complete matrix.
+
+Live voice has a separate end-to-end provider-event matrix:
+
+```sh
+python3 tools/live_preview.py --voice-soak-seconds 0
+python3 tools/live_preview.py --voice-soak-seconds 5400
+```
+
+The first command runs one complete matrix; the second exercises it for at least
+90 minutes of real elapsed time. The range is 0–14400 seconds. The actual controller,
+Activity and source workers receive partial/final callbacks from Robolectric's
+official speech-provider shadow. Cases include split recitation, final correction,
+explicit search/follow boundaries, quiet rearming, stale callbacks, manual Back,
+background/resume, rotation and Stop. Source text, bounded dispatch, worker cleanup
+and retained-memory assertions stay active throughout. Progress is logged every
+30 seconds with bounded latency samples, counts, heap and threads. This is an
+application endurance test using recognized text; it does not record a microphone
+or measure acoustic/provider accuracy. All state can be placed outside the repo
+with `--state-dir /tmp/aaris-voice-check`.
 
 Primary documentation: [Robolectric Simulator](https://robolectric.org/simulator/),
 [Robolectric 4.18 source archive](https://repo.maven.apache.org/maven2/org/robolectric/simulator/4.18/simulator-4.18-sources.jar),

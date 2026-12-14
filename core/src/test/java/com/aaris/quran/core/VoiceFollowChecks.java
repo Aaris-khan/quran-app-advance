@@ -127,6 +127,7 @@ public final class VoiceFollowChecks {
                 "A revised shorter partial does not jump back to an earlier equal phrase inside a long ayah");
         singleWordFirstAyahs();
         confirmedAyahBoundaries();
+        checks += VoiceBoundaryChecks.run();
         return checks;
     }
 
@@ -204,8 +205,8 @@ public final class VoiceFollowChecks {
                 "Metadata-aware local following accepts the source-verified body");
         Ayah next = new Ayah(55, 2, "عَلَّمَ ٱلْقُرْءَانَ", "source-asset", 4902);
         VoiceTranscript.Update second = transcript.accept(2, Collections.singletonList(next.arabic), true, 2000);
-        check(tracker.continuationMatch(next, second, opening.id, opening.ordinal) == null,
-                "Reading only the body never certifies that all five stored source tokens were consumed");
+        check(tracker.continuationMatch(next, second, opening.id, opening.ordinal) != null,
+                "An exact actual body permits its canonical successor without claiming that the stored header was spoken");
         transcript = new VoiceTranscript(); tracker = new VoiceFollowTracker();
         VoiceTranscript.Update alternatives = transcript.accept(1, Arrays.asList("noise الرحمن", "الرحمن"), true, 1000);
         check(followUpdate(tracker, Collections.singletonList(opening), alternatives,

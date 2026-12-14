@@ -1,6 +1,8 @@
 package com.aaris.quran;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.text.TextUtils;
@@ -15,28 +17,45 @@ import static com.aaris.quran.Glass.*;
 
 /** One quiet, accessible microphone control; input level never changes text geometry. */
 final class VoiceDock extends LinearLayout {
-    private final TextView status;
+    private final LinearLayout statusPanel;
+    private final TextView status,heard;
     private final FrameLayout button;
     private final Glass.Icon icon;
-    private boolean highContrast, micEnabled;
+    private final InputLevel level;
+    private boolean highContrast,micEnabled,following,finalTranscript;
+    private String transcript="",anchor="",fullDetail="";
+    private PersistentVoiceController.State state=PersistentVoiceController.State.OFF;
 
     VoiceDock(Context context,Runnable toggle,Runnable options) {
         super(context);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
         setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        statusPanel=new LinearLayout(context);statusPanel.setOrientation(VERTICAL);
+        statusPanel.setPadding(dp(context,12),dp(context,8),dp(context,12),dp(context,8));
+        statusPanel.setBackground(new Surface(context,Surface.Kind.PANEL,false));
+        statusPanel.setMinimumHeight(dp(context,48));statusPanel.setGravity(Gravity.CENTER_VERTICAL);
         status=Glass.text(context,"",13,MUTED);status.setMaxLines(3);
-        status.setEllipsize(TextUtils.TruncateAt.END);status.setPadding(dp(context,12),dp(context,8),dp(context,12),dp(context,8));
-        status.setBackground(new Surface(context,Surface.Kind.PANEL,false));
+        status.setEllipsize(TextUtils.TruncateAt.END);
         status.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        status.setMinHeight(dp(context,48));status.setGravity(Gravity.CENTER_VERTICAL);
-        status.setFocusable(true);status.setOnClickListener(v->options.run());
-        status.setContentDescription("Voice options");
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        statusPanel.setFocusable(true);statusPanel.setOnClickListener(v->options.run());
+        statusPanel.setContentDescription("Voice options");
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+        statusPanel.setAccessibilityDelegate(new View.AccessibilityDelegate(){
             @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
                 super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());
             }
         });
-        LayoutParams labelSize=new LayoutParams(-2,-2);labelSize.setMarginEnd(dp(context,8));addView(status,labelSize);
+        statusPanel.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        heard=Glass.text(context,"",12,MUTED);heard.setMaxLines(2);
+        heard.setEllipsize(TextUtils.TruncateAt.END);
+        heard.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        heard.setPadding(0,dp(context,4),0,0);
+        // Repeated partials must not make TalkBack speak over the user's recitation.
+        // The current heard text is available on demand in Voice options instead.
+        heard.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+        heard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        statusPanel.addView(heard,new LinearLayout.LayoutParams(-1,-2));
+        LayoutParams labelSize=new LayoutParams(-2,-2);labelSize.setMarginEnd(dp(context,8));addView(statusPanel,labelSize);
         button=new FrameLayout(context){
             @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
             @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info){
@@ -48,6 +67,9 @@ final class VoiceDock extends LinearLayout {
         icon=new Glass.Icon(context,"mic");icon.color=Glass.appearance.buttonInk();
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         button.addView(icon,new FrameLayout.LayoutParams(dp(context,26),dp(context,26),Gravity.CENTER));
+        level=new InputLevel(context);level.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams meterSize=new FrameLayout.LayoutParams(dp(context,30),dp(context,7),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        meterSize.bottomMargin=dp(context,5);button.addView(level,meterSize);
         button.setFocusable(true);button.setClickable(true);button.setOnClickListener(v->toggle.run());
         button.setOnLongClickListener(v->{options.run();return true;});
         addView(button,new LayoutParams(dp(context,56),dp(context,56)));
@@ -57,7 +79,7 @@ final class VoiceDock extends LinearLayout {
     /** The caller refreshes this when its appearance/high-contrast setting changes. */
     void setHighContrast(boolean value){
         highContrast=value;
-        status.setBackground(new Surface(getContext(),Surface.Kind.PANEL,value));
+        statusPanel.setBackground(new Surface(getContext(),Surface.Kind.PANEL,value));
         button.setBackground(Glass.touch(getContext(),Surface.Kind.PRIMARY,value));
         refreshInk();
         if(value)icon.setAlpha(1f);
@@ -68,36 +90,62 @@ final class VoiceDock extends LinearLayout {
             ?dp(getContext(),getResources().getConfiguration().screenWidthDp):MeasureSpec.getSize(widthMeasureSpec);
         // Leave a readable outer gutter as well as the fixed, always-reachable 56dp button.
         int maximum=Math.max(0,Math.min(dp(getContext(),260),available-getPaddingLeft()-getPaddingRight()-dp(getContext(),80)));
-        if(status.getMaxWidth()!=maximum)status.setMaxWidth(maximum);
+        int textWidth=Math.max(0,maximum-statusPanel.getPaddingLeft()-statusPanel.getPaddingRight());
+        if(status.getMaxWidth()!=textWidth)status.setMaxWidth(textWidth);
+        if(heard.getMaxWidth()!=textWidth)heard.setMaxWidth(textWidth);
         super.onMeasure(widthMeasureSpec,heightMeasureSpec);
     }
 
     void update(boolean enabled,boolean follow,PersistentVoiceController.State state,String detail) {
-        micEnabled=enabled;icon.type=enabled?"stop":"mic";refreshInk();icon.setAlpha(1f);icon.invalidate();
+        micEnabled=enabled;following=follow;this.state=state;
+        icon.type=enabled?"stop":"mic";refreshInk();icon.setAlpha(1f);icon.invalidate();
         String purpose=follow?"voice follow":"voice search";
         String summary=stateLabel(state,follow);
-        String fullDetail=detail==null||detail.trim().isEmpty()?summary:detail.trim();
+        fullDetail=detail==null||detail.trim().isEmpty()?summary:detail.trim();
         String action=enabled?"Stop microphone":"Start "+purpose;
         button.setContentDescription(action+(Build.VERSION.SDK_INT<30?". "+summary:"")+". Hold for language and voice options");
         if(Build.VERSION.SDK_INT>=30)button.setStateDescription(summary);
         button.setTooltipText(enabled?"Stop microphone":"Start "+purpose+" · Hold for options");
         button.setSelected(enabled);
         boolean notice=enabled||state==PersistentVoiceController.State.UNAVAILABLE;
-        status.setVisibility(notice?View.VISIBLE:View.GONE);
+        statusPanel.setVisibility(notice?View.VISIBLE:View.GONE);
         boolean explain=state==PersistentVoiceController.State.UNAVAILABLE||state==PersistentVoiceController.State.RETRYING;
         CharSequence label=notice?(explain?fullDetail:summary):"";
         if(!TextUtils.equals(status.getText(),label))status.setText(label);
-        String description=fullDetail+". Open voice options for details.";
-        if(!TextUtils.equals(status.getContentDescription(),description))status.setContentDescription(description);
+        status.setContentDescription(fullDetail);
         status.setTooltipText(fullDetail);
         button.setAlpha(1f);
+        level.setActive(enabled&&(state==PersistentVoiceController.State.LISTENING||state==PersistentVoiceController.State.HEARING));
+        if(!enabled){transcript="";anchor="";}
+        renderTranscript();
+    }
+
+    /** Recognition text is a separately labelled preview, never inserted in scripture. */
+    void transcript(String value,boolean isFinal,String sourceAnchor){
+        transcript=value==null?"":value;finalTranscript=isFinal;anchor=sourceAnchor==null?"":sourceAnchor;
+        renderTranscript();
+    }
+
+    private void renderTranscript(){
+        boolean show=micEnabled&&following&&!transcript.isEmpty();
+        String caption=show?(finalTranscript?"Heard: ":"Hearing: ")+transcript:"";
+        if(show&&!anchor.isEmpty())caption="Reader "+anchor+" · "+caption;
+        if(!TextUtils.equals(heard.getText(),caption))heard.setText(caption);
+        heard.setVisibility(show?View.VISIBLE:View.GONE);
+        // Keep the focusable options control stable during partials as well: changing
+        // its description can otherwise speak over recitation even without a live region.
+        String description=fullDetail+". Open voice options for details and recognized words.";
+        if(!TextUtils.equals(statusPanel.getContentDescription(),description))statusPanel.setContentDescription(description);
+        statusPanel.setTooltipText(description);
     }
 
     private void refreshInk(){
         status.setTextColor(highContrast?INK:MUTED);
+        heard.setTextColor(highContrast?INK:MUTED);
         int fill=Appearance.mix(Glass.appearance.buttonSurface(),Glass.appearance.accent,.15f);
         icon.color=micEnabled?Appearance.readable(Glass.appearance.accent,fill):Glass.appearance.buttonInk();
         if(highContrast)icon.color=Appearance.readable(icon.color,fill);
+        level.ink=icon.color;level.invalidate();
         icon.invalidate();
     }
 
@@ -114,5 +162,36 @@ final class VoiceDock extends LinearLayout {
         }
     }
 
-    void level(float level){icon.setAlpha(!micEnabled||highContrast?1f:.82f+.18f*Math.max(0,Math.min(1,level)));}
+    void level(float value){level.offer(value);}
+
+    /** A bounded input meter, driven by provider RMS callbacks rather than invented audio. */
+    private static final class InputLevel extends View {
+        private static final float[] WEIGHTS={.45f,.75f,1f,.75f,.45f};
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Runnable stale=()->{amount=0f;invalidate();};
+        private boolean active;
+        private float amount;
+        private int ink;
+        InputLevel(Context context){super(context);}
+        void setActive(boolean value){
+            active=value;setVisibility(value?View.VISIBLE:View.INVISIBLE);
+            if(!value){removeCallbacks(stale);amount=0f;invalidate();}
+        }
+        void offer(float value){
+            if(!active)return;
+            float bounded=Float.isNaN(value)?0f:Math.max(0f,Math.min(1f,value));
+            amount+=(bounded-amount)*(bounded>amount?.8f:.4f);
+            removeCallbacks(stale);postDelayed(stale,350L);invalidate();
+        }
+        @Override protected void onDetachedFromWindow(){removeCallbacks(stale);amount=0f;super.onDetachedFromWindow();}
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);paint.setColor(ink);
+            float step=getWidth()/5f,bar=step*.55f,mid=getHeight()/2f;
+            for(int i=0;i<5;i++){
+                float height=Math.max(1f,getHeight()*(.2f+.8f*amount*WEIGHTS[i]));
+                float left=i*step+(step-bar)/2f;
+                canvas.drawRoundRect(left,mid-height/2f,left+bar,mid+height/2f,bar/2f,bar/2f,paint);
+            }
+        }
+    }
 }
