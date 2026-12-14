@@ -138,7 +138,8 @@ public final class ColdRecitationIndexTest {
             assertFalse(app.searchIndexPreparing());assertNull(app.searchIndexError());
             assertEquals("Q:1:2",full.search("الحمد لله رب العالمين",16).results.get(0).ayah.id);
             for(String[] example:new String[][]{{"रहमान रहीन","Q:1:3"},{"rahman rakim","Q:1:3"},
-                    {"नमजा सब्र","Q:2:45"},{"alhamdulilah","Q:1:2"},{"اهدنا الصطرا","Q:1:6"}}){
+                    {"नमजा सब्र","Q:2:45"},{"sbar namaz","Q:2:45"},{"namza sabr","Q:2:45"},
+                    {"alhamdulilah","Q:1:2"},{"اهدنا الصطرا","Q:1:6"}}){
                 SearchEngine.Response result=full.searchText(example[0],16);
                 assertEquals(example[0],result.query);
                 assertFalse("Missing corrected query "+example[0],result.results.isEmpty());

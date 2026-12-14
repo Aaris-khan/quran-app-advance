@@ -46,6 +46,26 @@ public final class RecitationSearchChecks {
         for(String term:Arrays.asList("नहीं","nahi","nahin","nam2z","prayer"))
             check(MeaningSearch.topicRepairs(term,Arrays.asList(term,"sabr")).isEmpty(),
                 "Known topics, numbers and negatives are never guessed: "+term);
+        SearchEngine fields=new SearchEngine(Arrays.asList(
+            SearchEngine.Document.withHintFields(document(1,"مصدر","").ayah,Arrays.asList(
+                SearchEngine.HintField.source("नमाज़ पहले कुछ और फिर सब्र"),
+                SearchEngine.HintField.generated("namaz pahle kuch aur phir sabr")),""),
+            SearchEngine.Document.withHintFields(document(2,"مصدر مستقل","").ayah,Arrays.asList(
+                SearchEngine.HintField.source("सब्र"),SearchEngine.HintField.source("नमाज़"),
+                SearchEngine.HintField.source("सब्र और नमाज़"),
+                SearchEngine.HintField.generated("sabr aur namaz")),""),
+            SearchEngine.Document.withHintFields(document(3,"مصدر آخر","").ayah,Arrays.asList(
+                SearchEngine.HintField.source("सब्र"),SearchEngine.HintField.source("नमाज़")),"")));
+        for(String query:Arrays.asList("नमजा सब्र","sbar namaz")){
+            List<SearchEngine.Result> results=fields.searchText(query,10).results;
+            SearchEngine.Result first=results.get(0);
+            check(first.ayah.number==2&&first.match.proximity==2./3&&!first.match.phrase,
+                "A close pair in one translation beats an earlier distant pair or separate glosses: "+query);
+            check(query.equals("sbar namaz")?first.meaning&&first.match.exact==0:first.match.exact==1,
+                "A repaired pair retains its literal and generated provenance: "+query);
+            check(results.stream().anyMatch(r->r.ayah.number==3&&r.match.proximity==0&&r.match.continuity==0),
+                "A word split across original fields cannot supply sequence evidence: "+query);
+        }
     }
     private static void shortTranspositionsNeedLiteralAdjacentContext(){
         SearchEngine engine=new SearchEngine(Arrays.asList(

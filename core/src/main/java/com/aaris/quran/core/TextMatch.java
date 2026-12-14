@@ -237,6 +237,8 @@ public final class TextMatch {
             .thenComparing(q->query.get(q)).thenComparingInt(q->q));
         int[] owners=new int[words.size()];Arrays.fill(owners,-1);
         for(int q:repairOrder)assignRepair(q,choices,owners,match,new boolean[words.size()]);
+        if(fieldStarts!=null&&query.size()==2&&!repairOrder.isEmpty()&&match[0]>=0&&match[1]>=0)
+            preferSameFieldPair(query,words,fieldStarts,generated,choices,match,original);
         int ordered=0,previous=-1,first=Integer.MAX_VALUE,last=-1,firstField=-2;boolean derived=false,sourceSequence=true;
         Set<String> rareExact=new HashSet<>(),rareMatched=new HashSet<>();
         for(int q=0;q<query.size();q++){
@@ -260,6 +262,33 @@ public final class TextMatch {
         return new TextMatch(count,query.size(),exact,foundUseful,useful,all==0?0:hit/all,
             phrase?1:count==0?0:(double)ordered/count,phrase?1:count==0?0:(double)count/(last-first+1),
             allowed,phrase,rareMatched.size()>=2&&!rareExact.isEmpty(),false,false,false,derived,phrase||sourceSequence);
+    }
+    /** A word gloss may occur before a better pair in a complete translation.
+     * Only reallocate existing matches, keeping literal credit and field boundaries. */
+    private static void preferSameFieldPair(List<String> query,List<String> words,BitSet starts,BitSet generated,
+                                           List<int[]> choices,int[] match,boolean[] original){
+        byte[] eligible=new byte[words.size()];
+        for(int q=0;q<2;q++)for(int pos:choices.get(q))eligible[pos]|=1<<q;
+        // A literal available only in the Roman shadow stays generated. Otherwise use
+        // original fields exclusively. Neither move can earn extra literal credit.
+        boolean fixedFirst=choices.get(0).length==0,fixedSecond=choices.get(1).length==0;
+        boolean shadow=fixedFirst&&!original[0]||fixedSecond&&!original[1];
+        int left=-1,right=-1,best=Integer.MAX_VALUE;
+        for(int i=0;i<words.size();i++){
+            if((i&127)==0)cancelled();
+            if(starts.get(i))left=right=-1;
+            if((generated!=null&&generated.get(i))!=shadow)continue;
+            boolean first=fixedFirst?query.get(0).equals(words.get(i)):(eligible[i]&1)!=0;
+            boolean second=fixedSecond?query.get(1).equals(words.get(i)):(eligible[i]&2)!=0;
+            // Test both directions before consuming i so a shared alias cannot count twice.
+            if(second&&left>=0&&i-left<=best){
+                match[0]=left;match[1]=i;best=i-left;
+                if(best==1)return;
+            }
+            if(first&&right>=0&&i-right<best){match[0]=i;match[1]=right;best=i-right;}
+            if(first)left=i;
+            if(second)right=i;
+        }
     }
     /** Prefer an attested original spelling over an identical generated shadow occurrence. */
     private static int takeLiteralPosition(ArrayDeque<Integer> positions,BitSet generated){
