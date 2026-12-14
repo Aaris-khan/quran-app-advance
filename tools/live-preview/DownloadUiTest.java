@@ -117,6 +117,50 @@ public final class DownloadUiTest {
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO,ring.getImportantForAccessibility());
     }
 
+    @Test public void everyLiveWindowReceivesDownloadProgressAndClosingOneKeepsTheOtherCurrent()throws Exception{
+        MainActivity first=activity();
+        try(ActivityController<MainActivity> secondHost=Robolectric.buildActivity(MainActivity.class)){
+            secondHost.create().start().resume().visible();pump(200);
+            MainActivity second=secondHost.get();
+            DownloadProgress downloading=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,
+                "Word audio · Surah 1",32768,131072,0,1,"Surah",true,"");
+            AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
+            set(app.audioDownloads,"snapshot",downloading);busy.set(true);app.notifyOperationChanged();pump(100);
+            assertSpinner(first,"operationSpinner",true);assertSpinner(second,"operationSpinner",true);
+            assertEquals(25,((ProgressBar)field(first,"operationDownloadProgress")).getProgress());
+            assertEquals(25,((ProgressBar)field(second,"operationDownloadProgress")).getProgress());
+        }
+        DownloadProgress paused=new DownloadProgress(DownloadProgress.Phase.PAUSED,
+            "Word audio · Surah 1",65536,131072,0,1,"Surah",true,"");
+        set(app.audioDownloads,"snapshot",paused);((AtomicBoolean)field(app.audioDownloads,"busy")).set(false);
+        app.notifyOperationChanged();pump(100);
+        assertSpinner(first,"operationSpinner",false);
+        assertEquals(50,((ProgressBar)field(first,"operationDownloadProgress")).getProgress());
+        assertTrue(((TextView)field(first,"operationBanner")).getText().toString().contains("Paused"));
+        invoke(first,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(100);
+        assertEquals("Resume word-audio download",((TextView)field(first,"wordAudioPauseButton")).getText().toString());
+    }
+
+    @Test public void closingANewerWindowCannotStrandTheOlderRecitationTransport()throws Exception{
+        // A playing outline schedules further draws. Drive real frames at a bounded
+        // cadence, independent of the preceding native-layout test's clock state.
+        enableRealFrames();MainActivity first=activity();
+        try(ActivityController<MainActivity> secondHost=Robolectric.buildActivity(MainActivity.class)){
+            secondHost.create().start().resume().visible();pumpFrames(200);
+            app.recitationActive=true;app.recitationPaused=false;app.recitationSurah=1;app.recitationAyah=1;
+            app.recitationLabel="Al-Fatihah · 1:1";
+            if(app.recitationChanged!=null)app.recitationChanged.run();pumpFrames(100);
+            assertEquals(View.VISIBLE,((View)field(first,"recitationBanner")).getVisibility());
+            assertEquals(View.VISIBLE,((View)field(secondHost.get(),"recitationBanner")).getVisibility());
+        }
+        app.recitationPaused=true;
+        if(app.recitationChanged!=null)app.recitationChanged.run();pumpFrames(100);
+        assertTrue(((View)field(first,"recitationBannerToggle")).getContentDescription().toString().contains("Resume"));
+        app.recitationActive=false;
+        if(app.recitationChanged!=null)app.recitationChanged.run();pumpFrames(300);
+        assertEquals(View.GONE,((View)field(first,"recitationBanner")).getVisibility());
+    }
+
     @Test public void simultaneousDownloadsHaveIndependentRingsAndNoFakeCombinedPercent()throws Exception{
         MainActivity activity=activity();
         DownloadProgress checking=new DownloadProgress(DownloadProgress.Phase.CHECKING,"Audio",0,-1,0,0,"",true,"");
@@ -204,12 +248,7 @@ public final class DownloadUiTest {
 
     private void checkDownloadDockLayout(float fontScale,String name)throws Exception{
         RuntimeEnvironment.setFontScale(fontScale);
-        ShadowView.setUseRealViewAnimations(true);ShadowView.setUseRealDrawTraversals(true);
-        ShadowChoreographer.setPaused(true);ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
-        layoutPulse=new Choreographer.FrameCallback(){
-            public void doFrame(long nanos){Choreographer.getInstance().postFrameCallback(this);}
-        };
-        Choreographer.getInstance().postFrameCallback(layoutPulse);
+        enableRealFrames();
         MainActivity activity=activity();pumpFrames(450);
         DownloadProgress progress=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word audio · Surah 1",32768,131072,0,1,"Surah",true,"");
         AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
@@ -248,6 +287,15 @@ public final class DownloadUiTest {
         assertTrue("A header banner must not lift the search dock offscreen",voice.bottom<=root.bottom-12&&voice.bottom>=root.bottom-24);
         assertTrue("Search keeps the entire dock inside the viewport",voice.left>=root.left&&voice.top>=root.top&&voice.right<=root.right);
         snapshot(activity.getWindow().getDecorView(),"download-voice-search-"+name+".png");
+    }
+
+    private void enableRealFrames(){
+        ShadowView.setUseRealViewAnimations(true);ShadowView.setUseRealDrawTraversals(true);
+        ShadowChoreographer.setPaused(true);ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
+        layoutPulse=new Choreographer.FrameCallback(){
+            public void doFrame(long nanos){Choreographer.getInstance().postFrameCallback(this);}
+        };
+        Choreographer.getInstance().postFrameCallback(layoutPulse);
     }
 
     private static void assertDockClearsFooter(MainActivity activity,String name)throws Exception{

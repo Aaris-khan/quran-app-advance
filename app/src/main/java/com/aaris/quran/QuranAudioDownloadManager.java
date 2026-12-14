@@ -135,7 +135,7 @@ final class QuranAudioDownloadManager {
         if(cancel)throw new IOException("Download cancelled");
         publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""));
         try{store.installDownloaded(surah,partial);}
-        catch(Exception invalid){partial.delete();throw invalid;}
+        catch(QuranAudioStore.InvalidPackException invalid){partial.delete();throw invalid;}
         if(!store.installedSurah(surah))throw new IOException("Installed Surah pronunciation verification failed");
         // A pause during the atomic install keeps the newly verified pack. The next pack will stop.
         publish(new DownloadProgress(cancel?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
@@ -215,7 +215,13 @@ final class QuranAudioDownloadManager {
                     out.getFD().sync();
                 }
                 if(responseLength>=0&&received!=responseLength)throw new IOException("Audio download was interrupted; retry will resume it");
-                if(target.length()!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");
+                long saved=target.length();
+                if(range!=null&&saved==range.end+1&&saved<expectedBytes){
+                    // A server may satisfy only part of an open-ended Range request. Its
+                    // complete, validated interval is progress, not a failed network attempt.
+                    existing=saved;listener.changed(saved,expectedBytes);continue;
+                }
+                if(saved!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");
                 listener.changed(expectedBytes,expectedBytes);return;
             }finally{
                 synchronized(connectionLock){if(activeConnection==c)activeConnection=null;}c.disconnect();

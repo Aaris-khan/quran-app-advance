@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Looper;
 import android.speech.RecognitionListener;
@@ -895,6 +896,131 @@ public final class VoiceRecoveryTest {
         } finally {audio.setMicrophoneMute(false);}
         pump(30000);assertFalse(voice.isEnabled());
         assertNotSame(original,start(false));
+    }
+
+    @Test public void activeMuteImmediatelyReleasesCaptureAndUnmuteNeedsAnotherTap() throws Exception {
+        SpeechRecognizer original=start(true);
+        RecognitionListener obsolete=listener(original);
+        obsolete.onBeginningOfSpeech();
+        obsolete.onPartialResults(words("unfinished old phrase"));
+        assertEquals(PersistentVoiceController.State.HEARING,voice.state());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse("A user mute ends capture without waiting for a provider endpoint",voice.isEnabled());
+            assertTrue(Shadows.shadowOf(original).isDestroyed());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+            int published=updates.size();
+            obsolete.onResults(words("late words after mute"));
+            obsolete.onReadyForSpeech(new Bundle());
+            obsolete.onError(SpeechRecognizer.ERROR_SERVER);
+            assertEquals("Muted capture cannot publish delayed text",published,updates.size());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(TEN_MINUTES);
+            assertFalse("Unmuting the device does not grant a new microphone session",voice.isEnabled());
+            assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            SpeechRecognizer replacement=start(true);
+            assertNotSame(original,replacement);
+            listener(replacement).onResults(words("explicit new phrase"));
+            assertEquals("Old provisional words stay discarded","explicit new phrase",
+                updates.get(updates.size()-1).displayText);
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void muteWhileCheckingCapabilitiesRejectsTheDelayedSupportReply() throws Exception {
+        voice.start("ar",false,false);pump(0);
+        SpeechRecognizer original=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNull(Shadows.shadowOf(original).getLastRecognizerIntent());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse("Pending model discovery cannot keep an armed muted session",voice.isEnabled());
+            assertTrue(Shadows.shadowOf(original).isDestroyed());
+            audio.setMicrophoneMute(false);
+            Shadows.shadowOf(original).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(30000);
+            assertNull("A reply captured before mute cannot open the microphone later",
+                Shadows.shadowOf(original).getLastRecognizerIntent());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void muteDuringProviderCooldownCancelsIntentBeforeItsDeadline() throws Exception {
+        SpeechRecognizer original=start(true);
+        listener(original).onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+        pump(100);
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse("Mute takes effect during a cooldown, before the scheduled retry",voice.isEnabled());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));
+            voice.setForeground(false);voice.setForeground(true);pump(30000);
+            assertSame("A short mute cannot be missed by a later retry",original,
+                ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertFalse(voice.isEnabled());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void unmutedNotificationsNeverInterruptAQuietProviderOrReenableStop() throws Exception {
+        SpeechRecognizer original=start(true);
+        for(int i=0;i<3;i++) {
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(10);
+        }
+        assertTrue("Read actual mute state rather than treating every broadcast as a mute",voice.isEnabled());
+        assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+        assertFalse(Shadows.shadowOf(original).isDestroyed());
+        voice.stop();
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertEquals("Notifications after Stop leave the user's off state unchanged",
+                PersistentVoiceController.State.OFF,voice.state());
+            voice.close();
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(TEN_MINUTES);
+            assertEquals(PersistentVoiceController.State.OFF,voice.state());
+            assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void muteMonitorBelongsOnlyToOneLiveForegroundSession() throws Exception {
+        assertEquals(0,muteMonitorCount());
+        SpeechRecognizer original=start(true);
+        assertEquals(1,muteMonitorCount());
+        for(org.robolectric.shadows.ShadowApplication.Wrapper receiver:Shadows.shadowOf(app).getRegisteredReceivers()) {
+            if(!receiver.getIntentFilter().hasAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED))continue;
+            assertSame("The receiver registers with the application base, never a retired Activity",
+                app.getBaseContext(),receiver.getContext());
+            assertTrue("API33+ receivers explicitly remain unexported",
+                (receiver.flags&Context.RECEIVER_NOT_EXPORTED)!=0);
+        }
+        voice.start("ar",false,false);
+        voice.startNewPhrase();
+        assertEquals("Idempotent starts and phrase changes cannot accumulate receivers",1,muteMonitorCount());
+        voice.setForeground(false);assertEquals(0,muteMonitorCount());
+        voice.setForeground(true);assertEquals(1,muteMonitorCount());
+        pump(300);
+        SpeechRecognizer replacement=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(original,replacement);
+        listener(replacement).onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);
+        assertEquals("Fatal endpoints unregister the foreground observer",0,muteMonitorCount());
+        start(true);assertEquals(1,muteMonitorCount());
+        voice.stop();assertEquals(0,muteMonitorCount());
+        start(true);assertEquals(1,muteMonitorCount());
+        voice.close();assertEquals(0,muteMonitorCount());
+    }
+
+    private int muteMonitorCount() {
+        int count=0;
+        for(org.robolectric.shadows.ShadowApplication.Wrapper receiver:Shadows.shadowOf(app).getRegisteredReceivers())
+            if(receiver.getIntentFilter().hasAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED))count++;
+        return count;
     }
 
     @Test public void rateLimitCooldownSurvivesBackgroundAndCannotStartCaptureEarly() throws Exception {

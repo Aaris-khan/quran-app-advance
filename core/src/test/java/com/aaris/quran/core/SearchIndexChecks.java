@@ -77,7 +77,88 @@ public final class SearchIndexChecks {
             "Source text, identity, exact matches and hashes survive index compaction unchanged");
         boundedFieldCache();
         normalizationControls();
+        sparseRecallIgnoresFieldStorageOrder();
         return checks;
+    }
+
+    /** Sparse recall must not depend on the storage order of unrelated source fields. */
+    private static void sparseRecallIgnoresFieldStorageOrder(){
+        String noise="xylophoney abacadabra nicoplace trilobyte floccine quantilop brixivate xyloplast "
+            +"phonoline narratib vexility equispan trichome zoffinite intervox flumicate zigmotrop";
+        List<String> noiseWords=TextMatch.tokens(noise);
+        // Exercise each sparse lexical-admission rule: three matched words, two weighted
+        // words, and a rare exact pair. None of these proves a sequence across fields.
+        int[][] cases={{3,20},{2,12},{2,16}};
+        double[] anchorWeights={1,1.4,3};
+        for(int fixture=0;fixture<cases.length;fixture++){
+            int matched=cases[fixture][0],total=cases[fixture][1];
+            List<String> anchors=Arrays.asList("orchard","zeppelin","telescope").subList(0,matched);
+            List<String> query=new ArrayList<>(anchors);query.addAll(noiseWords.subList(0,total-matched));
+            Map<String,Double> weights=new HashMap<>();for(String token:anchors)weights.put(token,anchorWeights[fixture]);
+            if(fixture==2)for(String token:query)weights.put(token,3.);
+            List<String> distant=new ArrayList<>();BitSet separated=new BitSet();
+            for(String anchor:anchors){
+                separated.set(distant.size());distant.add(anchor);
+                separated.set(distant.size());distant.addAll(Collections.nCopies(30,"unrelatedpadding"));
+            }
+            BitSet adjacent=new BitSet();for(int at=0;at<matched;at++)adjacent.set(at);
+            TextMatch near=TextMatch.compare(query,anchors,Collections.emptyMap(),weights,adjacent,new BitSet());
+            TextMatch far=TextMatch.compare(query,distant,Collections.emptyMap(),weights,separated,new BitSet());
+            TextMatch literal=TextMatch.compare(query,anchors,Collections.emptyMap(),weights);
+            check(near.accepted&&far.accepted&&near.coverage<.18&&far.matched==matched&&far.exact==matched,
+                "Independent field storage gaps cannot lose weak pooled-word recall: "+fixture);
+            check(far.proximity==0&&near.proximity==0&&far.continuity==0&&!far.phrase,
+                "Sparse pooled words still cannot claim an original sequence or source distance: "+fixture);
+            check(TextMatch.compareRank(near,far)==0&&near.score==far.score,
+                "Only the same lexical evidence ranks a sparse independent-field match: "+fixture);
+            check(literal.accepted&&literal.proximity==1&&literal.matched==matched,
+                "A compact original-source passage retains its supported proximity: "+fixture);
+            TextMatch realDistance=TextMatch.compare(query,distant,Collections.emptyMap(),weights);
+            check(!realDistance.accepted,
+                "A real long distance in one source field must still satisfy sparse proximity gates: "+fixture);
+            List<String> backwards=new ArrayList<>(query);Collections.reverse(backwards);
+            TextMatch reverse=TextMatch.compare(backwards,distant,Collections.emptyMap(),weights,separated,new BitSet());
+            check(reverse.accepted&&reverse.matched==matched&&reverse.proximity==0&&TextMatch.compareRank(reverse,far)==0,
+                "Reordering a sparse memory preserves its unordered independent-field evidence: "+fixture);
+            List<String> negative=new ArrayList<>(query);negative.add("not");
+            check(!TextMatch.compare(negative,distant,Collections.emptyMap(),weights,separated,new BitSet()).accepted,
+                "Pooled sparse recall cannot omit a protected negative token: "+fixture);
+        }
+        List<String> dense=new ArrayList<>(Arrays.asList("orchard","zeppelin"));dense.addAll(noiseWords.subList(0,8));
+        BitSet split=new BitSet();split.set(0);split.set(1);
+        TextMatch pooled=TextMatch.compare(dense,Arrays.asList("orchard","zeppelin"),Collections.emptyMap(),
+            Collections.emptyMap(),split,new BitSet());
+        check(pooled.accepted&&pooled.coverage==.2&&!pooled.phrase&&pooled.proximity==0,
+            "Sufficient lexical coverage remains searchable across independent source fields");
+
+        List<SearchEngine.Document> adjacent=new ArrayList<>(),separated=new ArrayList<>(),together=new ArrayList<>();
+        String original="حروف المصدر";
+        SearchEngine.HintField padding=SearchEngine.HintField.source("unrelatedpadding ".repeat(120));
+        for(int number=1;number<=64;number++){
+            Ayah source=new Ayah(2,number,original,References.sha256(original),number-1);
+            List<SearchEngine.HintField> ordinary=Collections.singletonList(SearchEngine.HintField.source("distinct vocabulary filler"));
+            adjacent.add(SearchEngine.Document.withHintFields(source,number==1?Arrays.asList(
+                SearchEngine.HintField.source("orchard"),SearchEngine.HintField.source("zeppelin"),padding):ordinary,""));
+            separated.add(SearchEngine.Document.withHintFields(source,number==1?Arrays.asList(
+                SearchEngine.HintField.source("zeppelin"),padding,SearchEngine.HintField.source("orchard")):ordinary,""));
+            together.add(SearchEngine.Document.withHintFields(source,number==1?Arrays.asList(
+                SearchEngine.HintField.source("orchard zeppelin"),padding):ordinary,""));
+        }
+        String query="orchard zeppelin "+String.join(" ",noiseWords.subList(0,14));
+        SearchEngine.Response near=new SearchEngine(adjacent).search(query,64),far=new SearchEngine(separated).search(query,64);
+        SearchEngine.Response single=new SearchEngine(together).search(query,64);
+        check(near.results.size()==1&&far.results.size()==1&&near.results.get(0).ayah.id.equals(far.results.get(0).ayah.id),
+            "Production retrieval cannot change sparse source reachability after independent fields are reordered");
+        SearchEngine.Result reordered=far.results.get(0);
+        check(reordered.match.coverage==.125&&reordered.match.proximity==0&&!reordered.match.phrase
+                &&TextMatch.compareRank(reordered.match,near.results.get(0).match)==0,
+            "Production sparse pooling retains the same weak lexical rank without positional evidence");
+        check(single.results.size()==1&&single.results.get(0).match.proximity==1
+                &&TextMatch.compareRank(single.results.get(0).match,reordered.match)<0,
+            "An actual compact original-source passage outranks pooled sparse words");
+        check(far.query.equals(query)&&reordered.ayah.arabic.equals(original)
+                &&reordered.ayah.sha256.equals(References.sha256(original)),
+            "Storage-order independence changes neither the user's query nor immutable source bytes");
     }
 
     private static void normalizationControls(){

@@ -35,6 +35,11 @@ final class QuranAudioStore {
         final File container;final long offset,length;
         Clip(File container,long offset,long length){this.container=container;this.offset=offset;this.length=length;}
     }
+    static final class InvalidPackException extends IOException {
+        InvalidPackException(Exception cause){
+            super(cause.getMessage()==null?"Downloaded Surah pronunciation validation failed":cause.getMessage(),cause);
+        }
+    }
     private static final class Entry {
         final long offset,length;
         Entry(long offset,long length){this.offset=offset;this.length=length;}
@@ -194,7 +199,10 @@ final class QuranAudioStore {
 
     synchronized void installDownloaded(int surah,File staging) throws Exception {
         PackMeta meta=meta(surah);if(meta==null)throw new IOException("Unknown Surah audio pack");
-        validateContainer(staging,meta,true);
+        // Only validation failure makes the staging bytes disposable. If a replacement or
+        // rename fails before staging is moved, keep that verified download for another try.
+        try{validateContainer(staging,meta,true);}
+        catch(Exception invalid){throw new InvalidPackException(invalid);}
         File target=surahFile(surah),marker=markerFile(surah),old=new File(root,String.format(Locale.ROOT,".%03d.old",surah));
         delete(old);delete(marker);
         if(target.exists()&&!target.renameTo(old))throw new IOException("Existing Surah pronunciation could not be replaced");

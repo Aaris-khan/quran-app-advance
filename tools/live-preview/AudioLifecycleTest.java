@@ -59,6 +59,7 @@ public final class AudioLifecycleTest {
     @Before public void localFixtureAndPlatformPlayback() throws Exception {
         context=RuntimeEnvironment.getApplication();
         InspectMediaPlayer.rejectSource=false;
+        InspectMediaPlayer.rejectStart=false;
         ShadowMediaPlayer.setCreateListener((player,shadow)->created.add(player));
         // Leave preparation under each test's control, so delayed/stale platform events can
         // be delivered in the exact order that originally broke playback.
@@ -267,7 +268,46 @@ public final class AudioLifecycleTest {
         }finally{host.destroy();}
     }
 
+    @Test @Config(application=QuranApp.class)
+    public void decoderStartFailureCannotCrashThePreparedCallbackOrKeepAudioFocus() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=preparingRecitation(service,app);
+            InspectMediaPlayer.rejectStart=true;
+            // Preparation finishes asynchronously, outside the setup try/catch in play().
+            Shadows.shadowOf(player).invokePreparedListener();
+            assertEquals("A decoder failure must release native resources immediately",ShadowMediaPlayer.State.END,Shadows.shadowOf(player).getState());
+            assertNull(field(service,"player"));
+            assertTrue("The failed foreground service terminates",Shadows.shadowOf(service).isStoppedBySelf());
+            assertSame(field(service,"focus"),audio().getLastAbandonedAudioFocusRequest());
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void explicitStopReleasesThePreparingPlayerBeforeServiceDestruction() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=preparingRecitation(service,app);
+            MediaPlayer.OnPreparedListener prepared=Shadows.shadowOf(player).getOnPreparedListener();assertNotNull(prepared);
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.STOP),0,1);
+            assertEquals("Stop is effective before Android dispatches onDestroy",ShadowMediaPlayer.State.END,Shadows.shadowOf(player).getState());
+            assertNull(field(service,"player"));
+            // Deliver the callback captured before Stop without asking the platform shadow
+            // to artificially move the already released decoder back into PREPARED state.
+            prepared.onPrepared(player);pump();
+            assertEquals("A queued prepared callback cannot restart stopped audio",ShadowMediaPlayer.State.END,Shadows.shadowOf(player).getState());
+            assertSame(field(service,"focus"),audio().getLastAbandonedAudioFocusRequest());
+            assertTrue(Shadows.shadowOf(service).isStoppedBySelf());
+        }finally{host.destroy();}
+    }
+
     private static MediaPlayer playingRecitation(RecitationService service,QuranApp app)throws Exception{
+        MediaPlayer player=preparingRecitation(service,app);
+        Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());return player;
+    }
+    private static MediaPlayer preparingRecitation(RecitationService service,QuranApp app)throws Exception{
         app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0])
             .putInt("repeat",1).putBoolean("continuous",false).commit();
         File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
@@ -278,7 +318,7 @@ public final class AudioLifecycleTest {
             .putExtra("surah",1).putExtra("ayah",1),0,0);pump();
         app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump();
         MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull("Verified local fixture was opened without network",player);
-        Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());return player;
+        return player;
     }
     private static void pauseOnly(RecitationService service,int startId){
         service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE_ONLY),0,startId);pump();
@@ -316,12 +356,16 @@ public final class AudioLifecycleTest {
 
     @Implements(MediaPlayer.class)
     public static class InspectMediaPlayer extends ShadowMediaPlayer {
-        static boolean rejectSource;
+        static boolean rejectSource,rejectStart;
         FileDescriptor descriptor;
         @Implementation @Override protected void setDataSource(FileDescriptor fd,long offset,long length)throws IOException{
             descriptor=fd;
             if(rejectSource)throw new IOException("Injected decoder source failure");
             super.setDataSource(fd,offset,length);
+        }
+        @Implementation @Override protected void start(){
+            if(rejectStart)throw new IllegalStateException("Injected decoder start failure");
+            super.start();
         }
     }
 }

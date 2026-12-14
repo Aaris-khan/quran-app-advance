@@ -71,10 +71,13 @@ public final class TextMatch {
         // land close together in the source. Negation and repeated-token safeguards still apply.
         // Pooling original words across fields remains eligible as weak remembered-text
         // recall. Only a single source field may contribute positional ranking or claims.
+        // Independent fields have no shared source distance. Retain weak pooled-word
+        // recall using the same lexical/rarity gates, without letting their arbitrary
+        // storage order admit or suppress a result. No positional claim is published.
         boolean sparseRecall=total>=6&&(
-            meaningfulMatched>=3&&weighted>=.14&&proximity>=.35 ||
-            meaningfulMatched>=2&&weighted>=.20&&proximity>=.60 ||
-            rareAnchorPair&&meaningfulMatched>=2&&proximity>=.65
+            meaningfulMatched>=3&&weighted>=.14&&(!sourceSequence||this.proximity>=.35) ||
+            meaningfulMatched>=2&&weighted>=.20&&(!sourceSequence||this.proximity>=.60) ||
+            rareAnchorPair&&meaningfulMatched>=2&&(!sourceSequence||this.proximity>=.65)
         );
         accepted=allowed&&matched>0&&(total==1||matched>=2&&coverage>=.18||sparseRecall);
     }

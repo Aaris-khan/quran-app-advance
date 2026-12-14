@@ -9,6 +9,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import org.json.*;
 
 /** Optional whole-ayah audio. Core content builds never fetch this remote catalog. */
@@ -27,7 +29,7 @@ final class RecitationDownloads {
     private static final long STORAGE_HEADROOM_BYTES=8L*1024L*1024L;
     private final File root;
     private final ConnectionFactory connections;
-    private final Object[] locks=new Object[LOCK_STRIPES];
+    private final ReentrantLock[] locks=new ReentrantLock[LOCK_STRIPES];
     // Worker-only marker/cache publication locks. Render hot paths consume the concurrent
     // state sets without acquiring these locks or waiting for disk verification.
     private final Object[] completionLocks=new Object[LOCK_STRIPES];
@@ -53,7 +55,7 @@ final class RecitationDownloads {
         this.connections=connections;
         root=new File(c.getFilesDir(),"recitations-v2-coordinate");
         legacyRoot=new File(c.getFilesDir(),"recitations-v1");
-        for(int i=0;i<locks.length;i++){locks[i]=new Object();completionLocks[i]=new Object();}
+        for(int i=0;i<locks.length;i++){locks[i]=new ReentrantLock();completionLocks[i]=new Object();}
     }
     /** v1 used ordinal-1 audio under verse coordinates, so its bytes are never valid fallback data. */
     void cleanupLegacyCache(){
@@ -98,7 +100,27 @@ final class RecitationDownloads {
         snapshot=snapshot.phase(DownloadProgress.Phase.FAILED,"Download could not start · tap Retry");
         progress=snapshot.text();busy=false;cancelled=true;
     }
-    private Object lockFor(String key){return locks[(key.hashCode()&0x7fffffff)%locks.length];}
+    private ReentrantLock lockFor(String key){return locks[(key.hashCode()&0x7fffffff)%locks.length];}
+    private void checkCancelled(boolean batchDownload)throws InterruptedIOException{
+        if(Thread.currentThread().isInterrupted()||(batchDownload&&cancelled))
+            throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+    }
+    private void acquireTransferLock(ReentrantLock lock,boolean batchDownload)throws InterruptedIOException{
+        // Playback and an explicit batch may need the same file. Intrinsic monitor entry is
+        // not interruptible: a cancelled waiter would occupy its worker until the other
+        // request's network timeout. Keep file ownership exclusive while letting the waiter
+        // pause without disconnecting or otherwise changing that independent request.
+        try{
+            while(true){
+                checkCancelled(batchDownload);
+                if(lock.tryLock(100,TimeUnit.MILLISECONDS))return;
+            }
+        }catch(InterruptedException interrupted){
+            Thread.currentThread().interrupt();
+            InterruptedIOException cancelledWait=new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+            cancelledWait.initCause(interrupted);throw cancelledWait;
+        }
+    }
     private Object completionLockFor(String key){return completionLocks[(key.hashCode()&0x7fffffff)%completionLocks.length];}
     private File folder(String reciter,int surah){return new File(new File(root,valid(reciter)),""+surah);}
     private File file(String reciter,Ayah a){return new File(folder(reciter,a.surah),a.number+".mp3");}
@@ -228,10 +250,10 @@ final class RecitationDownloads {
     File obtain(String reciter,Ayah a)throws Exception{return obtain(reciter,a,false,null);}
     private File obtain(String reciter,Ayah a,boolean batchDownload,TransferObserver observer)throws Exception{
         int globalNumber=RecitationAddress.globalNumber(a);
-        reciter=valid(reciter);Object lock=lockFor(reciter+":"+a.id);
-        synchronized(lock){
-            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
-            if(batchDownload&&cancelled)throw new InterruptedIOException("Download paused");
+        reciter=valid(reciter);ReentrantLock lock=lockFor(reciter+":"+a.id);
+        acquireTransferLock(lock,batchDownload);
+        try{
+            checkCancelled(batchDownload);
             File target=file(reciter,a),hash=hashFile(reciter,a),directory=target.getParentFile();
             if(target.isFile()&&hash.isFile()){
                 String expected=new String(java.nio.file.Files.readAllBytes(hash.toPath()),StandardCharsets.UTF_8).trim();
@@ -333,6 +355,10 @@ final class RecitationDownloads {
                         }
                         long count=temporary.length();
                         if(responseLength>=0&&received!=responseLength)throw new IOException("Incomplete audio; retry will resume");
+                        // A valid 206 may cover only a subset of the requested remaining bytes.
+                        // Continue with the saved validator and the next exact offset; malformed
+                        // or truncated intervals still fail before reaching this continuation.
+                        if(range!=null&&count==range.end+1&&count<total)continue;
                         if(total>=0&&count!=total)throw new IOException("Incomplete audio; retry will resume");
                         if(count<512){clearPartial(temporary,resume);throw new IOException("Incomplete audio");}
                         transferComplete=true;break;
@@ -357,7 +383,7 @@ final class RecitationDownloads {
             // Local digest detects corruption after acquisition, not an upstream authenticity signature.
             try(FileOutputStream out=new FileOutputStream(hash)){out.write(sha.getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
             return target;
-        }
+        }finally{lock.unlock();}
     }
     private void publish(DownloadProgress value,Runnable changed){
         synchronized(this){

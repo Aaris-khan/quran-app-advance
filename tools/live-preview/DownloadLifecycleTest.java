@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -149,6 +150,50 @@ public final class DownloadLifecycleTest {
         assertEquals(2,requests.size());assertFalse(new File(partial.getParentFile(),"1.mp3").exists());
     }
 
+    @Test public void validShortWordRangesContinueWithoutExhaustingTheFailureRetryBudget()throws Exception{
+        byte[] bytes=catalogFixture(store);int prefix=8192,segment=16384;
+        Files.write(store.partialFile(1).toPath(),Arrays.copyOf(bytes,prefix));
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        words=new QuranAudioDownloadManager(store,worker,()->{},url->{
+            int start=(int)store.partialFile(1).length(),end=Math.min(bytes.length,start+segment);
+            assertTrue("Every successful response must advance the resume offset",end>start);
+            FakeConnection connection=new FakeConnection(206,requests.size()%2==0?-1:end-start,
+                    new ByteArrayInputStream(Arrays.copyOfRange(bytes,start,end)));
+            connection.headers.put("Content-Range","bytes "+start+"-"+(end-1)+"/"+bytes.length);
+            requests.add(connection);return connection;
+        });
+        Completion completion=new Completion();words.downloadSurah(1,completion);
+        await(()->completion.complete.get()||completion.error.get());
+        assertTrue("Legal server-sized intervals are progress, not failed attempts",completion.complete.get());
+        assertFalse(completion.error.get());assertTrue(requests.size()>3);
+        assertEquals((bytes.length-prefix+segment-1)/segment,requests.size());
+        for(int i=0;i<requests.size();i++)assertEquals("bytes="+(prefix+i*segment)+"-",requests.get(i).getRequestProperty("Range"));
+        assertArrayEquals(bytes,Files.readAllBytes(store.surahFile(1).toPath()));
+        assertTrue(store.installedSurah(1));assertEquals(DownloadProgress.Phase.COMPLETE,words.snapshot().phase);
+    }
+
+    @Test public void validShortReciterRangesContinueWithTheSameRepresentationValidator()throws Exception{
+        byte[] bytes=reciterFixture(context,1,1);int prefix=4096,segment=4096;
+        File partial=saveReciterPrefix(1,bytes,prefix);List<FakeConnection> requests=new ArrayList<>();
+        recitations=new RecitationDownloads(context,url->{
+            int start=(int)partial.length(),end=Math.min(bytes.length,start+segment);
+            assertTrue(end>start);
+            FakeConnection connection=new FakeConnection(206,requests.size()%2==0?-1:end-start,
+                    new ByteArrayInputStream(Arrays.copyOfRange(bytes,start,end)));
+            connection.headers.put("Content-Range","bytes "+start+"-"+(end-1)+"/"+bytes.length);
+            connection.headers.put("ETag","\"stable\"");requests.add(connection);return connection;
+        });
+        File installed=recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));
+        assertEquals((bytes.length-prefix)/segment,requests.size());
+        for(int i=0;i<requests.size();i++){
+            assertEquals("bytes="+(prefix+i*segment)+"-",requests.get(i).getRequestProperty("Range"));
+            assertEquals("\"stable\"",requests.get(i).getRequestProperty("If-Range"));
+        }
+        assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
+        assertEquals(ContentStore.hash(installed),Files.readString(new File(installed.getParentFile(),"1.sha256").toPath()));
+        assertFalse(partial.exists());assertFalse(new File(partial.getParentFile(),"1.download.resume").exists());
+    }
+
     @Test public void aConcurrentMissingInventoryReadCannotInvalidateTheNewCompletionMarker()throws Exception{
         content=new ContentStore(context);recitations=new RecitationDownloads(context,url->{throw new AssertionError("Cached fixture must not use the network");});
         File directory=new File(context.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/1");assertTrue(directory.mkdirs());
@@ -237,6 +282,44 @@ public final class DownloadLifecycleTest {
         assertFalse(store.installedSurah(1));assertFalse(store.partialFile(1).exists());assertFalse(listener.complete.get());
     }
 
+    @Test public void aVerifiedWordDownloadSurvivesInstallFailureAndRetriesWithoutNetwork()throws Exception{
+        byte[] bytes=catalogFixture(store);List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        // An obstructed replacement/rollback path makes the real filesystem rename fail
+        // after the whole staging file has passed size, SHA-256 and container validation.
+        File target=store.surahFile(1),rollback=new File(store.root(),".001.old");
+        assertTrue(target.mkdir());assertTrue(rollback.mkdir());
+        Files.writeString(new File(target,"held").toPath(),"existing obstruction");
+        Files.writeString(new File(rollback,"held").toPath(),"rollback obstruction");
+        words=new QuranAudioDownloadManager(store,worker,()->{},url->{
+            FakeConnection connection=new FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+            requests.add(connection);return connection;
+        });
+        Completion first=new Completion();words.downloadSurah(1,first);await(()->first.error.get());
+        assertFalse(first.complete.get());assertFalse(words.busy());assertEquals(DownloadProgress.Phase.FAILED,words.snapshot().phase);
+        assertArrayEquals("A publication failure cannot erase a fully verified download",bytes,Files.readAllBytes(store.partialFile(1).toPath()));
+        assertEquals(99,words.snapshot().percent());assertEquals(1,requests.size());
+        Files.delete(new File(target,"held").toPath());Files.delete(target.toPath());
+        Files.delete(new File(rollback,"held").toPath());Files.delete(rollback.toPath());
+        Completion retried=new Completion();words.resume(retried);await(()->retried.complete.get()||retried.error.get());
+        assertTrue(retried.complete.get());assertFalse(retried.error.get());
+        assertEquals("Retry should revalidate and install existing bytes, without redownloading them",1,requests.size());
+        assertArrayEquals(bytes,Files.readAllBytes(target.toPath()));assertTrue(store.installedSurah(1));
+    }
+
+    @Test public void invalidWordContainerIsStillDiscardedEvenWhenItsFixtureChecksumMatches()throws Exception{
+        byte[] bytes=catalogFixture(store);bytes[0]='X';
+        File fixture=new File(store.root(),"malformed-fixture.aqp");Files.write(fixture.toPath(),bytes);
+        Field catalogField=QuranAudioStore.class.getDeclaredField("catalog");catalogField.setAccessible(true);
+        @SuppressWarnings("unchecked") Map<Integer,QuranAudioStore.PackMeta> catalog=(Map<Integer,QuranAudioStore.PackMeta>)catalogField.get(store);
+        catalog.put(1,new QuranAudioStore.PackMeta(1,1,bytes.length,ContentStore.hash(fixture),"https://fixture.invalid/001.aqp"));
+        assertTrue(fixture.delete());
+        words=new QuranAudioDownloadManager(store,worker,()->{},url->new FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes)));
+        Completion failed=new Completion();words.downloadSurah(1,failed);await(()->failed.error.get());
+        assertFalse("The full-file retry shortcut cannot retain a malformed container",store.partialFile(1).exists());
+        assertFalse(failed.complete.get());assertFalse(store.installedSurah(1));
+        assertEquals(DownloadProgress.Phase.FAILED,words.snapshot().phase);
+    }
+
     @Test public void rejectedWorkerReleasesReservationAndOffersRetry()throws Exception{
         worker.shutdown();words=new QuranAudioDownloadManager(store,worker,()->{});
         words.downloadSurah(1,new Completion());assertFalse(words.busy());assertEquals(DownloadProgress.Phase.FAILED,words.snapshot().phase);
@@ -319,6 +402,92 @@ public final class DownloadLifecycleTest {
         assertEquals(0,recitations.activeSurah());
         File partial=new File(context.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/1/1.download");
         assertEquals(8192,partial.length());assertTrue(new File(partial.getParentFile(),"1.download.resume").isFile());
+    }
+
+    @Test public void pausingABatchWaitingForPlaybackDoesNotWaitForOrDisconnectThatPlayback()throws Exception{
+        content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,1);
+        BlockingBytes body=new BlockingBytes(bytes,8192);
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        recitations=new RecitationDownloads(context,url->{
+            FakeConnection connection=new FakeConnection(200,bytes.length,body);
+            connection.headers.put("ETag","\"stable\"");requests.add(connection);return connection;
+        });
+        Future<File> playback=worker.submit(()->recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0)));
+        ExecutorService batchWorker=Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> waiting=new AtomicReference<>();
+        CountDownLatch batchExited=new CountDownLatch(1);
+        try{
+            assertTrue(body.blocked.await(5,TimeUnit.SECONDS));
+            assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
+            Future<?> batch=batchWorker.submit(()->{
+                waiting.set(Thread.currentThread());
+                try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});fail("A paused waiter must abort its request");}
+                catch(InterruptedIOException expected){}
+                catch(Exception unexpected){throw new AssertionError(unexpected);}
+                finally{batchExited.countDown();}
+            });
+            await(()->waitingInObtain(waiting.get()));
+            recitations.cancelDownload();
+            assertTrue("Pause must release a waiting batch without waiting for another request's network timeout",batchExited.await(2,TimeUnit.SECONDS));
+            batch.get(1,TimeUnit.SECONDS);
+            assertFalse(recitations.busy);assertEquals(DownloadProgress.Phase.PAUSED,recitations.snapshot().phase);
+            assertFalse("The playback owner keeps its connection",body.closed);
+            assertFalse("Playback is still waiting for its independent response",playback.isDone());
+            assertEquals("A waiting batch never starts a duplicate HTTP request",1,requests.size());
+            body.release.countDown();
+            File installed=playback.get(5,TimeUnit.SECONDS);
+            assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
+            assertEquals(ContentStore.hash(installed),Files.readString(new File(installed.getParentFile(),"1.sha256").toPath()));
+        }finally{
+            body.release.countDown();batchWorker.shutdownNow();
+            assertTrue(batchWorker.awaitTermination(5,TimeUnit.SECONDS));
+            playback.get(5,TimeUnit.SECONDS);
+        }
+    }
+
+    @Test public void cancelledPlaybackWaitingForABatchReleasesItsSingleWorkerImmediately()throws Exception{
+        content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,7);
+        BlockingBytes body=new BlockingBytes(bytes,8192);
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        recitations=new RecitationDownloads(context,url->{
+            FakeConnection connection=new FakeConnection(200,bytes.length,body);
+            connection.headers.put("ETag","\"stable\"");requests.add(connection);return connection;
+        });
+        assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
+        Future<?> batch=worker.submit(()->{try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});}catch(IOException expected){}catch(Exception unexpected){throw new AssertionError(unexpected);}});
+        ExecutorService playbackWorker=Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> waiting=new AtomicReference<>();
+        AtomicBoolean interrupted=new AtomicBoolean();CountDownLatch playbackExited=new CountDownLatch(1);
+        try{
+            assertTrue(body.blocked.await(5,TimeUnit.SECONDS));
+            Future<?> playback=playbackWorker.submit(()->{
+                waiting.set(Thread.currentThread());
+                try{recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));fail("A cancelled playback must not obtain the file");}
+                catch(InterruptedIOException expected){interrupted.set(Thread.currentThread().isInterrupted());}
+                catch(Exception unexpected){throw new AssertionError(unexpected);}
+                finally{playbackExited.countDown();}
+            });
+            await(()->waitingInObtain(waiting.get()));
+            recitations.cancelPlaybackFetch();playback.cancel(true);
+            assertTrue("A cancelled playback must free the single recitation worker for the next command",playbackExited.await(2,TimeUnit.SECONDS));
+            assertTrue("Interrupt intent must survive interrupted lock acquisition",interrupted.get());
+            assertEquals("A fresh playback task is not stranded behind the download",Boolean.TRUE,playbackWorker.submit(()->Boolean.TRUE).get(1,TimeUnit.SECONDS));
+            assertTrue(recitations.busy);assertEquals(DownloadProgress.Phase.DOWNLOADING,recitations.snapshot().phase);
+            assertFalse("Cancelling the waiting player cannot pause the independent batch",body.closed);
+            assertEquals(1,requests.size());
+        }finally{
+            recitations.cancelDownload();body.release.countDown();playbackWorker.shutdownNow();
+            assertTrue(playbackWorker.awaitTermination(5,TimeUnit.SECONDS));batch.get(5,TimeUnit.SECONDS);
+        }
+    }
+
+    private static boolean waitingInObtain(Thread thread){
+        if(thread==null)return false;
+        Thread.State state=thread.getState();
+        if(state!=Thread.State.BLOCKED&&state!=Thread.State.WAITING&&state!=Thread.State.TIMED_WAITING)return false;
+        for(StackTraceElement frame:thread.getStackTrace())
+            if(frame.getClassName().equals(RecitationDownloads.class.getName())&&frame.getMethodName().equals("obtain"))return true;
+        return false;
     }
 
     @Test public void socketTimeoutIsAFailedDownloadRatherThanAUserPause()throws Exception{

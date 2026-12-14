@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 /** Collection intent and edition-aware reference lookup, independent of UI and SQLite. */
 public final class HadithQuery {
     private static final Map<String,String> ALIASES=new LinkedHashMap<>();
+    private static final int MAX_FUZZY_TITLE_WORDS=5,MAX_REFERENCE_WORDS=10;
     private static final Set<String> AMBIGUOUS_PREFIX_COLLECTIONS=
         new HashSet<>(Arrays.asList("muslim","malik","ahmad"));
     private static final Pattern NUMERIC_FOOTNOTE=Pattern.compile("\\[[0-9]+\\]");
@@ -70,11 +71,12 @@ public final class HadithQuery {
             query.substring(best.length()).trim():query.substring(0,query.length()-best.length()).trim();
         boolean corrected=false,sahih=false;
         if(id==null){
-            String[] words=query.split(" ");
+            String[] words=fuzzyTitleWords(query);
             // Fuzzy titles are accepted only as a standalone book or next to a valid number.
             // A narrator's name inside Arabic prose must not silently become a book filter.
             int bestDistance=Integer.MAX_VALUE,bestLength=0;String fuzzyId=null,remainder=null;boolean ambiguous=false;
-            for(int n=1;n<=Math.min(5,words.length);n++)for(boolean prefix:new boolean[]{true,false}){
+            for(int n=1;n<=Math.min(MAX_FUZZY_TITLE_WORDS,words.length);n++)for(boolean prefix:new boolean[]{true,false}){
+                if(words.length-n>MAX_REFERENCE_WORDS)continue;
                 String label=String.join(" ",Arrays.copyOfRange(words,prefix?0:words.length-n,prefix?n:words.length));
                 String rest=String.join(" ",Arrays.copyOfRange(words,prefix?n:0,prefix?words.length:words.length-n));
                 if(!rest.isEmpty()&&reference(rest)==null)continue;
@@ -91,7 +93,8 @@ public final class HadithQuery {
             }
             if(fuzzyId!=null&&!ambiguous){id=fuzzyId;query=remainder;corrected=true;}
             else {
-                String title=query.split(" ",2)[0];
+                int titleEnd=query.indexOf(' ');
+                String title=titleEnd<0?query:query.substring(0,titleEnd);
                 if(titleKey(title).equals("sahih")){
                     String rest=query.length()==title.length()?"":query.substring(title.length()).trim();
                     if(rest.isEmpty()||reference(rest)!=null){sahih=true;query=rest;}
@@ -107,6 +110,20 @@ public final class HadithQuery {
             ||query.isEmpty()&&NUMERIC_FOOTNOTE.matcher(numericSource).find();
         if(invalid)number=null;
         return new HadithQuery(raw,id,number==null?query:"",number,corrected,sahih,invalid);
+    }
+    /**
+     * A fuzzy book label has at most five words. The reference grammar can consume at
+     * most ten more (Hadith + number label + eight spaced digits). A longer memory
+     * cannot match this grammar, so do not split/copy/join the full paste ten times.
+     * Exact installed collection prefixes were already resolved without this bound.
+     */
+    private static String[] fuzzyTitleWords(String query){
+        int space=-1;
+        for(int word=0;word<MAX_FUZZY_TITLE_WORDS+MAX_REFERENCE_WORDS;word++){
+            space=query.indexOf(' ',space+1);
+            if(space<0)return query.split(" ");
+        }
+        return new String[0];
     }
     /** Compatibility/digit folding without erasing numerical signs or separators. */
     private static String numericSource(String raw){
