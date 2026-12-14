@@ -1058,6 +1058,26 @@ public final class VoiceDispatchTest {
         }
     }
 
+    @Test public void oneDistantPartialAcrossTwoAyahsFollowsTheLastSourceWord() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},103,1);pump(30);
+            invoke(activity,"voiceSearch");readyProvider();
+            String phrase="الحمد لله رب العالمين الرحمن الرحيم";
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            provider.triggerOnPartialResults(speech(phrase));pump(60);
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            await(()->!queue.isBusy()&&!queue.hasPending(),45);pump(500);
+            assertEquals("Q:1:3",field(activity,"voiceAnchorId"));
+            assertEquals(phrase,field(activity,"voiceHeardText"));
+            QuranText verse=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get("Q:1:3");
+            assertEquals(app.content.ayah("Q:1:3").arabic,verse.getText().toString());
+            assertTrue((int)field(verse,"voiceStart")>0);
+            assertEquals(verse.length(),field(verse,"voiceEnd"));
+            assertFalse((Boolean)field(activity,"voiceHeardFinal"));
+        }
+    }
+
     @Test public void completedNegativeAyahAdvancesToItsConfirmedNextSource() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();

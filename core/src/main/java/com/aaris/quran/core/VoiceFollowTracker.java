@@ -382,7 +382,12 @@ public final class VoiceFollowTracker {
             if (candidate == null && best != null) candidate = quranCandidate(ayah, best, phrases);
             if (candidate == null) continue;
             out.put(ayah.id, candidate);
-            if (candidate.isReposition() || (current || next) && eligible(candidate, currentId, ordinal)
+            // Before a reading position is established, a local ending alone
+            // (e.g. the last two words of the Bismillah) must not suppress a
+            // lookup for a longer, intact primary spanning two other ayahs.
+            boolean suffixOnly = lastAcceptedUtterance < 0 && words.size() >= 5
+                    && candidate.match.suppliedQueryTokens >= candidate.match.queryTokens + 2;
+            if (candidate.isReposition() || (current || next) && !suffixOnly && eligible(candidate, currentId, ordinal)
                     && candidate.match.coverage >= .75) anchored = true;
         }
         if (localOnly && queries.size() == 1 && (atEnd || interrupted)
@@ -590,13 +595,27 @@ public final class VoiceFollowTracker {
         // Same-text partial/final updates share one dispatch. Both need a
         // substantial phrase, never a handful of isolated short particles.
         if (words.size() < 3 || String.join("", words).length() < 14) return null;
-        Ayah found = engine.uniqueRecitation(words);
-        if (found == null || found.id.equals(currentId) || found.ordinal == ordinal + 1) return null;
+        SearchEngine.RecitationLocation location = engine.recitationLocation(words);
+        if (location == null) return null;
+        Ayah found = location.ayah;
+        if (found.id.equals(currentId) || found.ordinal == ordinal + 1) return null;
         for (int i = 1; i < Math.min(3, update.utteranceHypotheses.size()); i++) {
             List<String> alternative = TextMatch.tokens(update.utteranceHypotheses.get(i));
             if (alternative.equals(words)) continue;
             Ayah other = engine.uniqueRecitation(alternative);
             if (other != null && !other.id.equals(found.id)) return null;
+        }
+        if (location.wordsInLastAyah < words.size()) {
+            int split = words.size() - location.wordsInLastAyah;
+            // The previous ayah establishes uniqueness only. It must not inflate
+            // evidence, manufacture a completion, or change the displayed range.
+            if (split < 2 || location.wordsInLastAyah < 2 || words.size() < 5) return null;
+            List<String> ending = words.subList(split, words.size());
+            Prepared source = prepare(found);
+            if (!literalPrefix(source, ending)) return null;
+            Match atStart = new Match(source.source, 0, ending.size() - 1, ending.size(), ending.size(),
+                    ending.size(), Math.min(6, ending.size()), true, words.size());
+            return new Candidate(found.id, found.ordinal, atStart, false, Collections.emptyList(), witness, false);
         }
         Match match = literalRun(prepare(found), words);
         // At three words all three must be literal. Longer phrases may
@@ -705,6 +724,18 @@ public final class VoiceFollowTracker {
         if (supplied != null) for (Candidate candidate : supplied) {
             if (candidates.size() >= MAX_CANDIDATES) break;
             if (candidate != null && eligible(candidate, currentId, currentOrdinal)) candidates.add(candidate);
+        }
+        // Only a verified two-ayah location can account for more words
+        // than its displayed span. Discard copies of that very same suffix
+        // before applying local continuity. Different evidence still competes.
+        for (int i = 0; i < candidates.size(); i++) {
+            Candidate located = candidates.get(i);
+            if (located.isReposition() && located.match.suppliedQueryTokens > located.match.matched) {
+                candidates.removeIf(other -> !other.isReposition()
+                        && other.match.suppliedQueryTokens > other.match.queryTokens
+                        && samePassageEvidence(located.match, other.match));
+                break;
+            }
         }
         candidates.sort((a, b) -> {
             int evidence = compareEvidence(a.match, b.match);
@@ -1049,6 +1080,38 @@ public final class VoiceFollowTracker {
     }
 
     /**
+     * One worker pass over the indexed Quran and Hadith results for one
+     * speech update. A source returned for several alternatives needs only
+     * one preparation and one comparison with each phrase, even on a miss.
+     */
+    public final class Retrieval {
+        private final List<List<String>> queries = new ArrayList<>(3);
+        private final Set<String> evaluated = new HashSet<>();
+
+        public Retrieval(List<String> phrases) {
+            for (String phrase : phrases) {
+                queries.add(TextMatch.tokens(phrase));
+                if (queries.size() == 3) break;
+            }
+        }
+
+        public void consider(Map<String, Candidate> candidates, String id, int ordinal, String original) {
+            if (Thread.currentThread().isInterrupted() || !evaluated.add(id)) return;
+            Candidate previous = candidates.get(id);
+            if (previous == null && candidates.size() >= MAX_CANDIDATES) return;
+            Prepared source = new Prepared(original);
+            Match best = previous == null ? null : previous.match;
+            int preferred = preferredCodePointFor(id);
+            for (List<String> query : queries) {
+                Match match = align(source, query, preferred);
+                if (match != null && (best == null || compareEvidence(match, best) < 0)) best = match;
+            }
+            if (best != null && (previous == null || best != previous.match))
+                candidates.put(id, new Candidate(id, ordinal, best));
+        }
+    }
+
+    /**
      * Bounded local token alignment. Original source spans are retained, including vowel marks
      * and supplementary characters. Meaning-only/cross-script hits deliberately have no guessed
      * Arabic word offsets. One-edit repairs require long same-script words and exact anchors.
@@ -1082,48 +1145,58 @@ public final class VoiceFollowTracker {
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
         String[] keys = prepared.keys;
-        int width = n + 1;
-        float[] scores = new float[(m + 1) * width];
-        byte[] path = new byte[scores.length];
-        byte[] kinds = new byte[scores.length];
+        // A valid path must end on the final spoken word. Most nearby ayahs
+        // cannot supply it, so reject them before allocating a trace or filling
+        // the preceding rows. Keep the exact same spelling and polarity tests.
+        String finalWord = query.get(m - 1);
+        int lastPossible = n;
+        while (lastPossible > 0 && matchKind(finalWord, prepared, lastPossible - 1) == 0) lastPossible--;
+        if (lastPossible == 0) return null;
+
+        // Only two rows of scores are live. The low two bits of each trace
+        // byte encode direction and the next two encode the diagonal evidence.
+        int width = lastPossible + 1;
+        float[] previous = new float[width], row = new float[width];
+        byte[] path = new byte[(m + 1) * width];
         for (int q = 1; q <= m; q++) {
             if (Thread.currentThread().isInterrupted()) return null;
-            for (int s = 1; s <= n; s++) {
+            String word = query.get(q - 1);
+            for (int s = 1; s <= lastPossible; s++) {
                 int at = q * width + s;
-                int kind = kind(query.get(q - 1), keys[s - 1]);
-                if (kind == 0 && query.get(q - 1).equals(prepared.withAlif[s - 1])
-                        && !TextMatch.negative(query.get(q - 1))) kind = 1;
-                kinds[at] = (byte) kind;
-                float diagonal = scores[at - width - 1] + (kind == 2 ? 4f : kind == 1 ? 2.5f : -3f);
-                float skipSource = scores[at - 1] - (isInterruption(keys[s - 1]) ? .55f : 1.2f);
-                float skipQuery = scores[at - width] - 1.8f;
+                int kind = matchKind(word, prepared, s - 1);
+                float diagonal = previous[s - 1] + (kind == 2 ? 4f : kind == 1 ? 2.5f : -3f);
+                float skipSource = row[s - 1] - (isInterruption(keys[s - 1]) ? .55f : 1.2f);
+                float skipQuery = previous[s] - 1.8f;
                 if (diagonal > 0 && diagonal >= skipSource && diagonal >= skipQuery) {
-                    scores[at] = diagonal; path[at] = 1;
+                    row[s] = diagonal; path[at] = (byte) (1 | (kind << 2));
                 } else if (skipSource > 0 && skipSource >= skipQuery) {
-                    scores[at] = skipSource; path[at] = 2;
+                    row[s] = skipSource; path[at] = 2;
                 } else if (skipQuery > 0) {
-                    scores[at] = skipQuery; path[at] = 3;
-                }
+                    row[s] = skipQuery; path[at] = 3;
+                } else row[s] = 0;
             }
+            float[] swap = previous; previous = row; row = swap;
         }
         Match best = null;
-        for (int endpoint = 1; endpoint <= n; endpoint++) {
-            if (kinds[m * width + endpoint] == 0 || path[m * width + endpoint] != 1) continue;
+        for (int endpoint = 1; endpoint <= lastPossible; endpoint++) {
+            if ((path[m * width + endpoint] >> 2) == 0) continue;
             int q = m, s = endpoint, first = n, last = -1, firstQuery = m, count = 0, exact = 0, tail = 0;
             boolean[] matchedQuery = new boolean[m];
             while (q > 0 && s > 0) {
                 int at = q * width + s;
-                if (path[at] == 0) break;
-                if (path[at] == 1) {
-                    if (kinds[at] > 0) {
-                        count++; if (kinds[at] == 2) exact++;
+                int direction = path[at] & 3;
+                if (direction == 0) break;
+                if (direction == 1) {
+                    int kind = path[at] >> 2;
+                    if (kind > 0) {
+                        count++; if (kind == 2) exact++;
                         matchedQuery[q - 1] = true;
                         if (q > Math.max(0, m - 6)) tail++;
                         first = Math.min(first, s - 1); last = Math.max(last, s - 1);
                         firstQuery = Math.min(firstQuery, q - 1);
                     }
                     q--; s--;
-                } else if (path[at] == 2) s--;
+                } else if (direction == 2) s--;
                 else q--;
             }
             if (count == 0) continue;
@@ -1142,6 +1215,11 @@ public final class VoiceFollowTracker {
 
     private static final Set<String> INTERRUPTIONS = new HashSet<>(Arrays.asList("قال", "فقال", "يعني", "حدثنا", "اخبرنا"));
     private static boolean isInterruption(String key) { return INTERRUPTIONS.contains(key); }
+
+    private static int matchKind(String word, Prepared source, int index) {
+        int result = kind(word, source.keys[index]);
+        return result == 0 && word.equals(source.withAlif[index]) && !TextMatch.negative(word) ? 1 : result;
+    }
 
     private static int kind(String query, String source) {
         if (query.equals(source)) return 2;

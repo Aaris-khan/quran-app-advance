@@ -88,6 +88,31 @@ final class FederatedSearch {
         // Only spacing is deduplicated. Keep script, polarity, spelling and original input.
         if(!key.isEmpty())distinct.putIfAbsent(key,original);
     }
+    /** One immutable interpretation per distinct phrase for this search generation only. */
+    static final class Plan {
+        final List<String> inputs;
+        final List<UnifiedQuery> intents;
+        final boolean quran,hadith,referencesOnly,canPreview;
+
+        Plan(List<String> phrases,int scope,UnifiedQuery first) {
+            inputs=Collections.unmodifiableList(queries(null,phrases));
+            List<UnifiedQuery> parsed=new ArrayList<>(inputs.size());
+            boolean needQuran=false,needHadith=false,onlyReferences=true,preview=false;
+            for(String input:inputs){
+                UnifiedQuery intent=parsed.isEmpty()&&first!=null?first:UnifiedQuery.parse(input,scope);
+                parsed.add(intent);
+                needQuran|=intent.quran;
+                needHadith|=intent.hadith;
+                if(!intent.quran)continue;
+                QuranReference reference=intent.quranReference;
+                onlyReferences&=reference.isReference();
+                preview|=reference.isValid()||!reference.isReference()&&Arabic.hasArabic(intent.quranText);
+            }
+            intents=Collections.unmodifiableList(parsed);
+            quran=needQuran;hadith=needHadith;referencesOnly=onlyReferences;canPreview=preview;
+        }
+    }
+
     static QuranLane quran(SearchEngine engine,List<String> queries,int scope,
                            boolean liveVoice,CancellationSignal signal) {
         return quran(null,()->engine,queries,scope,liveVoice,signal);
@@ -95,19 +120,16 @@ final class FederatedSearch {
     /** Exact coordinates use the source store without waiting for a full-text index build. */
     static QuranLane quran(ContentStore content,Supplier<SearchEngine> engine,List<String> queries,int scope,
                            boolean liveVoice,CancellationSignal signal) {
-        return quran(content,engine,queries,scope,liveVoice,signal,false);
+        cancelled(signal);
+        return quran(content,engine,new Plan(queries,scope,null),liveVoice,signal,false);
     }
-    static QuranLane quranSourcePreview(ContentStore content,Supplier<SearchEngine> engine,List<String> queries,int scope,
-                                        boolean liveVoice,CancellationSignal signal) {
-        return quran(content,engine,queries,scope,liveVoice,signal,true);
-    }
-    private static QuranLane quran(ContentStore content,Supplier<SearchEngine> engine,List<String> queries,int scope,
-                                   boolean liveVoice,CancellationSignal signal,boolean sourcePreview) {
+    static QuranLane quran(ContentStore content,Supplier<SearchEngine> engine,Plan plan,
+                           boolean liveVoice,CancellationSignal signal,boolean sourcePreview) {
         QuranLane lane=new QuranLane();
         lane.provisional=sourcePreview;
-        List<String> inputs=queries(null,queries);
+        List<String> inputs=plan.inputs;
         for(int i=0;i<inputs.size();i++) {
-            cancelled(signal); UnifiedQuery intent=UnifiedQuery.parse(inputs.get(i),scope);
+            cancelled(signal); UnifiedQuery intent=plan.intents.get(i);
             if(!intent.quran)continue;
             QuranReference reference=intent.quranReference;
             if(sourcePreview&&!reference.isReference()&&!Arabic.hasArabic(intent.quranText))continue;
@@ -143,33 +165,16 @@ final class FederatedSearch {
         String phrase=" "+spoken+" ";
         return (" "+plain+" ").contains(phrase)||(" "+expanded+" ").contains(phrase)?1:2;
     }
-    static boolean needsQuran(List<String> queries,int scope){
-        for(String query:queries)if(UnifiedQuery.parse(query,scope).quran)return true;
-        return false;
-    }
-    static boolean needsHadith(List<String> queries,int scope){
-        for(String query:queries)if(UnifiedQuery.parse(query,scope).hadith)return true;
-        return false;
-    }
-    static boolean referencesOnly(List<String> queries,int scope){
-        for(String query:queries){UnifiedQuery intent=UnifiedQuery.parse(query,scope);if(intent.quran&&!intent.quranReference.isReference())return false;}
-        return true;
-    }
-    static boolean canPreviewQuranSources(List<String> queries,int scope){
-        for(String query:queries){
-            UnifiedQuery intent=UnifiedQuery.parse(query,scope);
-            if(intent.quran&&(intent.quranReference.isValid()
-                    ||!intent.quranReference.isReference()&&Arabic.hasArabic(intent.quranText)))return true;
-        }
-        return false;
-    }
     static HadithLane hadith(HadithStore store,List<String> queries,int scope,CancellationSignal signal) {
+        cancelled(signal);
+        return hadith(store,new Plan(queries,scope,null),signal);
+    }
+    static HadithLane hadith(HadithStore store,Plan plan,CancellationSignal signal) {
         if(signal==null)signal=new CancellationSignal();
         cancelled(signal);HadithLane lane=new HadithLane();if(store==null)return lane;
-        List<String> inputs=queries(null,queries);
-        for(int i=0;i<inputs.size();i++) {
-            cancelled(signal);String q=inputs.get(i);
-            if(!UnifiedQuery.parse(q,scope).hadith)continue;
+        for(int i=0;i<plan.inputs.size();i++) {
+            cancelled(signal);String q=plan.inputs.get(i);
+            if(!plan.intents.get(i).hadith)continue;
             HadithStore.SearchPage page=store.searchPage(q,HADITH_PAGE_SIZE,0,signal);
             cancelled(signal);addPage(lane,page,i);
         }

@@ -52,6 +52,24 @@ public final class DownloadLifecycleTest {
         }
     }
 
+    @Test public void ratesExcludeSavedBytesAndEstimatesRequireRealTransferTimeAndSize(){
+        DownloadProgress.TransferRate meter=new DownloadProgress.TransferRate();
+        DownloadProgress saved=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word",500000,1000000,0,1,"Surah",true,"");
+        DownloadProgress current=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word",600000,1000000,0,1,"Surah",true,"");
+        assertEquals(0,meter.sample(saved,0).bytesPerSecond);
+        assertEquals(0,meter.sample(current,100_000_000L).bytesPerSecond);
+        DownloadProgress measured=meter.sample(current,1_000_000_000L);
+        assertEquals(100000,measured.bytesPerSecond);
+        assertTrue(measured.detail().contains("100.0 KB/s · ~4s left"));
+        assertFalse(measured.phase(DownloadProgress.Phase.PAUSED,"").text().contains("/s"));
+        assertFalse(measured.phase(DownloadProgress.Phase.VERIFYING,"").text().contains("left"));
+        meter.reset();assertEquals(0,meter.sample(current,2_000_000_000L).bytesPerSecond);
+        assertEquals(0,meter.sample(saved,3_000_000_000L).bytesPerSecond);
+        DownloadProgress unknown=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Reciter",700000,-1,1,20,"ayahs",false,"");
+        String label=meter.sample(unknown,4_000_000_000L).detail();
+        assertTrue(label.contains("200.0 KB/s"));assertFalse(label.contains("~"));
+    }
+
     @Test public void receivingEveryByteDoesNotClaimVerifiedCompletion(){
         DownloadProgress receiving=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word audio",1000,1000,0,1,"Surah",true,"");
         assertEquals(99,receiving.percent());assertEquals(99,receiving.phase(DownloadProgress.Phase.VERIFYING,"").percent());
@@ -235,6 +253,8 @@ public final class DownloadLifecycleTest {
         Completion listener=new Completion();words.downloadSurah(1,listener);await(()->listener.error.get());
         assertEquals(DownloadProgress.Phase.FAILED,words.snapshot().phase);assertTrue(words.snapshot().percent()<100);
         assertFalse(store.installedSurah(1));assertFalse(store.partialFile(1).exists());assertFalse(listener.complete.get());
+        assertEquals("Discarded corrupt bytes cannot appear as saved progress",0,words.snapshot().bytesDone);
+        assertEquals(0,words.percent());
     }
 
     @Test public void rejectedWorkerReleasesReservationAndOffersRetry()throws Exception{
@@ -319,6 +339,15 @@ public final class DownloadLifecycleTest {
         assertEquals(0,recitations.activeSurah());
         File partial=new File(context.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/1/1.download");
         assertEquals(8192,partial.length());assertTrue(new File(partial.getParentFile(),"1.download.resume").isFile());
+    }
+
+    @Test public void interruptedAyahWithoutAValidatorDoesNotClaimResumableBytes()throws Exception{
+        content=new ContentStore(context);
+        recitations=new RecitationDownloads(context,url->new FakeConnection(200,4000,new ByteArrayInputStream(new byte[2048])));
+        assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
+        try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});fail("Short body expected");}catch(IOException expected){}
+        assertEquals(DownloadProgress.Phase.FAILED,recitations.snapshot().phase);
+        assertEquals(0,recitations.snapshot().bytesDone);
     }
 
     @Test public void socketTimeoutIsAFailedDownloadRatherThanAUserPause()throws Exception{

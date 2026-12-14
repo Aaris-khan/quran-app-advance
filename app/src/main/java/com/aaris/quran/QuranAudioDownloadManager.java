@@ -127,27 +127,44 @@ final class QuranAudioDownloadManager {
         String title=total<=1?"Word audio · Surah "+surah:"All word audio · Surah "+surah;
         publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,completedBytes,totalBytes,completed,total,
                 total<=1?"Surah":"Surahs",true,""));
-        downloadResumable(meta.url,partial,meta.bytes,(downloaded,expected)->{
+        DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
+        TransferProgress progress=(downloaded,expected)->{
             activeSurah=surah;percent=(int)Math.max(0L,Math.min(99L,(downloaded*100L)/Math.max(1L,expected)));
-            publish(new DownloadProgress(cancel?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
-                    title,completedBytes+downloaded,totalBytes,completed,total,total<=1?"Surah":"Surahs",true,""));
-        });
+            DownloadProgress update=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,
+                    title,completedBytes+downloaded,totalBytes,completed,total,total<=1?"Surah":"Surahs",true,"");
+            publish(rate.sample(update,System.nanoTime()));
+        };
+        try{downloadResumable(meta.url,partial,meta.bytes,progress,rate);}
+        catch(IOException failure){
+            // A pause or read failure can occur between throttled UI updates.
+            long saved=partial.length();
+            progress.changed(saved<=meta.bytes?saved:0,meta.bytes);
+            throw failure;
+        }
         if(cancel)throw new IOException("Download cancelled");
         publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""));
         try{store.installDownloaded(surah,partial);}
-        catch(Exception invalid){partial.delete();throw invalid;}
+        catch(Exception invalid){
+            partial.delete();
+            progress.changed(0,meta.bytes);
+            throw invalid;
+        }
         if(!store.installedSurah(surah))throw new IOException("Installed Surah pronunciation verification failed");
         // A pause during the atomic install keeps the newly verified pack. The next pack will stop.
         publish(new DownloadProgress(cancel?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
                 title,completedBytes+meta.bytes,totalBytes,completed+1,total,total<=1?"Surah":"Surahs",true,""));
     }
-    private void downloadResumable(String address,File target,long expectedBytes,TransferProgress listener)throws IOException{
+    private void downloadResumable(String address,File target,long expectedBytes,TransferProgress listener,
+                                   DownloadProgress.TransferRate rate)throws IOException{
         for(int attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
             checkCancelled();
+            rate.reset();
             try{downloadAttempt(address,target,expectedBytes,listener);return;}
             catch(IOException failure){
                 if(cancel)throw new IOException("Download cancelled",failure);
                 if(attempt==MAX_ATTEMPTS)throw failure;
+                long saved=target.length();
+                listener.changed(saved<=expectedBytes?saved:0,expectedBytes);
                 publish(snapshot.phase(DownloadProgress.Phase.RETRYING,"Reconnecting · attempt "+(attempt+1)+"/"+MAX_ATTEMPTS));
                 synchronized(retryLock){
                     if(!cancel)try{retryLock.wait(RETRY_BASE_MS*attempt);}

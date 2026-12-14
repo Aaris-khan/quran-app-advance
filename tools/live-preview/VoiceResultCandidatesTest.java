@@ -156,6 +156,14 @@ public final class VoiceResultCandidatesTest {
                 Collections.singletonList(heard),VoiceResultCandidates.read(result));
     }
 
+    @Test public void oneUncertainWordCannotCrowdOutTheNextWordInTheLiveBudget() {
+        Bundle result=result("الحمد لله رب العلمين");
+        spans(result,new AlternativeSpan(0,5,Arrays.asList("حمد","محمد","أحمد","الحامد")),
+                new AlternativeSpan(13,20,Collections.singletonList("العالمين")));
+        assertEquals(Arrays.asList("الحمد لله رب العلمين","حمد لله رب العلمين","الحمد لله رب العالمين"),
+                VoiceResultCandidates.read(result).subList(0,3));
+    }
+
     @Test public void independentSpanAlternativesDoNotCreateUnattestedCombinations() {
         Bundle result=result("alpha beta");
         spans(result,

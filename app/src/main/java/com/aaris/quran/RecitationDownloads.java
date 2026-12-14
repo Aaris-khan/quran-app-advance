@@ -384,8 +384,24 @@ final class RecitationDownloads {
                     final String title=NAMES[index(reciter)]+" · Surah "+s+" · Ayah "+a;
                     publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,"ayahs",false,""),changed);
                     Ayah ayah=content.ayah("Q:"+s+":"+a);
-                    File file=obtain(reciter,ayah,true,(phase,bytes,size)->publish(new DownloadProgress(
-                            cancelled?DownloadProgress.Phase.PAUSING:phase,title,bytes,size,saved,total,"ayahs",false,""),changed));
+                    DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
+                    File file;
+                    try{
+                        file=obtain(reciter,ayah,true,(phase,bytes,size)->{
+                            DownloadProgress update=new DownloadProgress(phase,title,bytes,size,saved,total,"ayahs",false,"");
+                            publish(rate.sample(update,System.nanoTime()),changed);
+                        });
+                    }catch(Exception failure){
+                        // Only a validator-bound partial can be resumed. Reconcile
+                        // the last throttled update with what remains on disk.
+                        File partial=new File(folder(reciter,s),a+".download");
+                        ResumeState state=readResumeState(resumeFile(partial));
+                        long kept=state==null?0:partial.length();
+                        if(kept>MAX_AUDIO_BYTES||state!=null&&state.total>0&&kept>state.total)kept=0;
+                        publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,kept,
+                                state==null?-1:state.total,saved,total,"ayahs",false,""),changed);
+                        throw failure;
+                    }
                     completed.put(""+a,file.length());completedAyahs++;
                     // The current ayah has joined the completed count; reset its fraction so it
                     // cannot be counted twice in the batch percentage.
