@@ -573,9 +573,24 @@ subject at 13:13. All 43 affected hardcoded literal cases independently matched
 their full current source-owned character sets. No negative words, owner IDs or
 assertion types were removed.
 
-The final record contains 66 exact successors across 33 sealed fixture files,
+The following native run passed 223 of 224 executed methods and exposed the
+appended Para 13 reverse counterpart of that same 13:13 subject. Its exact
+successor retains primary word 13 and all 401 effective reverse cases. A finite
+review of the affected effective reverse routes, including prior replacements
+and appends, passed all 361 generic cases and 77 nested taps from the known
+combined 17–20 fixture. That combined fixture's two native methods had also
+passed in the completed run; its entries remain unchanged.
+
+The corresponding effective nonliteral audit passed 1,366 field checks in 445
+affected rows across 44 active files: 433 card/meaning/note rows, 10 clause rows
+and two exact paragraphs, including nine appended Para 13 rows. It compared the
+asserted base/context, composed or own notes, required/forbidden fragments,
+clause boundaries and exact paragraph text. No further stale or unclassified
+expectation remained within that accepted-publication scope.
+
+The final record contains 67 exact successors across 33 sealed fixture files,
 retaining all 6,499 effective cases in those files. Seventeen successors reproduce
-the existing offline contract; the other 49 follow the accepted publication
+the existing offline contract; the other 50 follow the accepted publication
 deltas and their source-owned fields. These are static migration checks, separate
 from the full native suite below.
 

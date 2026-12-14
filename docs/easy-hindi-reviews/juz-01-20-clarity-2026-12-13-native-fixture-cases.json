@@ -1265,6 +1265,24 @@
             "anchor": "अल्लाह के लिए सब जानना एक बराबर है",
             "text": "बराबर"
           }
+        },
+        {
+          "index": 368,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This reverse case was appended by the immutable Para 13 successor contract. The accepted 1.3.100 paragraph expands the same subject to identify the disputing people. Touch the complete published subject while retaining its exact primary Arabic owner 13, the effective case position and every reverse assertion.",
+          "before": {
+            "ref": "13:13",
+            "word": 13,
+            "anchor": "वे अल्लाह के बारे में",
+            "text": "वे"
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 13,
+            "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+            "text": "फिर भी ये लोग"
+          }
         }
       ]
     },
