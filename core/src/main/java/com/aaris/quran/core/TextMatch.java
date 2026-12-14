@@ -169,7 +169,7 @@ public final class TextMatch {
     public String explanation(){
         if(verifiedSpacing)return matched+" / "+total+" source words · Word spacing repaired · Contiguous source characters verified; check the original wording";
         if(spacingRepaired)return matched+" / "+total+(pronunciation?" pronunciation tokens":" retrieval words")+
-            " · Word spacing repaired · "+(pronunciation?"Approximate pronunciation; verify the Arabic source":"Check the original wording");
+            " · Word spacing repaired · "+(pronunciation?"Approximate pronunciation; verify the Arabic source":"Approximate match, check spelling against the original");
         if(pronunciation)return matched+" / "+total+" pronunciation tokens · Vowel-aware transliteration comparison · Approximate wording; verify the Arabic source";
         int useful=meaningfulTotal==0?total:meaningfulTotal,found=meaningfulTotal==0?matched:meaningfulMatched;
         return found+" / "+useful+" meaningful words · "+exact+" exact · "+(matched-exact)+" spelling repairs / retrieval variants"+

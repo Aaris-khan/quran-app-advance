@@ -171,6 +171,23 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void combinedTypingErrorsShowApproximateSourceWithoutChangingInput() throws Exception {
+        app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText query=search(activity);
+            String typed="قل هوالله احذ";
+            query.setText(typed);pump(180);
+            await(()->hasAyah(activity,"Q:112:1")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,30);
+            SearchEngine.Result first=(SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0);
+            assertEquals("Q:112:1",first.ayah.id);
+            assertEquals(typed,query.getText().toString());
+            assertFalse(first.match.phrase||first.match.verifiedSpacing||first.reference);
+            View root=(View)field(activity,"root");
+            assertNotNull(findText(root,"QURAN · "+first.match.band+" APPROXIMATE MATCH · 4 / 4 words"));
+            assertNotNull(findText(root,app.content.ayah(first.ayah.id).arabic));
+        }
+    }
+
     @Test public void readyQuranResultsRenderWhileHadithIsStillSearching() throws Exception {
         app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
         try(ActivityController<MainActivity> host=activity();WorkerBlock blocked=new WorkerBlock(app.searchWorker)){

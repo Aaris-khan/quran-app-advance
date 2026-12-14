@@ -22,18 +22,20 @@ public final class LiveReadingChecks {
     private static final class Reader {
         final VoiceFollowTracker tracker = new VoiceFollowTracker();
         final VoiceTranscript speech = new VoiceTranscript();
+        final List<Ayah> page;
         Ayah current;
         boolean anchored;
-        Reader(Ayah current) { this.current = current; }
+        Reader(Ayah current) { this(current, PAGE); }
+        Reader(Ayah current, List<Ayah> page) { this.current = current; this.page = page; }
         VoiceFollowTracker.Candidate hear(long id, long ms, boolean done, String... spoken) {
             VoiceTranscript.Update update = speech.accept(id, Arrays.asList(spoken), done, ms);
             List<String> phrases = new ArrayList<>();
             for (String phrase : update.primaryContextHypotheses) phrases.add(VoiceTranscript.trailingQuery(phrase, 10));
             Map<String, VoiceFollowTracker.Candidate> local = new LinkedHashMap<>();
-            anchored = tracker.addLocalCandidates(local, PAGE, phrases, update, current.id, current.ordinal);
+            anchored = tracker.addLocalCandidates(local, page, phrases, update, current.id, current.ordinal);
             VoiceFollowTracker.Candidate accepted = tracker.update(new ArrayList<>(local.values()), update,
                     VoiceFollowTracker.evidenceKey(phrases), current.id, current.ordinal, ms);
-            if (accepted != null) current = PAGE.get(accepted.ordinal);
+            if (accepted != null) current = page.get(accepted.ordinal - page.get(0).ordinal);
             return accepted;
         }
     }
@@ -43,10 +45,68 @@ public final class LiveReadingChecks {
         bidirectionalReading();
         slowAndAmbiguousReading();
         continuedReading();
+        uninterruptedRepeats();
+        sharedOpenings();
         sharedEnding();
         uniqueSourcePosition();
         dispatchAndPace();
         return checks;
+    }
+
+    private static void sharedOpenings() {
+        Ayah earlier = new Ayah(2,11,"وإذا قيل لهم لا تفسدوا في الأرض","excerpt",17);
+        Ayah middle = new Ayah(2,12,"ألا إنهم هم المفسدون ولكن لا يشعرون","fixture",18);
+        Ayah later = new Ayah(2,13,"وإذا قيل لهم ءامنوا كما ءامن الناس","excerpt",19);
+        Reader reader = new Reader(middle, Arrays.asList(earlier, middle, later));
+        reader.hear(1, 100, false, "الا انهم هم");
+        String shared = "الا انهم هم واذا قيل لهم";
+        check(reader.hear(1, 500, false, shared) == null && reader.anchored && reader.current == middle,
+                "A mid-ayah interruption could be either surrounding opening");
+        check(reader.hear(1, 800, false, shared + " لا تفسدوا") != null && reader.current == earlier,
+                "The distinguishing words locate the earlier opening without another endpoint");
+        Ayah complete = new Ayah(26,87,"ولا تخزني يوم يبعثون","fixture",3018);
+        Ayah next = new Ayah(26,88,"يوم لا ينفع مال ولا بنون","fixture",3019);
+        Reader forward = new Reader(complete, Arrays.asList(complete, next));
+        forward.hear(1, 0, true, complete.arabic);
+        check(forward.hear(2, 500, false, "يوم") == null && forward.anchored,
+                "The first word of 26:88 cannot rewind into the middle of 26:87");
+        check(forward.hear(2, 800, false, "يوم لا ينفع") != null && forward.current == next,
+                "Distinctive words advance without retaining the old qualifier");
+    }
+
+    private static void uninterruptedRepeats() {
+        Reader reciting = new Reader(SECOND);
+        String text = "الحمد لله رب العالمين";
+        reciting.hear(1, 100, false, text);
+        text += " الرحمن الرحيم";
+        check(reciting.hear(1, 400, false, text) != null && reciting.current == THIRD,
+                "Ordinary spelling passes the printed small alif without changing the source");
+        check(reciting.hear(1, 650, false, text + " الحمد") == null && reciting.anchored,
+                "A single word of a repeat waits locally without pulling the marker back");
+        text += " الحمد لله";
+        VoiceFollowTracker.Candidate back = reciting.hear(1, 900, false, text);
+        check(back != null && back.isReposition() && reciting.current == SECOND && back.match.activeWordIndex == 1,
+                "One ongoing primary can cross two ayahs and reverse on a two-word opening");
+        text += " رب العالمين";
+        check(reciting.hear(1, 1300, false, text).match.activeWordIndex == 3, "The repeated ayah continues in place");
+        text += " الرحمن الرحيم";
+        check(reciting.hear(1, 1600, false, text) != null && reciting.current == THIRD, "Same-utterance forward recovery");
+        VoiceFollowTracker.Candidate partial = reciting.hear(1, 2100, false, text + " مالك يوم");
+        check(partial != null && reciting.current == FOURTH && partial.match.exact == 1
+                && partial.match.activeText(FOURTH.arabic).equals("يَوْمِ"), "Source-attested alif is a local spelling aid");
+        check(reciting.hear(1, 2450, false, text + " مالك يوم الرحمن الرحيم") != null && reciting.current == THIRD,
+                "Mid-ayah return without an endpoint or silence");
+
+        for (String correction : Arrays.asList("لا", "فما", "صوت")) {
+            Reader changed = new Reader(FIFTH);
+            changed.hear(1, 0, false, "اياك نعبد");
+            VoiceFollowTracker.Candidate result = changed.hear(1, 400, false, "اياك " + correction + " ملك يوم الدين");
+            check(result == null || !result.isReposition(), "A changed prefix cannot authorize a reversal");
+        }
+        Reader mid = new Reader(FIFTH);
+        mid.hear(1, 100, false, "اياك نعبد واياك");
+        check(mid.hear(1, 500, false, "اياك نعبد واياك ملك يوم الدين") != null && mid.current == FOURTH,
+                "A verified partial source need not be read to its end before turning back");
     }
 
     private static void bidirectionalReading() {
@@ -165,6 +225,24 @@ public final class LiveReadingChecks {
         check(tracker.locateRecitation(engine, update, "H:book:1", -1) == null, "No global shortcut from a Hadith position");
         VoiceTranscript.Update negative = new VoiceTranscript().accept(1, Collections.singletonList("لا " + FIFTH.arabic), true, 0);
         check(tracker.locateRecitation(engine, negative, OPENING.id, 0) == null, "A missing negative prevents global lock");
+        VoiceTranscript.Update ordinary = new VoiceTranscript().accept(1,
+                Collections.singletonList("الحمد لله رب العالمين"), false, 0);
+        VoiceFollowTracker.Candidate expanded = tracker.locateRecitation(engine, ordinary, FIFTH.id, FIFTH.ordinal);
+        check(expanded != null && expanded.id.equals(SECOND.id) && expanded.match.exact == 3
+                && expanded.match.activeText(SECOND.arabic).equals("ٱلْعَٰلَمِينَ"),
+                "The entire corpus can locate an ordinary spelling while preserving the original word");
+        List<Ayah> conflicting = new ArrayList<>(PAGE);
+        conflicting.add(first(6, "الحمد لله رب العالمين"));
+        check(tracker.locateRecitation(SearchEngine.forRecitation(conflicting), ordinary, FIFTH.id, FIFTH.ordinal) == null,
+                "A literal and a small-alif occurrence compete, even across distant sources");
+        VoiceTranscript.Update longThree = new VoiceTranscript().accept(1,
+                Collections.singletonList("اياك نعبد واياك"), false, 0);
+        check(tracker.locateRecitation(engine, longThree, OPENING.id, 0) == null,
+                "Three short words remain insufficient for a one-update global jump");
+        Ayah sixth = first(6,"ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ");
+        VoiceTranscript.Update three = new VoiceTranscript().accept(1,Collections.singletonList(sixth.arabic),false,0);
+        check(tracker.locateRecitation(SearchEngine.forRecitation(Collections.singletonList(sixth)),three,OPENING.id,0)!=null,
+                "Three sufficiently long, unique literal words can identify a distant ayah");
     }
 
     private static void dispatchAndPace() {
@@ -180,10 +258,16 @@ public final class LiveReadingChecks {
         int slow = move(1400, 60), fast = move(180, 60), fast120 = move(180, 120);
         check(fast > slow + 20 && fast < 180, "Fast speech catches up faster, without overshoot");
         check(Math.abs(fast - fast120) <= 3, "Cadence stays stable on a 120Hz screen");
+        check(move(900,60,3)==move(300,60,1), "Batched updates follow the same word rate");
+        check(move(900,60,3)>move(900,60,1), "A three-word batch is faster than a single slow word");
+        check(move(5000,60,6)==move(5000,60,1), "An old batch cannot accelerate the reader after silence");
     }
     private static int move(int spacing, int hz) {
+        return move(spacing, hz, 1);
+    }
+    private static int move(int spacing, int hz, int words) {
         VoiceGlideMotion motion = new VoiceGlideMotion(1);
-        for (int i = 0; i < 4; i++) motion.onTarget((long) i * spacing, false);
+        for (int i = 0; i < 4; i++) motion.onTarget((long) i * spacing, false, words);
         int y = 0;
         for (int i = 0; i < hz / 3; i++) y += motion.step(180 - y, 1. / hz);
         return y;
