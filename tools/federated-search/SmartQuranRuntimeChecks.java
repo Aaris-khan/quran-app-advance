@@ -53,6 +53,22 @@ public final class SmartQuranRuntimeChecks {
                 check(ids(engine.search(reordered[0],6236)).equals(ids(engine.search(reordered[1],6236))),
                     "Reordering the same remembered words changed full-corpus recall: "+Arrays.toString(reordered));
             }
+            for(String[] sample:new String[][]{
+                    {"المستقيم اهدناالصراط","Q:1:6"},{"اهدناالصراطالمستقيم","Q:1:6"},
+                    {"الحمدللهربالعالمين","Q:1:2"},{"احد قلهو الله","Q:112:1"},
+                    {"كل هو الله اهد","Q:112:1"},{"الكوثر انااعطيناك","Q:108:1"},
+                    {"ذلكالكتابلا ريبفيه","Q:2:2"}}){
+                SearchEngine.Response response=engine.search(sample[0],10);
+                check(rank(response,sample[1])==1,"Joined or spoken passage lost its actual source: "+sample[0]);
+                SearchEngine.Result first=response.results.get(0);
+                check(first.ayah.arabic.equals(content.ayah(sample[1]).arabic)&&response.query.equals(sample[0]),
+                    "An Arabic search variation changed the original input or displayed source");
+                check(first.match.coverage==1&&!first.reference&&!first.match.phrase&&!first.match.verifiedSpacing
+                        &&first.evidenceQuery.isEmpty()&&(first.match.spacingRepaired||first.match.pronunciation),
+                    "A full approximate window cannot become an exact quotation");
+            }
+            for(String negative:Arrays.asList("لا اهدناالصراط المستقيم","لا اهدنا السراط المستكيم","ولااهدناالصرطالمستقيم"))
+                check(rank(engine.search(negative,6236),"Q:1:6")==-1,"A negative was dropped from "+negative);
             Ayah longAyah=content.ayah("Q:2:282");List<String> words=Arabic.tokens(Arabic.tolerant(longAyah.arabic));
             check(words.indexOf("عليم")-words.indexOf("تداينتم")>80,"Distant-word fixture no longer spans the long source");
             for(String[] sample:new String[][]{

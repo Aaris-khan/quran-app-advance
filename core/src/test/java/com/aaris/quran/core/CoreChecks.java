@@ -189,6 +189,7 @@ public final class CoreChecks {
         checks+=AdvancedSearchChecks.run();
         checks+=WordSpacingChecks.run();
         checks+=QuranSpacingChecks.run();
+        checks+=ArabicPassageChecks.run();
         checks+=VoiceChecks.run();
         checks+=VoiceBiasChecks.run();
         checks+=VoiceFollowChecks.run();

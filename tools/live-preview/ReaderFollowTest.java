@@ -168,6 +168,28 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void mergedOrAccentedSpeechPaintsTheOriginalFinalWord() throws Exception {
+        for(String spoken:new String[]{"قلهواللهاحد","كل هو الله اهد"}){
+            try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+                MainActivity activity=openFocusReader(host,112,1);startMicrophone(activity);
+                Ayah source=app.content.ayah("Q:112:1");QuranText text=verse(activity,source.id);
+                String before=text.getText().toString();int[] lines=lineStarts(text.getLayout());
+                Bundle heard=new Bundle();
+                heard.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
+                        new ArrayList<>(Collections.singletonList(spoken)));
+                Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnResults(heard);
+                pump(300);worker(activity);pump(30);
+                assertEquals(spoken,((List<?>)field(activity,"voiceHypotheses")).get(0));
+                assertEquals(source.id,field(activity,"voiceAnchorId"));
+                assertEquals("أَحَدٌ",text.getText().subSequence((Integer)field(text,"voiceStart"),
+                        (Integer)field(text,"voiceEnd")).toString());
+                assertEquals(before,text.getText().toString());
+                assertArrayEquals(lines,lineStarts(text.getLayout()));
+                assertEquals(source.arabic,app.content.ayah(source.id).arabic);
+            }
+        }
+    }
+
     @Test public void continuousProviderCanTurnBackAfterAnOrdinaryAlif() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity activity=openFocusReader(host,1,2);startMicrophone(activity);

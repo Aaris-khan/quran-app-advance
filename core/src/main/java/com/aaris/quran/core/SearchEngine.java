@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-24-source-spelling";
+    public static final String VERSION = "ranked-25-arabic-passages";
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
     public static final class Query {
@@ -482,7 +482,7 @@ public final class SearchEngine {
         List<Variant> originals=new ArrayList<>(variants);
         for(Variant source:originals){
             if(variants.size()>=24)break;
-            for(String repaired:spacingForms(source.retrievalText)){
+            for(String repaired:spacingForms(source.retrievalText,sourceOnly)){
                 Variant candidate=new Variant(new Query(source.original,source.origin,false),repaired);
                 if(distinct.putIfAbsent(variantKey(candidate),candidate)==null)variants.add(candidate);
                 if(variants.size()>=24)break;
@@ -536,7 +536,7 @@ public final class SearchEngine {
         return (variant.referenceEligible?"reference:":"text:")+variant.tolerant;
     }
     private List<Result> retrieve(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean sourceOnly) {
-        if(variant.spacingRepaired&&arabicOnly(variant.original))return retrieveArabicSpacing(variant,allCandidates,trace);
+        if(variant.spacingRepaired&&arabicOnly(variant.original))return retrieveArabicSpacing(variant,allCandidates,trace,sourceOnly);
         List<String> originalHints=TextMatch.tokens(variant.retrievalText);
         List<String> hints=sourceOnly?originalHints:MeaningSearch.requestTokens(originalHints);
         boolean searchRequest=!hints.equals(originalHints);
@@ -607,6 +607,10 @@ public final class SearchEngine {
         Map<Integer,TextMatch> joinedArabic=joinedAllowed&&arabicOnly(retrievalText)
                 ?joinedSpelling(arabic,terms):Collections.emptyMap();
         Map<Integer,TextMatch> joinedGloss=joinedAllowed?joinedSpelling(gloss,hints):Collections.emptyMap();
+        ArabicPassage passage=joinedAllowed?ArabicPassage.plan(terms):null;
+        BitSet anchors=passage==null?new BitSet():passageCandidates(passage,terms);
+        for(int d=anchors.nextSetBit(0);d>=0;d=anchors.nextSetBit(d+1))
+            if(pool.add(d))allCandidates.add(d);
         pool.addAll(joinedArabic.keySet()); pool.addAll(joinedGloss.keySet());
         allCandidates.addAll(joinedArabic.keySet()); allCandidates.addAll(joinedGloss.keySet());
         TextMatch noArabic=TextMatch.compare(terms,Collections.emptyList(),Collections.emptyMap(),weights);
@@ -628,6 +632,8 @@ public final class SearchEngine {
             if(glossContext.get(d)&&hint.coverage<1)hint=repairInContext(gloss,d,hints,hintWeights,hint);
             ar=preferCompleteRepair(ar,joinedArabic.get(d));
             hint=preferCompleteRepair(hint,joinedGloss.get(d));
+            if(anchors.get(d)&&(!ar.accepted||ar.coverage<1))
+                ar=preferCompleteRepair(ar,passage.search(arabic.tokens.get(d),alifSpellings.get(d),SearchEngine::cancelled));
             TextMatch focused=focusedHints.equals(hints)||!meaningEvidence.get(d)?hint:gloss.compare(d,focusedHints,glossRepairs,hintWeights);
             TextMatch phone=pronunciationEligible?pronunciation.compare(pronunciationForms.get(d)):null;
             boolean exact=!variant.spacingRepaired&&Arabic.hasArabic(variant.original)&&phrase(safe.get(d),variant.safe);
@@ -651,6 +657,10 @@ public final class SearchEngine {
                 chosen=phone;reason="Pronunciation / transliteration similarity; check the Arabic source";penalty=.08;meaning=false;
             }
             if(!chosen.accepted)continue;
+            if(chosen==ar&&ar.pronunciation){
+                reason="Similar Arabic sounds in one source passage";
+                penalty+=.08;
+            }
             if(chosen.spacingRepaired){
                 reason+=" · Word spacing repaired with a spelling variation";
                 penalty+=.08;
@@ -720,16 +730,47 @@ public final class SearchEngine {
     }
 
     /** Recall may use a segmented vocabulary path; acceptance requires the untouched compact input. */
-    private List<Result> retrieveArabicSpacing(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace){
-        List<String> terms=TextMatch.tokens(variant.retrievalText);
-        Set<Integer> pool=new TreeSet<>(arabic.rank(terms).keySet());allCandidates.addAll(pool);
-        trace.merge("spacing_candidates",pool.size(),Integer::sum);
-        List<Result> out=new ArrayList<>();
-        for(int d:pool){cancelled();
-            WordSpacing.Evidence evidence=WordSpacing.find(variant.original,arabic.tokens.get(d),arabic.terms::containsKey,SearchEngine::cancelled);
-            if(evidence!=null)out.add(spacingResult(d,evidence));
+    private BitSet passageCandidates(ArabicPassage passage,List<String> terms){
+        BitSet candidates=new BitSet();
+        boolean unknown=false;
+        for(String term:terms){
+            if(term.length()>=2)candidates.or(wordDocuments(arabic,term));
+            if(!indexed(arabic,term))unknown=true;
         }
-        trace.merge("spacing_verified",out.size(),Integer::sum);out.sort(RESULT_ORDER);return out;
+        // A recognizer may join every word, including the damaged one. Recover
+        // intact internal words without scanning every ayah or translation.
+        if(unknown)for(String word:passage.seeds(w->indexed(arabic,w),SearchEngine::cancelled)){
+            BitSet postings=wordDocuments(arabic,word);
+            if(postings.cardinality()<=256)candidates.or(postings);
+        }
+        return candidates;
+    }
+
+    private List<Result> retrieveArabicSpacing(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean sourceOnly){
+        List<String> terms=TextMatch.tokens(variant.retrievalText);
+        // A complete split requires every word. Intersect postings before inspecting
+        // the original characters, especially for common words like الله.
+        BitSet pool=wordDocuments(arabic,terms.get(0));
+        for(int i=1;i<terms.size()&&!pool.isEmpty();i++)pool.and(wordDocuments(arabic,terms.get(i)));
+        trace.merge("spacing_candidates",pool.cardinality(),Integer::sum);
+        List<String> original=TextMatch.tokens(variant.original);
+        ArabicPassage passage=sourceOnly?null:ArabicPassage.plan(original);
+        for(String term:original)if(WordSpacing.hasJoinedNegative(term,arabic.terms::containsKey,SearchEngine::cancelled)){
+            passage=null;break;
+        }
+        List<Result> out=new ArrayList<>();
+        int verified=0;
+        for(int d=pool.nextSetBit(0);d>=0;d=pool.nextSetBit(d+1)){cancelled();allCandidates.add(d);
+            WordSpacing.Evidence evidence=WordSpacing.find(variant.original,arabic.tokens.get(d),arabic.terms::containsKey,SearchEngine::cancelled);
+            if(evidence!=null){out.add(spacingResult(d,evidence));verified++;}
+            else if(passage!=null){
+                TextMatch hit=passage.reordered(terms,arabic.tokens.get(d),alifSpellings.get(d),SearchEngine::cancelled);
+                if(hit!=null)out.add(new Result(docs.get(d).ayah,Strength.RELATED,
+                    Arrays.asList("Word spacing repaired · Reordered source words",hit.explanation()),
+                    hit.score-.08,Collections.emptyList(),.08,hit,false,false,"",arabic.tokens.get(d).size()));
+            }
+        }
+        trace.merge("spacing_verified",verified,Integer::sum);out.sort(RESULT_ORDER);return out;
     }
 
     private Result spacingResult(int document,WordSpacing.Evidence evidence){
@@ -847,11 +888,12 @@ public final class SearchEngine {
         wordFormCache.put(key,result);return result;
     }
     private boolean knownWord(String word){return arabic.terms.containsKey(word)||gloss.terms.containsKey(word);}
-    private List<String> spacingForms(String input){
+    private List<String> spacingForms(String input,boolean sourceOnly){
         if(input.length()>512||QuranReference.parse(input).isReference())return Collections.emptyList();
         List<String> terms=TextMatch.tokens(input);
         if(terms.isEmpty()||terms.size()>16)return Collections.emptyList();
-        LinkedHashSet<String> forms=new LinkedHashSet<>(WordSpacing.forms(input,arabic.terms::containsKey,SearchEngine::cancelled));
+        LinkedHashSet<String> forms=new LinkedHashSet<>(WordSpacing.forms(input,
+            word->arabic.terms.containsKey(word)||!sourceOnly&&alifDocs.containsKey(word),SearchEngine::cancelled));
         // Preserve existing non-Arabic compound/split recovery. Arabic forms require the
         // shared character-conserving planner and its explicit negative-boundary guards.
         if(arabicOnly(input))return new ArrayList<>(forms);

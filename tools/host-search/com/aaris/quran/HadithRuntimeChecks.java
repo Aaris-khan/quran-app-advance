@@ -115,6 +115,36 @@ public final class HadithRuntimeChecks {
             List<String> intentionWords=TextMatch.tokens(intentions.arabic);
             check(intentionWords.containsAll(Arrays.asList("الاعمال","بالنيات"))
                 &&intentionWords.stream().noneMatch(TextMatch::negative),"The polarity fixture changed");
+            for(String query:new String[]{"بالنيات انماالاعمال","انما بالنياتالاعمال","الاعمال انمابالنيات",
+                    "انماالاعمال بالنياة","انماالاعمالبالنياث","انماالاعمالبلنيات","Bukhari بالنيات انماالاعمال"}){
+                SQLiteDatabase.fullRecordsRead.set(0);
+                HadithStore.SearchPage page=store.searchPage(query,2,0);
+                check(!page.hits.isEmpty()&&page.hits.get(0).record.id.equals(intentions.id),
+                    "Reordered or approximate compound lost Bukhari 1: "+query);
+                HadithStore.Hit hit=page.hits.get(0);
+                check(page.query.equals(query)&&page.limited&&hit.record.arabic.equals(intentions.arabic)
+                    &&hit.match.spacingRepaired&&!hit.match.verifiedSpacing&&!hit.match.phrase&&!hit.reference
+                    &&hit.evidenceQuery.isEmpty()&&hit.match.exact==0&&hit.match.coverage==1,
+                    "A repaired compound must keep the original source and approximate evidence");
+                check(hit.match.pronunciation==query.endsWith("بالنياث"),"Sound evidence not distinguished from spacing");
+                check(SQLiteDatabase.fullRecordsRead.get()==page.total,"Only confirmed passage bodies should be read");
+                if(query.startsWith("Bukhari"))check(page.hits.stream().allMatch(h->h.record.collectionId.equals("bukhari")),
+                    "Compact passage search escaped collection scope");
+                SQLiteDatabase.fullRecordsRead.set(0);
+                HadithStore.SearchPage more=store.searchPage(query,2,page.nextOffset);
+                check(more.total==page.total&&SQLiteDatabase.fullRecordsRead.get()==0,
+                    "Paging a verified compound must reuse the bounded cache");
+            }
+            CancellationSignal cancelledProbe=new CancellationSignal();
+            SQLiteDatabase.fullRecordsRead.set(0);
+            SQLiteDatabase.queryObserver=(sql,signal)->{
+                if(sql.contains("f.arabic MATCH")){check(signal==cancelledProbe,"Missing passage cancellation");cancelledProbe.cancel();}
+            };
+            boolean stopped=false;
+            try{store.searchPage("Bukhari بالنياتالاعمال انما",10,0,cancelledProbe);}
+            catch(OperationCanceledException expected){stopped=true;}
+            finally{SQLiteDatabase.queryObserver=null;}
+            check(stopped&&SQLiteDatabase.fullRecordsRead.get()==0,"A cancelled compact probe reached the source payloads");
             for(String query:new String[]{"انماالاعمالبالنيات","انماالاعمال بالنيات","انما الاعمالبالنيات",
                     "انما الاع مال بالنيات","إِنَّمَاالأَعْمَالُبِالنِّيَّاتِ","Bukhari انماالاعمالبالنيات"}){
                 SQLiteDatabase.fullRecordsRead.set(0);

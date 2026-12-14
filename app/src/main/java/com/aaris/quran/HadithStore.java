@@ -2,6 +2,7 @@ package com.aaris.quran;
 
 import android.content.Context;
 import com.aaris.quran.core.Arabic;
+import com.aaris.quran.core.ArabicPassage;
 import com.aaris.quran.core.TextMatch;
 import com.aaris.quran.core.HadithQuery;
 import com.aaris.quran.core.HadithSearchPlan;
@@ -436,6 +437,11 @@ final class HadithStore implements AutoCloseable {
             return new SearchPage(raw,hits,exact,start,false,start+consumed);
         }
         SpacingPlan spacing=spacingPlan(intent.text,signal);
+        SearchPage passage=passagePage(raw,intent,terms,spacing,candidateLimit,signal);
+        if(passage!=null){
+            cachePage(cacheKey,passage,candidateLimit);
+            return slice(passage,cap,start);
+        }
         List<String> anchorTerms=new ArrayList<>(terms);
         for(String form:spacing.forms)anchorTerms.addAll(TextMatch.tokens(form));
         Map<String,List<String>> repairs=new HashMap<>();Map<String,Double> weights=new HashMap<>();
@@ -458,14 +464,16 @@ final class HadithStore implements AutoCloseable {
             while(c.moveToNext()){
                 cancelSearch(signal);scanned++;Record record=new Record(c);
                 List<String> source=TextMatch.tokens(record.arabic);
-                WordSpacing.Evidence evidence=spacing.forms.isEmpty()&&!spacing.guarded?null:
-                    WordSpacing.find(intent.text,source,spacing.vocabulary::containsKey,()->cancelSearch(signal));
+                WordSpacing.Evidence evidence=spacingEvidence(intent.text,source,spacing,signal);
                 // An attested negative split cannot be bypassed through the unsplit fuzzy lane.
                 if(spacing.guarded&&evidence==null)continue;
                 TextMatch match=TextMatch.compare(terms,source,repairs,weights);String evidenceQuery="";
                 if(evidence!=null){
                     TextMatch spaced=TextMatch.compare(evidence.tokens,evidence.tokens,Collections.emptyMap(),weights).withVerifiedSpacingRepair();
                     if(spacing.guarded||!match.accepted||TextMatch.compareRank(spaced,match)<=0){match=spaced;evidenceQuery=evidence.query;}
+                }else if(!match.accepted||match.coverage<1){
+                    TextMatch approximate=spacing.approximate(source,signal);
+                    if(approximate!=null)match=approximate;
                 }
                 if(match.accepted)matches.add(new Hit(record,match,false,false,evidenceQuery));
             }
@@ -476,7 +484,21 @@ final class HadithStore implements AutoCloseable {
     }
     private static final class SpacingPlan {
         final List<String> forms;final Map<String,Integer> vocabulary;final boolean guarded;
-        SpacingPlan(List<String> forms,Map<String,Integer> vocabulary,boolean guarded){this.forms=forms;this.vocabulary=vocabulary;this.guarded=guarded;}
+        final List<List<String>> splits=new ArrayList<>();
+        final ArabicPassage passage;
+        SpacingPlan(List<String> forms,Map<String,Integer> vocabulary,boolean guarded,List<String> terms){
+            this.forms=forms;this.vocabulary=vocabulary;this.guarded=guarded;
+            passage=guarded?null:ArabicPassage.plan(terms);
+            if(passage!=null)for(String form:forms)splits.add(TextMatch.tokens(form));
+        }
+        TextMatch approximate(List<String> source,CancellationSignal signal){
+            if(passage==null)return null;
+            for(List<String> split:splits){
+                TextMatch hit=passage.reordered(split,source,null,()->cancelSearch(signal));
+                if(hit!=null)return hit;
+            }
+            return passage.search(source,null,()->cancelSearch(signal));
+        }
     }
     private SpacingPlan spacingPlan(String query,CancellationSignal signal){
         List<String> candidates=WordSpacing.vocabularyCandidates(query,()->cancelSearch(signal));
@@ -490,10 +512,71 @@ final class HadithStore implements AutoCloseable {
             }
         }
         List<String> forms=WordSpacing.forms(query,vocabulary::containsKey,()->cancelSearch(signal));
-        boolean guarded=false;
-        for(String term:TextMatch.tokens(query))
+        boolean guarded=false;List<String> terms=TextMatch.tokens(query);
+        for(String term:terms)
             if(WordSpacing.hasJoinedNegative(term,vocabulary::containsKey,()->cancelSearch(signal))){guarded=true;break;}
-        return new SpacingPlan(forms,vocabulary,guarded);
+        return new SpacingPlan(forms,vocabulary,guarded,terms);
+    }
+    /**
+     * A short recitation often has intact words even when an entire compound is unknown.
+     * Probe the existing tokenized Arabic column before expanding spelling trigrams. All
+     * probes are scoped, bounded and use quoted vocabulary keys. Only verified original
+     * records may reach the UI. A failed probe falls through to ordinary fuzzy retrieval.
+     */
+    private SearchPage passagePage(String raw,HadithQuery intent,List<String> terms,SpacingPlan plan,
+                                   int candidateLimit,CancellationSignal signal){
+        if(plan.passage==null)return null;
+        List<List<String>> probes=new ArrayList<>(plan.splits);
+        List<String> intact=new ArrayList<>();
+        for(String term:terms)if(term.length()>=3&&plan.vocabulary.containsKey(term))intact.add(term);
+        intact.sort(Comparator.comparingInt(plan.vocabulary::get));
+        if(intact.size()<2)for(String seed:plan.passage.seeds(plan.vocabulary::containsKey,()->cancelSearch(signal)))
+            if(!intact.contains(seed))intact.add(seed);
+        if(intact.size()>=2)probes.add(intact.subList(0,2));
+        else if(!intact.isEmpty()&&plan.vocabulary.get(intact.get(0))<=candidateLimit)probes.add(intact);
+        if(probes.isEmpty())return null;
+
+        Set<String> ids=new LinkedHashSet<>(),seen=new HashSet<>();
+        int remaining=candidateLimit;
+        for(List<String> probe:probes){
+            cancelSearch(signal);
+            if(remaining<=0)break;
+            String expression="\""+String.join("\" \"",probe)+"\"";
+            if(!seen.add(expression))continue;
+            List<String> args=new ArrayList<>();args.add(expression);intent.addScopeArgs(args);
+            args.add(Integer.toString(Math.min(remaining,128)));
+            String sql="SELECT h.id,f.arabic FROM hadith_fts f JOIN hadith h ON h.id=f.hadith_id "+
+                    "WHERE f.arabic MATCH ?"+intent.scopeSql()+" ORDER BY f.rowid LIMIT ?";
+            try(Cursor c=db.rawQuery(sql,args.toArray(new String[0]),signal)){
+                while(c.moveToNext()){
+                    cancelSearch(signal);remaining--;
+                    List<String> words=Arrays.asList(c.getString(1).split(" "));
+                    if(spacingEvidence(intent.text,words,plan,signal)!=null||plan.approximate(words,signal)!=null)
+                        ids.add(c.getString(0));
+                }
+            }
+        }
+        if(ids.isEmpty())return null;
+        List<Hit> hits=new ArrayList<>();
+        for(Record record:records(ids,signal)){
+            List<String> words=TextMatch.tokens(record.arabic);
+            WordSpacing.Evidence evidence=spacingEvidence(intent.text,words,plan,signal);
+            if(evidence!=null){
+                TextMatch exact=TextMatch.compare(evidence.tokens,evidence.tokens,Collections.emptyMap(),Collections.emptyMap());
+                hits.add(new Hit(record,exact.withVerifiedSpacingRepair(),false,false,evidence.query));
+            }else{
+                TextMatch approximate=plan.approximate(words,signal);
+                if(approximate!=null)hits.add(new Hit(record,approximate,false));
+            }
+        }
+        cancelSearch(signal);
+        if(hits.isEmpty())return null;
+        hits.sort(ORDER);
+        return new SearchPage(raw,Collections.unmodifiableList(hits),hits.size(),0,true);
+    }
+    private static WordSpacing.Evidence spacingEvidence(String query,List<String> words,SpacingPlan plan,CancellationSignal signal){
+        return plan.forms.isEmpty()&&!plan.guarded?null:
+                WordSpacing.find(query,words,plan.vocabulary::containsKey,()->cancelSearch(signal));
     }
     private SearchPage exactPairPage(String raw,HadithQuery intent,List<String> terms,int cap,int offset,CancellationSignal signal){
         HadithSearchPlan pair=HadithSearchPlan.exactTerms(intent);

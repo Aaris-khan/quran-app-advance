@@ -1,0 +1,274 @@
+package com.aaris.quran.core;
+
+import java.util.*;
+import java.util.concurrent.CancellationException;
+import java.util.function.Predicate;
+
+/**
+ * Short Arabic fragments only. A candidate is a contiguous run of whole source words.
+ * Nothing here changes the words used by the renderer, the exact index or the recognizer.
+ */
+public final class ArabicPassage {
+    private static final int MIN_LETTERS = 9, MAX_SEEDS = 6;
+    private final String compact;
+    // At each supplied word start, store its end. A split or merged word is never literal.
+    private final int[] ends;
+    private final BitSet protectedLetters = new BitSet();
+    private final boolean possibleCompound;
+
+    private ArabicPassage(List<String> words, String compact) {
+        this.compact = compact;
+        possibleCompound = words.stream().anyMatch(word -> word.length() >= 7 || word.length() == 1);
+        ends = new int[compact.length()];
+        int start = 0;
+        for (String word : words) {
+            int end = start + word.length();
+            ends[start] = end;
+            if (protectedWord(word)) protectedLetters.set(start, end);
+            start = end;
+        }
+    }
+
+    /** Inputs are the existing normalized search tokens. Mixed scripts, digits and long texts abstain. */
+    public static ArabicPassage plan(List<String> words) {
+        if (words.isEmpty() || words.size() > WordSpacing.MAX_WORDS) return null;
+        int length = 0;
+        for (String word : words) {
+            length += word.length();
+            if (word.isEmpty() || length > WordSpacing.MAX_CHARACTERS) return null;
+            for (int i = 0; i < word.length(); i++) {
+                char c = word.charAt(i);
+                if (!Character.isLetter(c) || Character.UnicodeScript.of(c) != Character.UnicodeScript.ARABIC)
+                    return null;
+            }
+        }
+        return length < MIN_LETTERS ? null : new ArabicPassage(words, String.join("", words));
+    }
+
+    private static boolean protectedWord(String word) {
+        return TextMatch.negative(word) || word.equals("ما") || word.equals("وما") || word.equals("فما");
+    }
+
+    private static void check(Runnable cancel) {
+        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+        if (cancel != null) cancel.run();
+    }
+
+    /**
+     * An unknown compound may contain the only intact index key. Prefer long, non-overlapping
+     * vocabulary words. These are retrieval seeds only, never evidence for the returned record.
+     */
+    public List<String> seeds(Predicate<String> known, Runnable cancel) {
+        Set<String> seeds = new LinkedHashSet<>();
+        BitSet taken = new BitSet();
+        for (int size = Math.min(WordSpacing.MAX_WORD_CHARACTERS, compact.length()); size >= 3; size--) {
+            check(cancel);
+            for (int start = 0; start + size <= compact.length(); start++) {
+                int next = taken.nextSetBit(start);
+                if (next >= 0 && next < start + size) continue;
+                String word = compact.substring(start, start + size);
+                if (!known.test(word) || protectedWord(word)) continue;
+                seeds.add(word);
+                taken.set(start, start + size);
+                if (seeds.size() == MAX_SEEDS) return new ArrayList<>(seeds);
+            }
+        }
+        return new ArrayList<>(seeds);
+    }
+
+    /** A closed, non-transitive list. Never fold a letter across the entire vocabulary. */
+    private static boolean similar(char a, char b) {
+        char first = (char)Math.min(a, b), second = (char)Math.max(a, b);
+        switch (first) {
+            case 'ا': return second == 'ع';
+            case 'ت': return second == 'ط' || second == 'ث';
+            case 'ث': return second == 'س';
+            case 'ح': return second == 'ه' || second == 'ہ';
+            case 'ذ': return second == 'ز';
+            case 'ز': return second == 'ض' || second == 'ظ';
+            case 'س': return second == 'ص';
+            case 'ض': return second == 'ظ';
+            case 'ق': return second == 'ك';
+            case 'ه': return second == 'ہ';
+            default: return false;
+        }
+    }
+
+    private boolean soundAt(int at, String source) {
+        if (source.length() < 2 || at + source.length() > compact.length()) return false;
+        int differences = 0;
+        for (int i = 0; i < source.length(); i++) {
+            char a = compact.charAt(at + i), b = source.charAt(i);
+            if (a != b && (++differences > 1 || !similar(a, b))) return false;
+        }
+        return differences == 1;
+    }
+
+    public static final class Span {
+        /** Half-open source-token indices, independent of the number of supplied spaces. */
+        public final int start, end, literal, sounds, ordinary;
+        public final boolean spacing;
+        private Span(int start, int end, int literal, int sounds, int ordinary, boolean spacing) {
+            this.start = start;
+            this.end = end;
+            this.literal = literal;
+            this.sounds = sounds;
+            this.ordinary = ordinary;
+            this.spacing = spacing;
+        }
+        public TextMatch asMatch() {
+            int count = end - start;
+            return TextMatch.arabicPassage(count, literal, sounds, ordinary, spacing);
+        }
+    }
+
+    /**
+     * Verify the entire input in order, including the last consonant. Ordinary alif must be
+     * licensed by this position of the Uthmani source. Sound substitutions need independent
+     * anchors and can never introduce, remove or absorb a protected particle.
+     */
+    public Span ordered(List<String> source, String[] withAlif, Runnable cancel) {
+        return ordered(source, withAlif, cancel, false);
+    }
+
+    Span forReading(String[] source, String[] withAlif) {
+        return ordered(Arrays.asList(source), withAlif, null, true);
+    }
+
+    private Span ordered(List<String> source, String[] withAlif, Runnable cancel, boolean reading) {
+        Span best = null;
+        boolean tied = false;
+        for (int start = 0; start + 2 < source.size(); start++) {
+            if ((start & 63) == 0) check(cancel);
+            int at = 0, literal = 0, sounds = 0, ordinary = 0, anchors = 0, letters = 0;
+            boolean spacing = false, shortChange = false, joinedParticle = false;
+            for (int i = start; i < source.size() && i - start < WordSpacing.MAX_WORDS; i++) {
+                String word = source.get(i), expanded = withAlif == null ? null : withAlif[i];
+                boolean plain = compact.startsWith(word, at);
+                boolean alif = !plain && expanded != null && compact.startsWith(expanded, at);
+                boolean sound = !plain && !alif;
+                if (sound) {
+                    if (++sounds > 2) break;
+                    if (!soundAt(at, word)) {
+                        if (expanded == null || !soundAt(at, expanded)) break;
+                        alif = true;
+                    }
+                    shortChange |= word.length() < 3;
+                }
+                int end = at + (alif ? expanded.length() : word.length());
+                boolean sameBoundary = ends[at] == end;
+                int guarded = protectedLetters.nextSetBit(at);
+                if (guarded >= 0 && guarded < end) {
+                    if (!plain || !sameBoundary || !protectedLetters.get(at)) break;
+                } else if (protectedWord(word)) {
+                    // A joined source particle can only be recovered character for
+                    // character. Never use it to support sound edits or reader movement.
+                    if (!plain || reading) break;
+                    joinedParticle = true;
+                } else if (!sound && word.length() >= 2) {
+                    anchors++;
+                    letters += word.length();
+                }
+                spacing |= !sameBoundary;
+                if (plain && sameBoundary) literal++;
+                if (alif) ordinary++;
+                at = end;
+                if (at != compact.length()) continue;
+                int count = i + 1 - start;
+                if (count < 3 || !spacing && sounds == 0 && ordinary == 0) break;
+                if (sounds > 0 && (joinedParticle || letters < 4 || anchors < (shortChange || sounds > 1 ? 2 : 1))) break;
+                Span span = new Span(start, i + 1, literal, sounds, ordinary, spacing);
+                if (best == null || span.sounds < best.sounds
+                        || span.sounds == best.sounds && span.literal > best.literal) {
+                    best = span;
+                    tied = false;
+                } else if (span.sounds == best.sounds && span.literal == best.literal) tied = true;
+                break;
+            }
+        }
+        return reading && tied ? null : best;
+    }
+
+    /** Search can also recover a single edit in a compound. Never used to position the reader. */
+    public TextMatch search(List<String> source, String[] withAlif, Runnable cancel) {
+        Span span = ordered(source, withAlif, cancel);
+        if (span != null && (span.sounds > 0 || span.ordinary > 0)) return span.asMatch();
+        if (!possibleCompound || !protectedLetters.isEmpty() || compact.length() < 12) return null;
+        // Compare only complete windows within one character of the supplied length.
+        // Two intact neighbors of at least three letters must survive the edit.
+        for (int start = 0; start + 2 < source.size(); start++) {
+            if ((start & 63) == 0) check(cancel);
+            int length = 0;
+            for (int end = start; end < source.size() && end - start < WordSpacing.MAX_WORDS; end++) {
+                String word = source.get(end);
+                length += word.length();
+                if (length > compact.length() + 1 || protectedWord(word)) break;
+                if (length < compact.length() - 1 || end < start + 2) continue;
+                TextMatch hit = compoundEdit(source.subList(start, end + 1), compact.length() - length);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private TextMatch compoundEdit(List<String> window, int delta) {
+        int from = 0, to = compact.length(), anchors = 0;
+        boolean changedSpacing = false;
+        int left = 0, right = window.size() - 1;
+        while (left < right && compact.startsWith(window.get(left), from)) {
+            int length = window.get(left++).length();
+            if (length >= 3) anchors++;
+            changedSpacing |= ends[from] != from + length;
+            from += length;
+        }
+        while (right > left) {
+            String word = window.get(right--);
+            if (!compact.startsWith(word, to - word.length())) return null;
+            to -= word.length();
+            if (word.length() >= 3) anchors++;
+            changedSpacing |= ends[to] != to + word.length();
+        }
+        String original = window.get(left);
+        if (anchors < 2 || !changedSpacing || original.length() < 4 || to - from < 4
+                || to - from != original.length() + delta) return null;
+        String typed = compact.substring(from, to);
+        if (typed.equals(original) || protectedWord(typed) || TextMatch.distance(typed, original, 1) != 1) return null;
+        List<String> split = new ArrayList<>(window);
+        split.set(left, typed);
+        TextMatch hit = TextMatch.compare(split, window, Collections.singletonMap(typed, Collections.singletonList(original)),
+                Collections.emptyMap());
+        return hit.accepted && hit.coverage == 1 ? hit.withSpacingRepair() : null;
+    }
+
+    /**
+     * A dictionary split is only a hypothesis. Require each of its words once per occurrence,
+     * inside one window of the same size. No sound or spelling edits while changing order.
+     */
+    public TextMatch reordered(List<String> split, List<String> source, String[] withAlif, Runnable cancel) {
+        int n = split.size();
+        if (!protectedLetters.isEmpty() || n < 3 || n > WordSpacing.MAX_WORDS || source.size() < n
+                || !compact.equals(String.join("", split))) return null;
+        for (String word : split) if (protectedWord(word)) return null;
+        for (int start = 0; start + n <= source.size(); start++) {
+            if ((start & 63) == 0) check(cancel);
+            int used = 0, ordered = 0, previous = -1, expanded = 0;
+            for (int i = start; i < start + n; i++) {
+                String word = source.get(i);
+                int found = -1;
+                for (int j = 0; j < n; j++) {
+                    if ((used & 1 << j) != 0) continue;
+                    if (split.get(j).equals(word)) { found = j; break; }
+                    if (withAlif != null && split.get(j).equals(withAlif[i])) found = j;
+                }
+                if (found < 0) break;
+                if (!split.get(found).equals(word)) expanded++;
+                used |= 1 << found;
+                if (found > previous) ordered++;
+                previous = found;
+            }
+            if (used == (1 << n) - 1 && ordered < n)
+                return TextMatch.reorderedSpacing(n, ordered, expanded);
+        }
+        return null;
+    }
+}

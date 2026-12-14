@@ -1,0 +1,133 @@
+package com.aaris.quran.core;
+
+import java.util.*;
+import java.util.concurrent.CancellationException;
+
+/** Deliberately noisy query strings. Only the fully marked fixtures are displayed sources. */
+public final class ArabicPassageChecks {
+    private static int checks;
+    private static final String PATH = "ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ";
+    private static final String ONE = "قُلْ هُوَ ٱللَّهُ أَحَدٌ";
+    private static final String PRAISE = "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ";
+    private static void check(boolean value, String message) {
+        checks++;
+        if (!value) throw new AssertionError(message);
+    }
+    private static Ayah ayah(int number, String source) {
+        return new Ayah(1, number, source, References.sha256(source), number - 1);
+    }
+    private static ArabicPassage plan(String query) {
+        return ArabicPassage.plan(TextMatch.tokens(query));
+    }
+
+    private static void search() {
+        Ayah path = ayah(6, PATH), praise = ayah(2, PRAISE);
+        Ayah one = new Ayah(112, 1, ONE, References.sha256(ONE), 6221);
+        SearchEngine engine = new SearchEngine(Arrays.asList(
+                new SearchEngine.Document(path, ""), new SearchEngine.Document(one, ""),
+                new SearchEngine.Document(praise, ""),
+                new SearchEngine.Document(ayah(7, "اهدنا فاصل الصرط المستقيم"), "")));
+        for (String[] test : new String[][]{
+                {"المستقيم اهدناالصراط", path.id}, {"اهدناالصراطالمستقيم", path.id},
+                {"اه دناالصرا طالمستقيم", path.id}, {"الحمدللهربالعالمين", praise.id},
+                {"احد قلهو الله", one.id}, {"كل هو الله اهد", one.id}}) {
+            SearchEngine.Response response = engine.search(test[0], 10);
+            check(!response.results.isEmpty() && response.results.get(0).ayah.id.equals(test[1]),
+                    "Full adjacent Arabic passage lost " + test[0]);
+            SearchEngine.Result first = response.results.get(0);
+            check(response.query.equals(test[0]) && first.ayah.sha256.equals(References.sha256(first.ayah.arabic)),
+                    "Search may change neither the typed query nor the source");
+            check(!first.reference && !first.match.phrase && !first.match.verifiedSpacing && !first.meaning
+                    && first.strength == SearchEngine.Strength.RELATED && first.evidenceQuery.isEmpty(),
+                    "An approximate match cannot prove a literal quotation, reference or highlight");
+            check(first.match.matched == first.match.total && first.match.exact == 0
+                    && (first.match.spacingRepaired || first.match.pronunciation), "Missing approximation label");
+            check(response.results.stream().noneMatch(r -> r.ayah.number == 7 && r.match.spacingRepaired),
+                    "An intervening source word must break the repaired passage");
+        }
+        check(engine.search(ONE, 1).results.get(0).match.phrase, "Literal evidence lost priority");
+        check(engine.searchRecitation("المستقيم اهدناالصراط", 10).results.stream()
+                .noneMatch(r -> r.match.spacingRepaired), "Reordering is not reader movement evidence");
+        for (String query : Arrays.asList("لا اهدناالصراط المستقيم", "المستقيم المستقيم اهدناالصراط",
+                "المستقيم اهدناالصراطططططططط", "المستقيم اهدناالصراط٦"))
+            check(engine.search(query, 10).results.stream().noneMatch(r -> r.match.spacingRepaired),
+                    "Unsupported context disappeared from " + query);
+    }
+
+    private static void boundaries() {
+        List<String> words = TextMatch.tokens("إنما الأعمال بالنيات");
+        for (String query : Arrays.asList("انماالاعمالبالنياث", "انماالاعمالبلنيات", "انماالاعمال بالنياة")) {
+            TextMatch hit = plan(query).search(words, null, null);
+            check(hit != null && hit.accepted && hit.spacingRepaired && !hit.verifiedSpacing && !hit.phrase,
+                    "An intact pair should anchor one changed word: " + query);
+            check(hit.exact == 0 && hit.matched == 3, "Approximate words became literal");
+        }
+        for (String query : Arrays.asList("لا انماالاعمال بالنيات", "انماالاعمال بالززات", "انماالاعمال بالنيات شيء"))
+            check(plan(query).search(words, null, null) == null, "Partial or unrelated text passed: " + query);
+        for (String query : Arrays.asList("كله", "انماالاعمال4", "بحث abc بالنيات", "ا".repeat(97),
+                "كلام ".repeat(17), "कुरान की आयत"))
+            check(plan(query) == null, "Invalid script or length entered the Arabic passage matcher");
+        check(plan("بالنياتانماالاعمال").reordered(TextMatch.tokens("بالنيات انما الاعمال"),
+                TextMatch.tokens("انما فاصل الاعمال بالنيات"), null, null) == null, "Reordering crossed a gap");
+        check(plan("بالنياتانماانما").reordered(TextMatch.tokens("بالنيات انما انما"), words, null, null) == null,
+                "One source word counted twice");
+        check(plan("لا يحب الخير").ordered(TextMatch.tokens("لا يحب الخير"), null, null) == null,
+                "Exact text must remain in the literal path");
+        check(plan("كل هو الله اهد").forReading(TextMatch.tokens(ONE + " " + ONE).toArray(new String[0]), null) == null,
+                "Two equal repaired positions are ambiguous");
+        boolean cancelled = false;
+        try { plan("انماالاعمالبلنيات").search(words, null, () -> { throw new CancellationException(); }); }
+        catch (CancellationException expected) { cancelled = true; }
+        check(cancelled, "Cancellation must interrupt passage scans");
+    }
+
+    private static VoiceFollowTracker.Candidate local(Ayah current, List<Ayah> page, String spoken) {
+        VoiceFollowTracker tracker = new VoiceFollowTracker();
+        VoiceTranscript.Update update = new VoiceTranscript().accept(1, Collections.singletonList(spoken), false, 100);
+        Map<String,VoiceFollowTracker.Candidate> candidates = new LinkedHashMap<>();
+        tracker.addLocalCandidates(candidates, page, update.primaryContextHypotheses, update, current.id, current.ordinal);
+        return tracker.update(new ArrayList<>(candidates.values()), update,
+                VoiceFollowTracker.evidenceKey(update.primaryContextHypotheses), current.id, current.ordinal, 100);
+    }
+
+    private static void speech() {
+        Ayah path = ayah(6, PATH);
+        for (String query : Arrays.asList("اهدنا الصراط المستكيم", "اهدناالصراطالمستقيم", "اهدنا السراط المستقيم")) {
+            VoiceFollowTracker.Candidate active = local(path, Collections.singletonList(path), query);
+            check(active != null && active.match.activeText(PATH).equals("ٱلْمُسْتَقِيمَ")
+                    && active.match.exact < 3 && !active.isReposition(), "Wrong live word: " + query);
+        }
+        for (String query : Arrays.asList("لا اهدناالصراطالمستقيم", "ما اهدناالصراطالمستقيم",
+                "المستقيم اهدناالصراط", "اهدناالصراطالمستقيم كلام", "اهدناالصراط المستقين", "السراط"))
+            check(local(path, Collections.singletonList(path), query) == null, "Unsupported position for " + query);
+        Ayah far = ayah(2, PRAISE);
+        check(local(far, Arrays.asList(far, path), "اهدناالصراطالمستقيم") == null,
+                "A merged local exception leaked into global navigation");
+        VoiceFollowTracker.Match shortSound = VoiceFollowTracker.sourceMatch(ONE, "كل هو الله اهد");
+        check(shortSound != null && shortSound.exact == 2 && shortSound.matched == 4
+                && shortSound.activeText(ONE).equals("أَحَدٌ"), "Two literal words must anchor the sound changes");
+        VoiceFollowTracker.Match joined = VoiceFollowTracker.sourceMatch(PRAISE, "الحمد لله ربالعالمين");
+        check(joined != null && joined.exact == 2 && joined.activeText(PRAISE).equals("ٱلْعَٰلَمِينَ"),
+                "A joined endpoint must use original code points");
+        String hadith = "مقدمة إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ خاتمة";
+        VoiceTranscript.Update turn = new VoiceTranscript().accept(1, Collections.singletonList("انماالاعمالبالنيات"), false, 100);
+        VoiceFollowTracker tracker = new VoiceFollowTracker();
+        VoiceFollowTracker.Retrieval retrieval = tracker.new Retrieval(turn.primaryContextHypotheses);
+        Map<String,VoiceFollowTracker.Candidate> candidates = new LinkedHashMap<>();
+        retrieval.consider(candidates, "H:remote", -1, hadith);
+        check(candidates.isEmpty(), "A single compound cannot select a remote Hadith");
+        check(retrieval.considerCurrentHadith(candidates, "H:open", hadith, turn), "Open Hadith lost merged transcript");
+        VoiceFollowTracker.Candidate active = tracker.update(new ArrayList<>(candidates.values()), turn,
+                VoiceFollowTracker.evidenceKey(turn.primaryContextHypotheses), "H:open", -1, 100);
+        check(active != null && active.match.activeText(hadith).equals("بِالنِّيَّاتِ") && active.match.exact == 0,
+                "The exact source word should be painted without claiming literal tokens");
+    }
+
+    public static int run() {
+        checks = 0;
+        search();
+        boundaries();
+        speech();
+        return checks;
+    }
+}

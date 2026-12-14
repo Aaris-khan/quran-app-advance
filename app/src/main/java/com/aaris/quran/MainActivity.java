@@ -842,7 +842,7 @@ public final class MainActivity extends Activity {
         int end=Math.min(cursor+SEARCH_RENDER_BATCH,response.hits.size());
         for(HadithStore.Hit hit:response.hits.subList(cursor,end)){
             LinearLayout wrapper=column(this);list.addView(wrapper);
-            wrapper.addView(label(browse?"COLLECTION RECORD":hit.reference?"REFERENCE MATCH":hit.topic?"RELATED TOPIC":hit.match.band+(hit.match.spacingRepaired?" SPACING MATCH":" TEXT MATCH")));
+            wrapper.addView(label(browse?"COLLECTION RECORD":hadithMatchLabel(hit)));
             hadithResultCard(wrapper,hit.record,metadata.get(hit.record.id),hit.reference||browse?"":hit.evidenceQuery.isEmpty()?q:hit.evidenceQuery,!hit.topic&&!hit.evidenceQuery.isEmpty());
             if(!hit.reference&&!browse)searchMatchDetails(wrapper,hadithMatchDetails(hit));
             wrapper.addView(button("Remember this match",()->rememberSearch(true,q,hit.record.id)));
@@ -3251,7 +3251,7 @@ public final class MainActivity extends Activity {
     }
     private void chooseSoftVoice(SharedPreferences preferences,boolean enabled){
         new AlertDialog.Builder(this).setTitle("Soft voice boost")
-            .setMessage("For quiet or uneven speech, Aaris can reduce rumble and lift soft sounds before passing live audio to your selected speech service. No recording is saved. Background noise may also get louder. Unsupported services use the standard mic.")
+            .setMessage("Boost short, soft phrases and reduce rumble. Aaris adjusts the volume as you speak and sends live audio to your selected speech service. No recording is saved. Background noise can also get louder. Unsupported services use the standard mic.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton(enabled?"Use standard mic":"Enable boost",(dialog,which)->{
                 preferences.edit().putBoolean("soft_voice",!enabled).apply();
@@ -3421,10 +3421,11 @@ public final class MainActivity extends Activity {
                 LinkedHashMap<String,VoiceFollowTracker.Candidate> candidates=new LinkedHashMap<>();
                 LinkedHashMap<String,HadithStore.Record> records=new LinkedHashMap<>();
                 VoiceFollowTracker.Retrieval retrieval=null;
+                boolean joinedHadith=false;
                 if(currentHadith!=null){
                     records.put(currentHadith.id,currentHadith);
                     retrieval=voiceTracker.new Retrieval(phrases);
-                    retrieval.consider(candidates,currentHadith.id,-1,currentHadith.arabic);
+                    joinedHadith=retrieval.considerCurrentHadith(candidates,currentHadith.id,currentHadith.arabic,update);
                 }
                 int from=currentAyah==null?start:Math.max(1,currentAyah.number-VoiceFollowTracker.REVISIT_RADIUS);
                 int currentSurah=currentAyah==null?surah:currentAyah.surah;
@@ -3439,7 +3440,7 @@ public final class MainActivity extends Activity {
                 VoiceFollowTracker.Candidate hadithAnchor=currentHadith==null?null:candidates.get(currentId);
                 if(hadithAnchor!=null&&hadithAnchor.match.exact>=2&&hadithAnchor.match.tailTokens>=2
                         &&hadithAnchor.match.coverage>=.75&&hadithAnchor.match.tailMatched)anchored=true;
-                if(!anchored){
+                if(!anchored&&!joinedHadith){
                     if(retrieval==null)retrieval=voiceTracker.new Retrieval(phrases);
                     for(String phrase:phrases){
                         if(Thread.currentThread().isInterrupted())return;
@@ -3587,6 +3588,13 @@ public final class MainActivity extends Activity {
     }
     private static String quranMatchDescription(SearchEngine.Result result){
         return result.reference?"AYAH REFERENCE":result.match.band+quranMatchType(result)+" · "+result.match.explanation();
+    }
+    private static String hadithMatchLabel(HadithStore.Hit hit){
+        if(hit.reference)return "REFERENCE MATCH";
+        if(hit.topic)return "RELATED TOPIC";
+        TextMatch match=hit.match;
+        return match.band+(match.pronunciation?" PRONUNCIATION MATCH":match.verifiedSpacing?" SPACING MATCH":
+            match.spacingRepaired?" APPROXIMATE MATCH":" TEXT MATCH");
     }
     private static String hadithMatchDetails(HadithStore.Hit hit){
         return hit.topic?"Related topic words occur in this original Arabic source. This is a search aid, not a translation or an authenticity assessment."
@@ -4293,7 +4301,7 @@ public final class MainActivity extends Activity {
                 openableAyahSearchCard(card,ayah);
             }else{
                 HadithStore.Record record=entry.hadith.record;LinearLayout wrapper=column(this);replacement.addView(wrapper);
-                wrapper.addView(label("HADITH · "+(entry.reference()?"REFERENCE MATCH":entry.hadith.topic?"RELATED TOPIC":entry.match().band+(entry.match().spacingRepaired?" SPACING MATCH":" TEXT MATCH"))));
+                wrapper.addView(label("HADITH · "+hadithMatchLabel(entry.hadith)));
                 if(entry.hypothesis>0)caption(wrapper,"Alternative recognition wording from recent speech: "+entry.query);
                 hadithResultCard(wrapper,record,metadata.get(record.id),entry.reference()?"":entry.hadith.evidenceQuery.isEmpty()?entry.query:entry.hadith.evidenceQuery,!entry.hadith.topic&&!entry.hadith.evidenceQuery.isEmpty());
                 if(!entry.reference())searchMatchDetails(wrapper,hadithMatchDetails(entry.hadith));

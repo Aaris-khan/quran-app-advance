@@ -316,6 +316,50 @@ public final class LiveReadingChecks {
     }
 
     private static void softVoiceFrames() {
+        for (int frequency : new int[]{50, 60, 95, 180, 325, 425}) {
+            for (int phase = 0; phase < 8; phase++) {
+                short[] wave = new short[VoiceGain.FRAME_SAMPLES];
+                for (int i = 0; i < wave.length; i++)
+                    wave[i] = (short)Math.round(38 * Math.sin(2 * Math.PI * frequency * i / VoiceGain.SAMPLE_RATE
+                            + phase * Math.PI / 4));
+                new VoiceGain().process(wave);
+                check(frequency < 90 ? rms(wave) < 25 : rms(wave) > 150,
+                        "Low hum and voiced onsets should receive different gain at " + frequency + " Hz");
+            }
+        }
+        VoiceGain onset = new VoiceGain();
+        short[] syllable = new short[VoiceGain.FRAME_SAMPLES];
+        for (int frameNumber = 0; frameNumber < 200; frameNumber++) {
+            for (int i = 0; i < syllable.length; i++) {
+                double time = (frameNumber * syllable.length + i) * (2 * Math.PI * 175 / VoiceGain.SAMPLE_RATE);
+                syllable[i] = (short)Math.round(28 * Math.sin(time) + 9 * Math.sin(3 * time));
+            }
+            onset.process(syllable);
+            if (frameNumber == 0 || frameNumber == 199)
+                check(rms(syllable) > 140, "A soft vowel needs gain from the first frame through sustained speech");
+        }
+        Random noise = new Random(492);
+        for (int n = 0; n < 80; n++) {
+            for (int i = 0; i < syllable.length; i++) syllable[i] = (short)Math.round(60 * noise.nextGaussian());
+            onset.process(syllable);
+        }
+        check(rms(syllable) < 80 && rms(syllable) > 30, "Steady hiss should settle near its input level without gating");
+        for (int i = 0; i < syllable.length; i++) syllable[i] = (short)Math.round(42 * Math.sin(i * Math.PI / 40));
+        onset.process(syllable);
+        check(rms(syllable) > 180, "A new short syllable below the previous noise estimate needs immediate gain");
+        Arrays.fill(syllable, (short)0);
+        syllable[0] = Short.MIN_VALUE;
+        syllable[1] = Short.MAX_VALUE;
+        onset.process(syllable);
+        boolean safe = true;
+        for (short sample : syllable) safe &= Math.abs((int)sample) <= 30000;
+        check(syllable[0] < 0 && syllable[1] > 0 && safe,
+                "The first peak after maximum gain must not wrap or clip");
+        for (int n = 0; n < 10; n++) {
+            Arrays.fill(syllable, (short)0);
+            onset.process(syllable);
+        }
+        check(rms(syllable) == 0, "The filter must settle back to digital silence");
         VoiceGain filter = new VoiceGain();
         short[] frame = new short[VoiceGain.FRAME_SAMPLES];
         filter.process(frame);
@@ -339,6 +383,12 @@ public final class LiveReadingChecks {
         check(peaksSafe, "Sudden peaks retain sign and never wrap");
         for(int n=0;n<10;n++){Arrays.fill(frame,(short)500);filter.process(frame);}
         check(frame[frame.length-1]==0,"DC offset is removed");
+    }
+
+    private static double rms(short[] frame) {
+        long energy = 0;
+        for (short sample : frame) energy += (long)sample * sample;
+        return Math.sqrt((double)energy / frame.length);
     }
 
     private static void dispatchAndPace() {
