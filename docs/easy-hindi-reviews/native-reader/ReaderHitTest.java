@@ -9377,14 +9377,14 @@ public class ReaderHitTest {
 
     private static JSONArray applyEarlierClarityCases(Path relative, byte[] bytes,
             JSONArray rows) throws Exception {
-        // Seventeen successors port the existing offline contract; fifty-one
+        // Seventeen successors port the existing offline contract; fifty-two
         // more native successors follow the exact published 1.3.99/1.3.100
         // content deltas. Retain the old files, canonical word identities and
         // every native assertion, including the full shared possessive in 24:24.
         byte[] record = Files.readAllBytes(REPO.resolve(
                 "docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json"));
         assertEquals("Known published 1.3.99/1.3.100 native expectation migrations",
-                "3e7d02a4b45a5f63897f5413e8a197eff40404ed957172623b14be2e3e2b31dd",
+                "22369017072c5cd45ba16f113ba3667b773a9de2b70ad58bf6bfcd61b691e457",
                 ReadingAlignment.sha256(record));
         JSONObject overlay = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(1, overlay.getInt("schema"));
@@ -9399,12 +9399,12 @@ public class ReaderHitTest {
                     java.nio.charset.StandardCharsets.UTF_8)).getString("edition"));
         }
         JSONObject files = overlay.getJSONObject("files");
-        assertEquals("Only thirty-four historical fixture files have native successors", 34, files.length());
+        assertEquals("Only thirty-five historical fixture files have native successors", 35, files.length());
         int changedCases = 0;
         for (java.util.Iterator<String> names = files.keys(); names.hasNext();) {
             changedCases += files.getJSONObject(names.next()).getJSONArray("changes").length();
         }
-        assertEquals("Seventeen existing offline and fifty-one native wording successors remain exact", 68, changedCases);
+        assertEquals("Seventeen existing offline and fifty-two native wording successors remain exact", 69, changedCases);
         JSONObject fixture = files.optJSONObject(relative.toString());
         if (fixture == null) return rows;
         assertEquals("Sealed historical fixture bytes are unchanged: " + relative,
@@ -9440,6 +9440,13 @@ public class ReaderHitTest {
                 assertEquals("The original numeric ayah is retained", before.getInt("ayah"), after.getInt("ayah"));
             }
             assertEquals("The original Arabic word identity is retained", before.optInt("word", -1), after.optInt("word", -1));
+            if (before.has("primary") || before.has("owners")) {
+                assertTrue("Shared grammar keeps its explicit primary and complete owner set",
+                        before.has("primary") && before.has("owners") && after.has("primary") && after.has("owners"));
+                assertEquals("The exact shared primary is retained", before.getInt("primary"), after.getInt("primary"));
+                assertTrue("Every shared Arabic identity remains unchanged",
+                        sameReviewedJson(before.getJSONArray("owners"), after.getJSONArray("owners")));
+            }
             Set<String> oldKeys = new HashSet<>(), newKeys = new HashSet<>();
             before.keys().forEachRemaining(oldKeys::add);
             after.keys().forEachRemaining(newKeys::add);

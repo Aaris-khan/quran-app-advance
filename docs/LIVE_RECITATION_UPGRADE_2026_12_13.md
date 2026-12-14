@@ -585,8 +585,8 @@ The corresponding effective nonliteral audit passed 1,366 field checks in 445
 affected rows across 44 active files: 433 card/meaning/note rows, 10 clause rows
 and two exact paragraphs, including nine appended Para 13 rows. It compared the
 asserted base/context, composed or own notes, required/forbidden fragments,
-clause boundaries and exact paragraph text. No further stale or unclassified
-expectation remained within that accepted-publication scope.
+clause boundaries and exact paragraph text. No further mismatch remained in those
+card, note, clause and paragraph routes within the accepted-publication scope.
 
 The next full run reached 279 passes out of 280 methods. Every first-Juz gesture
 had completed before its fixed Hindi lexical-run total failed: the accepted 1.3.99
@@ -632,9 +632,22 @@ runtime-derived expected total, minimum threshold, skipped target or shortened
 gesture loop replaces the fixed assertions. Count-provenance receipt SHA-256:
 `cd9991b100b5955241167dbc056c34f0cb70489da11b47eda6f53cda84c2e001`.
 
-The final record contains 68 exact successors across 34 sealed fixture files,
-retaining all 6,700 effective cases in those files. Seventeen successors reproduce
-the existing offline contract; the other 51 follow the accepted publication
+The next native run reached 311 passes out of 312 methods and exposed the separate
+shared-grammar fixture for the same 13:13 subject. Its exact published successor
+replaces `वे` with `फिर भी ये लोग`, retaining primary word 13, precisely the owners
+13 and 14, and the original grammatical explanation. The existing loader applies
+the successor after its immutable Para 13 replacements and appends; all 77
+effective shared cases remain. The adapter explicitly checks the unchanged
+primary and complete owner array. A bounded review found only this active shared
+fixture route. Complete character-to-primary/owner maps match at all eleven
+affected Para 13 references, including five with no expected shared text.
+The twenty hardcoded note oracles in a later, unexecuted method also match their
+current composed source notes. These static checks do not substitute for native
+execution of the remaining methods.
+
+The final record contains 69 exact successors across 35 sealed fixture files,
+retaining all 6,777 effective cases in those files. Seventeen successors reproduce
+the existing offline contract; the other 52 follow the accepted publication
 deltas and their source-owned fields. These are static migration checks, separate
 from the full native suite below.
 
