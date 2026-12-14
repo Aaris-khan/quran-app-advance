@@ -3225,7 +3225,8 @@ public class ReaderHitTest {
                 o(6, 143, 17, p("के पेट")), o(6, 144, 13, p("पल रहे हैं")),
                 o(6, 151, 39, p("सीख उसने तुम्हें दी है")),
                 o(6, 157, 5, p("उतरती")), o(6, 157, 6, p("हम पर")),
-                o(6, 164, 11, p("जो कमाता है")), o(6, 164, 12, p("हर इंसान", "हर")),
+                // Published 1.3.99 clarifies the wrongdoing; the Arabic owner is unchanged.
+                o(6, 164, 11, p("जो गुनाह करता है")), o(6, 164, 12, p("हर इंसान", "हर")),
                 o(6, 164, 13, p("हर इंसान", "इंसान")), o(6, 164, 14, p("उसी")),
                 o(7, 5, 3, p("उनकी पुकार")), o(7, 5, 9, p("उन्होंने कहा")),
                 o(7, 12, 2, p("किस बात ने")), o(7, 43, 33, p("तुम्हें इसका वारिस बनाया गया है")),
@@ -9290,7 +9291,7 @@ public class ReaderHitTest {
         JSONArray rows = new JSONArray(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
         rows = applyParaFiveFixtureTransitions(relative, bytes, rows);
         if (directory.equals("juz-13-deep-review-2026-12-08")) {
-            return paraThirteenFreshCases(file, bytes, rows);
+            return applyClarityCases(relative, bytes, paraThirteenFreshCases(file, bytes, rows));
         }
         JSONObject overlay = new JSONObject(Files.readString(REPO.resolve(
                 "docs/easy-hindi-reviews/" + PARA_27_SECOND_REVIEW + "/native-fixture-transition-cases.json")));
@@ -9334,6 +9335,7 @@ public class ReaderHitTest {
     }
 
     private static JSONArray applyClarityCases(Path relative, byte[] bytes, JSONArray rows) throws Exception {
+        rows = applyEarlierClarityCases(relative, bytes, rows);
         // Earlier audit files stay immutable. Only replace reviewed Hindi wording
         // after validating the original bytes, predecessor and exact Arabic owner.
         byte[] record = Files.readAllBytes(REPO.resolve(
@@ -9369,6 +9371,85 @@ public class ReaderHitTest {
             }
             rows.put(index, after);
         }
+        return rows;
+    }
+
+    private static JSONArray applyEarlierClarityCases(Path relative, byte[] bytes,
+            JSONArray rows) throws Exception {
+        // Seventeen successors port the existing offline contract; forty-one
+        // more native successors follow the exact published 1.3.99/1.3.100
+        // content deltas. Retain the old files, canonical word identities and
+        // every native assertion, including the full shared possessive in 24:24.
+        byte[] record = Files.readAllBytes(REPO.resolve(
+                "docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json"));
+        assertEquals("Known published 1.3.99/1.3.100 native expectation migrations",
+                "c969b816a94d4733287bcac1cb5f4b6d34c71183dc95e33d96a7b38896bc3231",
+                ReadingAlignment.sha256(record));
+        JSONObject overlay = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, overlay.getInt("schema"));
+        JSONObject publications = overlay.getJSONObject("publications");
+        assertEquals("Only the two accepted editions have successors", 2, publications.length());
+        for (String edition : List.of("1.3.99", "1.3.100")) {
+            JSONObject publication = publications.getJSONObject(edition);
+            byte[] publicationBytes = Files.readAllBytes(REPO.resolve(publication.getString("record")));
+            assertEquals("The accepted content record is immutable: " + edition,
+                    publication.getString("sha256"), ReadingAlignment.sha256(publicationBytes));
+            assertEquals(edition, new JSONObject(new String(publicationBytes,
+                    java.nio.charset.StandardCharsets.UTF_8)).getString("edition"));
+        }
+        JSONObject files = overlay.getJSONObject("files");
+        assertEquals("Only thirty historical fixture files have native successors", 30, files.length());
+        int changedCases = 0;
+        for (java.util.Iterator<String> names = files.keys(); names.hasNext();) {
+            changedCases += files.getJSONObject(names.next()).getJSONArray("changes").length();
+        }
+        assertEquals("Seventeen existing offline and forty-one native wording successors remain exact", 58, changedCases);
+        JSONObject fixture = files.optJSONObject(relative.toString());
+        if (fixture == null) return rows;
+        assertEquals("Sealed historical fixture bytes are unchanged: " + relative,
+                fixture.getString("sha256"), ReadingAlignment.sha256(bytes));
+        int originalCount = rows.length();
+        assertEquals("Every inherited case remains present", fixture.getInt("caseCount"), originalCount);
+        JSONArray changes = fixture.getJSONArray("changes");
+        Set<Integer> seen = new HashSet<>();
+        for (int i = 0; i < changes.length(); i++) {
+            JSONObject delta = changes.getJSONObject(i);
+            int index = delta.getInt("index");
+            assertTrue("Each exact historical case changes once", seen.add(index));
+            assertTrue("The historical case index remains valid", index >= 0 && index < originalCount);
+            assertTrue("Each successor belongs to an authenticated publication",
+                    publications.has(delta.getString("publication")));
+            assertFalse("Each successor records its accepted-content provenance",
+                    delta.getString("expectationProvenance").isBlank());
+            assertFalse("Each changed expectation has a concrete wording reason", delta.getString("reason").isBlank());
+            JSONObject before = delta.getJSONObject("before"), after = delta.getJSONObject("after");
+            assertTrue("Exact inherited predecessor " + relative + " #" + index,
+                    sameReviewedJson(before, rows.getJSONObject(index)));
+            assertFalse("Only an actual accepted wording change may replace a case", sameReviewedJson(before, after));
+            assertEquals("The original ayah identity is retained", before.getString("ref"), after.getString("ref"));
+            assertEquals("The original Arabic word identity is retained", before.optInt("word", -1), after.optInt("word", -1));
+            Set<String> oldKeys = new HashSet<>(), newKeys = new HashSet<>();
+            before.keys().forEachRemaining(oldKeys::add);
+            after.keys().forEachRemaining(newKeys::add);
+            assertEquals("No inherited assertion type is removed", oldKeys, newKeys);
+            for (String key : oldKeys) if (before.get(key) instanceof JSONArray oldItems) {
+                JSONArray newItems = after.getJSONArray(key);
+                assertEquals("All inherited checks remain active: " + key, oldItems.length(), newItems.length());
+                for (int n = 0; n < oldItems.length(); n++) if (oldItems.get(n) instanceof JSONObject oldItem) {
+                    JSONObject newItem = newItems.getJSONObject(n);
+                    assertEquals("Nested Arabic ownership is unchanged: " + key,
+                            oldItem.optInt("word", -1), newItem.optInt("word", -1));
+                    Set<String> oldItemKeys = new HashSet<>(), newItemKeys = new HashSet<>();
+                    oldItem.keys().forEachRemaining(oldItemKeys::add);
+                    newItem.keys().forEachRemaining(newItemKeys::add);
+                    assertEquals("Every literal/reverse assertion field remains", oldItemKeys, newItemKeys);
+                }
+            }
+            if (before.has("noteNotContains")) assertTrue("Forbidden meanings remain forbidden",
+                    sameReviewedJson(before.get("noteNotContains"), after.get("noteNotContains")));
+            rows.put(index, after);
+        }
+        assertEquals("No historical case is removed or added", originalCount, rows.length());
         return rows;
     }
 

@@ -527,6 +527,38 @@ identity, tajwid, battery use or phone latency. The source and memory samples ar
 bounded engineering checks. Ambiguous wording and arbitrary long segmentation
 can still require more speech or an explicit reader location.
 
+### Current-edition reader integration follow-up
+
+[PR #221](https://github.com/sundamunda299-rok/quran-app-advance/pull/221) exposed
+seven failures in the first twenty-four methods of the separate full reader-tap
+suite. The same twenty-four-method result (17 passed, 7 failed) and identical
+printed assertions already existed in the accepted `c5022e8` main run
+[49131607118](https://github.com/sundamunda299-rok/quran-app-advance/actions/runs/49131607118),
+PR #220's final run and the earlier `40bace4` main run. The remaining 313 methods
+had not executed in those failing runs. These are distinct from the completed
+121-test search/voice integration suite reported above.
+
+The native reader's current expectations had not fully incorporated the already
+published Easy Hindi 1.3.99 and 1.3.100 wording changes. Those editions were
+published in commits `e3e3aff7404d70fdc631bb711a7df917e9187b1e` and
+`e96c19a8e527bb740a34b376c418209961ab1cd8`. Their records describe a single AI
+review, not independent human scholarly or physical-device approval.
+
+The follow-up adds a hash-pinned predecessor-to-successor adapter in the active
+reader fixture. It authenticates the publication records and original historical
+fixture bytes, requires each exact old expectation, and retains canonical ayah/
+word identities, case counts, assertion fields and selection/reverse ownership.
+Existing 1.3.101 transitions remain active. Sealed historical JSON and application,
+Quran and Hindi source content are unchanged; the active expectations now express
+the published wording. The explicit 6:164 native assertion follows the same
+published wording change while retaining Arabic word 11.
+
+All 337 reader methods and their widths remain enabled. The successor fixture
+also has an explicit workflow path trigger. The PR's `reader-taps` gate runs the
+complete native suite and the separate Para 1 review; its Actions result is the
+authoritative integration result. Neither the old baseline failure nor the local
+voice test pass substitutes for that gate.
+
 ### Publication status and reproduction
 
 The implementation and verification above were completed locally before
@@ -537,9 +569,11 @@ branch, creating its pull request, completing the repository's checks and mergin
 into `main`. That authorization resolves the earlier publishing block.
 
 The fresh upstream fetch still found `main` at
-`c5022e802ffe2132a162576c413261e084faa3d2`, the tested baseline. Application and test
-inputs remain identical to `b591dd6`; subsequent edits only record validation and
-publication status. The pull request and its Actions results provide the current
+`c5022e802ffe2132a162576c413261e084faa3d2`, the tested baseline. Application code
+and the search/voice fixtures remain identical to `b591dd6`. The later reader
+expectation adapter and its workflow trigger are described above; other subsequent
+edits record validation and publication status. The pull request and its Actions
+results provide the current
 publication/merge status. All existing remote gates must pass before the authorized
 merge; this report's local results do not replace those gates.
 
