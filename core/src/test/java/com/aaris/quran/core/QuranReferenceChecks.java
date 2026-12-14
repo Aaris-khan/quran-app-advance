@@ -43,19 +43,34 @@ public final class QuranReferenceChecks {
 
     public static int run() {
         checks = 0;
+        for (String[] row : new String[][] {
+                {"फ़ातिहा","1"}, {"सूरह बकरा","2"}, {"Baqarah","2"}, {"سورة البقرة","2"},
+                {"सूरह नंबर दो","2"}, {"००२","2"}, {"यासीन","36"}, {"Rahman","55"},
+                {"इखलास","112"}, {"surah An-Naas","114"}, {"۱۱۴","114"}, {"chapter 114","114"}})
+            check(QuranReference.suggestSurah(row[0]) == Integer.parseInt(row[1]), "Surah filter: " + row[0]);
+        for (String invalid : new String[]{"", "-2", "+2", "0", "115", "surah -2", "2:5", "surah 2 ayah 5",
+                "2 5", "2.0", "०", "not Baqarah", "there were two", "A".repeat(300)})
+            check(QuranReference.suggestSurah(invalid) == 0, "Unexpected Surah suggestion: " + invalid);
         for(String[] example:new String[][]{
                 {"surah al baqraa ayah 255","2:255"},{"surah Baqarah ayat ٢٥٥","2:255"},
                 {"सूरह al fatiha आयत ७","1:7"},{"سورة البقوة آية ٢٥٥","2:255"},
                 {"verse 3 surah Ikhlaas","112:3"},{"सूरह बकरा आयत २५५","2:255"},
                 {"सूरह फ़ातिहा आयत ५","1:5"},{"सूरह यासीन आयत १२","36:12"},
-                {"सूरह रहमान आयत १३","55:13"}}){
+                {"सूरह रहमान आयत १३","55:13"},
+                {"सूरह बकरा की आयत २५५ दिखाओ।","2:255"},
+                {"मुझे कुरान में सूरह फ़ातिहा आयत पाँच खोजो","1:5"},
+                {"open surah Baqarah ayat 255","2:255"},
+                {"please find verse 3 of surah Ikhlaas!","112:3"},
+                {"mujhe surah Baqarah ki ayat 255 dikhao","2:255"}}){
             QuranReference hint=QuranReference.suggestNamedAyah(example[0]);
             check(hint.isValid()&&hint.canonical.equals(example[1]),"Missing named spelling suggestion: "+example[0]);
             check(!QuranReference.parse(example[0]).isValid(),"A suggested spelling silently became a citation");
         }
         for(String raw:new String[]{"surah Al-Baqara ayah 255","surah al baqraa ayah 287","surah Al-Baqraa ayah 2.55",
                 "surah baqraa ayah -2","do not open surah al baqraa ayah 255","surah not baqraa ayah 1",
-                "Al baqraa 255","sura 2 ayat 255","surah baqraa ayah 255 or 256","surah baqraa ayah 255"+" ".repeat(300)})
+                "Al baqraa 255","sura 2 ayat 255","surah baqraa ayah 255 or 256","surah baqraa ayah 255"+" ".repeat(300),
+                "open surah Baqarah ayah .5","सूरह बकरा आयत २५५ नहीं दिखाओ","open surah Baqarah ayah 287.",
+                "please find surah Baqarah ayah 2.55","show me surah Al-Baqara ayat 5!"})
             check(!QuranReference.suggestNamedAyah(raw).isValid(),"Unsafe or redundant suggestion: "+raw);
         String[] coordinateForms = {
             "25, 32", "25,32", "25:32", "25/32", "25.32", "25 32", "25\t32",
@@ -95,6 +110,10 @@ public final class QuranReferenceChecks {
             "Quran surah 25 ayah 32", "قرآن سورة ٢٥ اية ٣٢"
         };
         for (String query : labeledForms) valid(query, 25, 32);
+        for (String query : new String[]{"सूरह दो की आयत नंबर दो सौ पचपन खोजो", "कुरान में सूरह २ आयत २५५ ढूँढो",
+                "please find chapter two verse two hundred fifty-five", "search for Quran 2:255",
+                "surah no.2 ayah no.255", "सूरह नं.२ आयत नं.२५५", "mujhe surah 2 ayat 255 dhundo"})
+            valid(query, 2, 255);
 
         for (String query : new String[] {
                 "surah two ayah two hundred and fifty-five", "Open chapter two verse two hundred fifty five",
@@ -216,6 +235,9 @@ public final class QuranReferenceChecks {
         for (String query : new String[] {
                 "0:1", "115:1", "1:0", "1:8", "25:78", "114:7", "2:287",
                 "-25:32", "25:-32", "+25:32", "25::32", "25:32:4", "25,32.4", "25-32",
+                "surah .2 ayat 5", "surah 2 ayat .5", "सूरह २ आयत .५", "सूरह नंबर 2 आयत नंबर .5",
+                "surah Al-Baqara ayah .5", "verse .5 of chapter 2", "2 surah .5 ayah",
+                "surah 2 ayah number .5", "surah 2 ayah no .5", "सूरह २ आयत नं .५",
                 "25/32/4", "Q 25 32 4", "surah 25 ayah 0", "surah 0 ayah", "ayah 9999",
                 "surah 25 ayah 32 ayah 33", "surah 25 surah 32", "25,32,",
                 "9999999999999999999999999999999:1", "25:9999999999999999999999999999999",
@@ -247,6 +269,7 @@ public final class QuranReferenceChecks {
                 "पच्चीस बत्तीस", "पच्चीस,बत्तीस", "पच्चीस ३२", "दो सौ पचपन", "दो सौ लोग",
                 "सूरह पच्चीस आयत बत्तीस के बारे में", "सूरह पच्चीस आयत बत्तीस नहीं दिखाओ",
                 "do not open 25:32", "show me 25 people and 32 days", "show me 25:32 explanation",
+                "do not search for 2:255", "सूरह २ आयत २५५ मत खोजो", "find 2:255 and 2:256",
                 "please show me 25:32 and 2:255", "25:32 or 2:255", "show me 25",
                 "सूरह हजार आयत एक", "सूरह एक आयत साढ़े तीन", "सूरह दो आयत नहीं",
                 "सूरह दो आयत दो में क्या है", "सूरह पाँच में दो आयतें",

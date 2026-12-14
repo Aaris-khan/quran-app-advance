@@ -20,6 +20,7 @@ public final class VoiceChecks {
         pendingFinalAndStaleEvents();
         retryAndLifecycle();
         suspendedRetryDeadlines();
+        recreatedRetryDeadlines();
         phraseRestartKeepsProviderBackoff();
         explicitPhraseBoundary();
         transcriptRevisions();
@@ -31,6 +32,33 @@ public final class VoiceChecks {
         checks+=VoiceBeamChecks.run();
         checks+=VoiceDispatchChecks.run();
         return checks;
+    }
+
+    private static void recreatedRetryDeadlines() {
+        VoiceSessionPolicy original = new VoiceSessionPolicy();
+        original.start(10);
+        long first = original.begin(10);
+        original.finish(original.epoch(),first,VoiceSessionPolicy.End.RATE_LIMIT,50);
+        original.setForeground(false,100);
+        VoiceSessionPolicy.RetryState delay = original.retryState();
+        original.close();
+        require(original.retryState()==null,"A closed microphone cannot arm a replacement");
+        VoiceSessionPolicy replacement = new VoiceSessionPolicy();
+        replacement.start(120,delay);
+        require(replacement.nextStartAt()==5050 && replacement.begin(5049)==0,
+            "Rotation retains the original absolute deadline without restarting the wait");
+        long second = replacement.begin(5050);
+        require(second!=0 && replacement.begin(5050)==0,"Only one replacement request may start");
+        replacement.finish(replacement.epoch(),second,VoiceSessionPolicy.End.RATE_LIMIT,5100);
+        require(replacement.nextStartAt()==15100,"Repeated throttling escalates across rotation");
+        VoiceSessionPolicy again = new VoiceSessionPolicy();
+        again.setForeground(false,5500);
+        again.start(5600,replacement.retryState());
+        require(again.begin(16000)==0,"Recreated background owners cannot capture");
+        again.setForeground(true,16100);
+        require(again.begin(16100)!=0,"An expired cooldown is not replayed");
+        again.stop();again.start(16200);
+        require(again.consecutiveFailures()==0 && again.begin(16200)!=0,"A fresh explicit start resets backoff");
     }
 
     private static void persistentSilence() {

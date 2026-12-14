@@ -49,9 +49,15 @@ public final class MainActivity extends Activity {
         final boolean followMode;
         final String hadithId,quranAnchorId;
         final long explicitRecitationSequence;
-        VoiceResumeIntent(boolean followMode,String hadithId,String quranAnchorId,long explicitRecitationSequence){
+        final VoiceSessionPolicy.RetryState retryState;
+        final boolean openSearch;
+        boolean awaitingPermission;
+        VoiceResumeIntent(boolean followMode,String hadithId,String quranAnchorId,long explicitRecitationSequence,
+                          VoiceSessionPolicy.RetryState retryState,boolean awaitingPermission){
             this.followMode=followMode;this.hadithId=hadithId;this.quranAnchorId=quranAnchorId;
             this.explicitRecitationSequence=explicitRecitationSequence;
+            this.retryState=retryState;this.awaitingPermission=awaitingPermission;
+            this.openSearch=awaitingPermission&&!followMode;
         }
     }
     private int voiceInsetRight,voiceInsetBottom;
@@ -129,6 +135,9 @@ public final class MainActivity extends Activity {
     private FrameLayout recitationBannerToggle,recitationControlsToggle;
     private View recitationBannerPrevious,recitationBannerNext,recitationControlsPrevious,recitationControlsNext,recitationControlsStop;
     private ProgressBar searchProgress,operationDownloadProgress,recitationDownloadProgress,wordAudioDownloadProgress;
+    private ProgressBar operationSpinner,recitationSpinner,wordAudioSpinner;
+    private final Map<Integer,FrameLayout> recitationRowIcons=new HashMap<>();
+    private int spinningRecitationSurah;
     private TextView recitationCurrentDownloadStatus,recitationCurrentDownloadButton;
     private LinearLayout recitationSurahDownloadList;
     private String recitationPanelReciter;
@@ -262,7 +271,10 @@ public final class MainActivity extends Activity {
         super.onCreate(state);app=(QuranApp)getApplication();
         pendingStartupState=savedStartupState(state);
         Object retained=getLastNonConfigurationInstance();
-        if(retained instanceof VoiceResumeIntent)voiceResumeIntent=(VoiceResumeIntent)retained;
+        if(retained instanceof VoiceResumeIntent){
+            voiceResumeIntent=(VoiceResumeIntent)retained;
+            pendingVoiceStart=voiceResumeIntent.awaitingPermission;
+        }
         // Notification/headset playback is an explicit choice even while this Activity is
         // paused or waiting for content. Register before asynchronous startup can resume Mic.
         recitationPlaybackListener=this::prepareForExplicitRecitationPlayback;
@@ -377,9 +389,11 @@ public final class MainActivity extends Activity {
         state.putBoolean("ambient_sheet_requested",ambientSheetRequested);state.putString("pending_export",pendingExport);
     }
     @Override public Object onRetainNonConfigurationInstance(){
-        if(voiceEnabled())return new VoiceResumeIntent(voiceFollowMode,voiceHadithRecord==null?"":voiceHadithRecord.id,
-            resumed?visibleVoiceResumeAnchor():pausedVoiceAnchorId,app.explicitRecitationSequence());
-        return voiceResumeIntent;
+        if(voiceResumeIntent!=null)return voiceResumeIntent;
+        if(voiceEnabled()||pendingVoiceStart)return new VoiceResumeIntent(voiceFollowMode,voiceHadithRecord==null?"":voiceHadithRecord.id,
+            resumed?visibleVoiceResumeAnchor():pausedVoiceAnchorId,app.explicitRecitationSequence(),
+            voiceController==null?null:voiceController.retryState(),pendingVoiceStart);
+        return null;
     }
     @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();if(voiceController!=null){if(voiceController.isEnabled())prepareAudioForVoiceCapture();voiceController.setForeground(true);}resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
     private String displayedSearchQuery(){
@@ -1371,10 +1385,22 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request,permissions,results);
         if(request==NOTIFICATIONS)beginAmbient();
         if(request!=VOICE_PERMISSION||!pendingVoiceStart||isDestroyed())return;
-        boolean granted=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
-        if(granted)startVoiceSession();
+        if(results.length==0||permissions.length==0){
+            // Android can cancel a request without a denial, e.g. when another
+            // permission dialog wins. Do not send the user to Settings for that.
+            pendingVoiceStart=false;voiceResumeIntent=null;
+            toast("Microphone request cancelled. Tap the mic to try again.");return;
+        }
+        boolean granted=android.Manifest.permission.RECORD_AUDIO.equals(permissions[0])
+                &&results[0]==PackageManager.PERMISSION_GRANTED;
+        if(granted){
+            if(voiceResumeIntent!=null){
+                pendingVoiceStart=false;voiceResumeIntent.awaitingPermission=false;
+                resumeVoiceAfterConfiguration();
+            }else startVoiceSession();
+        }
         else{
-            pendingVoiceStart=false;
+            pendingVoiceStart=false;voiceResumeIntent=null;
             voiceState=PersistentVoiceController.State.UNAVAILABLE;
             voiceDetail="Allow microphone access to search by voice.";
             toast("Microphone permission was not granted. Typed search is available.");
@@ -1398,7 +1424,7 @@ public final class MainActivity extends Activity {
         View clearFilter=iconButton("close","Clear Surah search",()->filter.setText(""));clearFilter.setBackground(Glass.touch(this,Surface.Kind.PANEL,highContrast));clearFilter.setVisibility(View.GONE);filterBox.addView(clearFilter,new LinearLayout.LayoutParams(dp(this,48),dp(this,48)));
         page.addView(filterBox,new LinearLayout.LayoutParams(-1,dp(this,52)));gap(page,10);
         LinearLayout list=column(this);page.addView(list);
-        Runnable fill=()->fillLibrarySurahs(list,Arabic.tolerant(filter.getText().toString()));
+        Runnable fill=()->fillLibrarySurahs(list,filter.getText().toString());
         final Runnable[] pendingFilter={null};
         filter.addTextChangedListener(watcher(()->{
             boolean hasQuery=filter.length()>0;
@@ -1413,27 +1439,36 @@ public final class MainActivity extends Activity {
         fill.run();
     }
     private boolean surahMatchesQuery(ContentStore.Surah surah,String query){
-        if(query==null||query.isEmpty())return true;
+        if(query.isEmpty())return true;
         if(query.matches("\\d{1,3}"))return surah.id==Integer.parseInt(query);
-        return Arabic.tolerant(surah.name+" "+surah.arabic+" "+surah.meaning+" "+surah.id).contains(query);
+        return surah.filterText.contains(query);
     }
-    private void fillLibrarySurahs(LinearLayout list,String query){
+    private void fillLibrarySurahs(LinearLayout list,String raw){
         int generation=++libraryListGeneration;list.removeAllViews();
-        if(!query.isEmpty()){
-            boolean any=false;
-            for(int id=1;id<=114;id++){
-                if(surahMatchesQuery(content.surah(id),query)){any=true;break;}
-            }
-            if(!any){caption(list,"No Surah matches this name or number.");return;}
+        // Resolve a possible Hindi/Arabic/roman spelling once per edit. Numeric input
+        // needs an exact ID before punctuation removal, so -2 cannot become Surah 2.
+        int suggested=QuranReference.suggestSurah(raw);
+        String query=Arabic.tolerant(raw);
+        if(!raw.trim().isEmpty()&&(query.isEmpty()||query.matches("[0-9 ]+"))){
+            if(suggested==0){caption(list,"No Surah matches this name or number.");return;}
+            query=String.valueOf(suggested);
         }
-        appendLibrarySurahs(list,query,1,generation);
-    }
-    private void appendLibrarySurahs(LinearLayout list,String query,int start,int generation){
-        if(isDestroyed()||generation!=libraryListGeneration||start>1&&!list.isAttachedToWindow())return;
-        int end=Math.min(114,start+17);
-        for(int id=start;id<=end;id++){
+        List<ContentStore.Surah> matches=new ArrayList<>();
+        for(int id=1;id<=114;id++){
             ContentStore.Surah s=content.surah(id);
-            if(!surahMatchesQuery(s,query))continue;
+            if(id!=suggested){
+                if(!surahMatchesQuery(s,query))continue;
+            }
+            matches.add(s);
+        }
+        if(matches.isEmpty()){caption(list,"No Surah matches this name or number.");return;}
+        appendLibrarySurahs(list,matches,0,generation);
+    }
+    private void appendLibrarySurahs(LinearLayout list,List<ContentStore.Surah> matches,int start,int generation){
+        if(isDestroyed()||generation!=libraryListGeneration||start>0&&!list.isAttachedToWindow())return;
+        int end=Math.min(matches.size(),start+18);
+        for(int index=start;index<end;index++){
+            ContentStore.Surah s=matches.get(index);
             LinearLayout row=Glass.row(this);pad(row,12,8);row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinimumHeight(dp(this,64));row.setBackground(Glass.touch(this,Surface.Kind.PANEL,highContrast));
             int numberFill=Appearance.mix(appearance.effectiveSurface(),appearance.accent,.09f);
@@ -1456,7 +1491,7 @@ public final class MainActivity extends Activity {
             row.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);open(s.id,1);});Glass.motion(row);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(this,10);list.addView(row,lp);
         }
-        if(end<114)list.postOnAnimation(()->appendLibrarySurahs(list,query,end+1,generation));
+        if(end<matches.size())list.postOnAnimation(()->appendLibrarySurahs(list,matches,end,generation));
     }
     private static int readerPageStart(int ayah){return ((Math.max(1,ayah)-1)/8)*8+1;}
     private void open(int surah,int ayah){
@@ -1994,6 +2029,8 @@ public final class MainActivity extends Activity {
         if(first instanceof Glass.Icon){
             Glass.Icon icon=(Glass.Icon)first;icon.setType(installed?"check":"download");
             icon.color=(installed||active)?Appearance.readable(appearance.accent,appearance.buttonSurface()):appearance.buttonInk();icon.invalidate();
+            QuranAudioDownloadManager words=app==null?null:app.audioDownloads;
+            showDownloadRing(target,words!=null&&words.busy()&&words.activeSurah()==readerSurah&&words.snapshot().inProgress());
         }
     }
     private void verifyWordAudioReaderState(int surah,FrameLayout target){
@@ -2033,6 +2070,37 @@ public final class MainActivity extends Activity {
             downloads.resume(new WordAudioDownloadUi(this,surah,surah==0));
         }
     }
+    // Use Android's circular drawable. It follows window visibility, detachment
+    // and animation settings without timers or a second progress clock.
+    private ProgressBar downloadSpinner(){
+        ProgressBar spinner=premiumSpinner();
+        spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        spinner.setContentDescription(null); // The adjacent text owns the announcement.
+        return spinner;
+    }
+    private ProgressBar addDownloadStatus(LinearLayout parent,TextView status){
+        LinearLayout line=row(this);
+        ProgressBar spinner=downloadSpinner();spinner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(this,24),dp(this,24));
+        size.setMarginEnd(dp(this,8));
+        if(parent==layout){
+            size.setMarginStart(dp(this,12));
+            line.setOnClickListener(v->openOperationStatus());
+            line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        line.addView(spinner,size);line.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+        parent.addView(line,new LinearLayout.LayoutParams(-1,-2));
+        return spinner;
+    }
+    private void showDownloadRing(FrameLayout holder,boolean show){
+        // Only the current Surah gets an animator, even for a 114-Surah batch.
+        ProgressBar ring=holder.findViewWithTag("download-ring");
+        if(show&&ring==null){
+            ring=downloadSpinner();ring.setTag("download-ring");
+            holder.addView(ring,new FrameLayout.LayoutParams(dp(this,22),dp(this,22),Gravity.CENTER));
+        }else if(!show&&ring!=null)holder.removeView(ring);
+        holder.getChildAt(0).setVisibility(show?View.INVISIBLE:View.VISIBLE);
+    }
     private ProgressBar downloadProgressBar(){
         ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(MINT));
@@ -2046,9 +2114,10 @@ public final class MainActivity extends Activity {
     }
     private void bindDownloadProgress(ProgressBar bar,DownloadProgress progress){
         if(bar==null)return;
-        bar.setVisibility(progress.visible()?View.VISIBLE:View.GONE);
-        int value=progress.percent();bar.setIndeterminate(value<0);
-        if(value>=0)bar.setProgress(value);
+        // Unknown sizes use the ring alone. A paused/failed transfer must not animate.
+        int value=progress.percent();
+        bar.setVisibility(progress.visible()&&value>=0?View.VISIBLE:View.GONE);
+        bar.setProgress(Math.max(0,value));
         bar.setContentDescription(progress.text());
         if(Build.VERSION.SDK_INT>=30)bar.setStateDescription(progress.summary());
     }
@@ -2062,7 +2131,8 @@ public final class MainActivity extends Activity {
         action.setEnabled(!pausing);action.setAlpha(pausing?.6f:1f);
     }
     private void addOperationStatus(){
-        operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);layout.addView(operationBanner);
+        operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);
+        operationSpinner=addDownloadStatus(layout,operationBanner);
         operationDownloadProgress=downloadProgressBar();addDownloadProgress(layout,operationDownloadProgress);
         observeVoiceDockFooter(operationBanner);observeVoiceDockFooter(operationDownloadProgress);
         refreshOperationUi();
@@ -2101,30 +2171,30 @@ public final class MainActivity extends Activity {
         if(operationBanner!=null){
             operationBanner.setText(status);operationBanner.setContentDescription(status);
             operationBanner.setVisibility((active>0||reciterVisible||wordVisible)&&!quietReader?View.VISIBLE:View.GONE);
+            boolean spinning=reciterBusy&&reciterProgress.inProgress()||wordBusy&&wordProgress.inProgress();
+            operationSpinner.setVisibility(spinning&&!quietReader?View.VISIBLE:View.GONE);
         }
         bindDownloadProgress(operationDownloadProgress,reciterVisible?reciterProgress:wordVisible?wordProgress:DownloadProgress.IDLE);
         if(operationDownloadProgress!=null&&(quietReader||reciterVisible&&wordVisible))operationDownloadProgress.setVisibility(View.GONE);
-        if(recitationDownloadStatus!=null){
-            String value=app.recitationDownloads==null?"":app.recitationDownloads.progress;
-            recitationDownloadStatus.setText(value==null||value.isEmpty()?"Reciter downloads are ready.":value);
-        }
+        if(recitationSpinner!=null)recitationSpinner.setVisibility(reciterBusy&&reciterProgress.inProgress()?View.VISIBLE:View.GONE);
+        if(recitationDownloadStatus!=null)recitationDownloadStatus.setText(reciterProgress.visible()?reciterProgress.text():"Reciter downloads are ready.");
         bindDownloadProgress(recitationDownloadProgress,reciterProgress);
         bindDownloadAction(recitationPauseButton,reciterProgress,reciterBusy,"reciter download");
         refreshRecitationDownloadInventory(reciterProgress,reciterBusy);
+        if(wordAudioSpinner!=null)wordAudioSpinner.setVisibility(wordBusy&&wordProgress.inProgress()?View.VISIBLE:View.GONE);
         if(wordAudioDownloadStatus!=null){
-            String value=wordAudioSummaryPending?"Checking downloaded word audio…":words==null?"Word audio downloads are unavailable.":words.progress();
+            String value=wordAudioSummaryPending?"Checking downloaded word audio…":words==null?"Word audio downloads are unavailable.":wordProgress.text();
             wordAudioDownloadStatus.setText(value==null||value.isEmpty()?"Word audio downloads are ready.":value);
         }
         bindDownloadProgress(wordAudioDownloadProgress,wordProgress);
         bindDownloadAction(wordAudioPauseButton,wordProgress,wordBusy,"word-audio download");
-        if(wordAudioReaderButton!=null&&wordAudioReaderButton.isAttachedToWindow()){
-            if(wordBusy&&words.activeSurah()==readerSurah){
-                int value=words.percent();updateWordAudioReaderButton(wordAudioReaderButton,value>=0?"Word audio download · "+value+"%":"Downloading word audio");
-            }else if(!wordBusy)updateWordAudioReaderButton(wordAudioReaderButton,wordAudioReaderLabel(readerSurah));
-        }
+        // The batch may have moved on to another Surah while the reader stays put.
+        if(wordAudioReaderButton!=null&&wordAudioReaderButton.isAttachedToWindow())
+            updateWordAudioReaderButton(wordAudioReaderButton,wordAudioReaderLabel(readerSurah));
         scheduleVoiceDockPosition();
     }
     private void refreshRecitationDownloadInventory(DownloadProgress progress,boolean busy){
+        refreshRecitationRow(progress);
         if(recitationPanelReciter==null||recitationCurrentDownloadStatus==null||!recitationCurrentDownloadStatus.isAttachedToWindow())return;
         int state=app.recitationDownloads.markedCompleteState(recitationPanelReciter,recitationPanelSurah,recitationPanelAyahCount);
         if(state>=0)updateCurrentRecitationStatus(recitationCurrentDownloadStatus,recitationCurrentDownloadButton,state>0);
@@ -2136,6 +2206,31 @@ public final class MainActivity extends Activity {
             fillRecitationSurahDownloads(recitationSurahDownloadList,recitationPanelReciter);
         }
         recitationPanelProgress=progress;
+    }
+    private void refreshRecitationRow(DownloadProgress progress){
+        if(recitationPanelReciter==null||recitationRowIcons.isEmpty())return;
+        RecitationDownloads downloads=app.recitationDownloads;
+        RecitationDownloads.Request request=downloads.lastRequest();
+        int active=progress.inProgress()&&request!=null&&request.reciter.equals(recitationPanelReciter)
+                ?downloads.activeSurah():0;
+        if(active==spinningRecitationSurah)return;
+        FrameLayout previous=recitationRowIcons.get(spinningRecitationSurah);
+        if(previous!=null){
+            showDownloadRing(previous,false);
+            if(downloads.markedCompleteState(recitationPanelReciter,spinningRecitationSurah,
+                    content.surah(spinningRecitationSurah).count)>0){
+                ((Glass.Icon)previous.getChildAt(0)).setType("check");
+                previous.setTag(Boolean.TRUE);
+            }
+            ((View)previous.getParent()).setContentDescription(content.surah(spinningRecitationSurah).name
+                    +(Boolean.TRUE.equals(previous.getTag())?", downloaded":", download"));
+        }
+        spinningRecitationSurah=0;
+        FrameLayout current=recitationRowIcons.get(active);
+        if(current==null)return; // The next incremental list batch binds this row.
+        spinningRecitationSurah=active;
+        showDownloadRing(current,true);
+        ((View)current.getParent()).setContentDescription(content.surah(active).name+", downloading");
     }
     private void playAyah(Ayah a){
         if(a==null)return;
@@ -2203,8 +2298,10 @@ public final class MainActivity extends Activity {
     private void audioControls(Ayah a){
         if(a==null)return;LinearLayout page=sheet("Recitation & audio");Dialog dialog=activeDialog;recitationControlsDialog=dialog;
         dialog.setOnDismissListener(d->{
-            recitationListGeneration++;
             if(recitationControlsDialog==dialog){
+                recitationListGeneration++;
+                recitationRowIcons.clear();spinningRecitationSurah=0;
+                recitationSpinner=null;wordAudioSpinner=null;
                 recitationControlsDialog=null;recitationControlsTransport=null;recitationControlsStatus=null;
                 recitationControlsToggle=null;recitationControlsPrevious=null;recitationControlsNext=null;recitationControlsStop=null;
                 recitationCurrentDownloadStatus=null;recitationCurrentDownloadButton=null;recitationSurahDownloadList=null;
@@ -2251,7 +2348,8 @@ public final class MainActivity extends Activity {
         }
         page.addView(repeats);gap(page,12);
         page.addView(primary("Listen from "+a.surah+":"+a.number,()->{preferences.edit().putBoolean("chosen",true).apply();dialog.dismiss();playAyah(a);}));gap(page,8);
-        gap(page,12);recitationDownloadStatus=text(this,app.recitationDownloads.progress,13,MUTED);page.addView(recitationDownloadStatus);
+        gap(page,12);recitationDownloadStatus=text(this,app.recitationDownloads.progress,13,MUTED);
+        recitationSpinner=addDownloadStatus(page,recitationDownloadStatus);
         recitationDownloadProgress=downloadProgressBar();addDownloadProgress(page,recitationDownloadProgress);
         recitationPauseButton=button("Pause reciter download",this::toggleRecitationDownload);page.addView(recitationPauseButton);
         int currentAyahCount=content.surah(a.surah).count;
@@ -2286,16 +2384,18 @@ public final class MainActivity extends Activity {
                 if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
             })).show();}));gap(page,12);
 
-        page.addView(label("SURAHS"));gap(page,6);
-        page.addView(surahDownloads);
-        fillRecitationSurahDownloads(surahDownloads,selected);
-
-        gap(page,12);caption(page,RecitationDownloads.ATTRIBUTION);
+        // Keep both sets of Pause/Resume controls ahead of the long Surah list.
+        page.addView(label("WORD AUDIO"));gap(page,6);
         page.addView(button("Word audio · This Surah",()->audioSurahPrompt(a.surah)));gap(page,8);
         page.addView(button("Word audio · Download All",this::downloadAllAudio));
-        gap(page,8);wordAudioDownloadStatus=text(this,"",13,MUTED);page.addView(wordAudioDownloadStatus);
+        gap(page,8);wordAudioDownloadStatus=text(this,"",13,MUTED);
+        wordAudioSpinner=addDownloadStatus(page,wordAudioDownloadStatus);
         wordAudioDownloadProgress=downloadProgressBar();addDownloadProgress(page,wordAudioDownloadProgress);
         wordAudioPauseButton=button("Pause word-audio download",this::toggleWordAudioDownload);page.addView(wordAudioPauseButton);
+        gap(page,12);page.addView(label("RECITER · SURAHS"));gap(page,6);
+        page.addView(surahDownloads);
+        fillRecitationSurahDownloads(surahDownloads,selected);
+        gap(page,12);caption(page,RecitationDownloads.ATTRIBUTION);
         refreshOperationUi();
     }
     private void updateCurrentRecitationStatus(TextView status,TextView download,boolean offline){
@@ -2321,6 +2421,7 @@ public final class MainActivity extends Activity {
     }
     private void fillRecitationSurahDownloads(LinearLayout list,String reciter){
         int generation=++recitationListGeneration;list.removeAllViews();
+        recitationRowIcons.clear();spinningRecitationSurah=0;
         caption(list,"Checking saved Surahs…");
         try{
             app.recitationStatusWorker.execute(()->{
@@ -2365,13 +2466,16 @@ public final class MainActivity extends Activity {
 
             Glass.Icon status=new Glass.Icon(this,downloaded?"check":"download");
             status.color=appearance.buttonInk();
-            item.addView(status,new LinearLayout.LayoutParams(dp(this,22),dp(this,22)));
+            FrameLayout indicator=new FrameLayout(this);indicator.setTag(downloaded);
+            indicator.addView(status,new FrameLayout.LayoutParams(-1,-1));
+            item.addView(indicator,new LinearLayout.LayoutParams(dp(this,22),dp(this,22)));
+            recitationRowIcons.put(surah,indicator);
 
             item.setFocusable(true);item.setClickable(true);
             item.setContentDescription(info.name+(downloaded?", downloaded":", download"));
             item.setOnClickListener(v->{
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if(downloadedStatus[surah]){toast(info.name+" is already downloaded");return;}
+                if(Boolean.TRUE.equals(indicator.getTag())){toast(info.name+" is already downloaded");return;}
                 downloadRecitation(reciter,surah,surah,()->{
                     if(list.isAttachedToWindow())fillRecitationSurahDownloads(list,reciter);
                 });
@@ -2380,6 +2484,7 @@ public final class MainActivity extends Activity {
 
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(this,5);list.addView(item,lp);
         }
+        refreshRecitationRow(app.recitationDownloads.snapshot());
         if(end<114)list.postOnAnimation(()->appendRecitationSurahDownloads(list,reciter,downloadedStatus,end+1,generation));
     }
     private void downloadRecitation(String reciter,int first,int last){downloadRecitation(reciter,first,last,null);}
@@ -3076,7 +3181,7 @@ public final class MainActivity extends Activity {
         startVoiceSession();
     }
     private void resumeVoiceAfterConfiguration(){
-        if(voiceResumeIntent==null||!resumed||!voiceUiReady||voiceController==null||isFinishing()||isDestroyed())return;
+        if(voiceResumeIntent==null||voiceResumeIntent.awaitingPermission||!resumed||!voiceUiReady||voiceController==null||isFinishing()||isDestroyed())return;
         VoiceResumeIntent retained=voiceResumeIntent;voiceResumeIntent=null;
         // A user can press a media control between the old Activity's destruction and this
         // one's creation. Its newer playback choice supersedes the retained microphone intent.
@@ -3095,7 +3200,7 @@ public final class MainActivity extends Activity {
             automaticVoiceNavigation=true;
             try{hadithRecord(retained.hadithId);}finally{automaticVoiceNavigation=false;}
         }
-        startVoiceSession(false);
+        startVoiceSession(retained.openSearch,retained.retryState);
         if(voiceEnabled()&&voiceFollowMode&&!searching&&tab==1&&reading&&voiceHadithRecord==null){
             Ayah anchor=content.ayah(retained.quranAnchorId);
             if(anchor!=null&&anchor.surah==readerSurah&&readerPageStart(anchor.number)==readerStart
@@ -3142,6 +3247,9 @@ public final class MainActivity extends Activity {
         if(app.recitationActive)RecitationService.command(this,RecitationService.PAUSE_ONLY,app.recitationSurah,app.recitationAyah);
     }
     private void startVoiceSession(boolean openSearch){
+        startVoiceSession(openSearch,null);
+    }
+    private void startVoiceSession(boolean openSearch,VoiceSessionPolicy.RetryState retryState){
         pendingVoiceStart=false;voiceResumeIntent=null;if(voiceController==null||isDestroyed())return;
         resetVoiceFollowPosition();
         android.media.AudioManager audio=getSystemService(android.media.AudioManager.class);
@@ -3159,7 +3267,7 @@ public final class MainActivity extends Activity {
         int provider=preferences.getInt("provider_policy",1);
         refreshVoiceBiasHints();
         voiceController.start(voiceLanguage,provider==2||provider==3,
-                !voiceFollowMode&&preferences.getBoolean("auto_language",false),provider==3);
+                !voiceFollowMode&&preferences.getBoolean("auto_language",false),provider==3,retryState);
         refreshVoiceUi();scheduleVoiceDockPosition();
     }
     private void stopVoice(){stopVoice(true);}

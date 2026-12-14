@@ -884,6 +884,19 @@ public final class VoiceRecoveryTest {
                 .getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
     }
 
+    @Test public void deviceMuteDuringCooldownPreventsAnAutomaticRestart() throws Exception {
+        SpeechRecognizer original=start(false);
+        listener(original).onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+        android.media.AudioManager audio=app.getSystemService(android.media.AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);pump(5100);
+            assertFalse(voice.isEnabled());assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+            assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        } finally {audio.setMicrophoneMute(false);}
+        pump(30000);assertFalse(voice.isEnabled());
+        assertNotSame(original,start(false));
+    }
+
     @Test public void rateLimitCooldownSurvivesBackgroundAndCannotStartCaptureEarly() throws Exception {
         SpeechRecognizer original=start(true);
         RecognitionListener obsolete=listener(original);

@@ -14,8 +14,11 @@ import java.util.*;
 final class ContentStore implements AutoCloseable {
     private static final String PINNED_QURAN_SHA256="4b91f9e6e8ac645d039e4ed85b3be492e795232a31cd22d668ac58238722e26f";
     static final class Surah {
-        final int id,count;final String arabic,name,meaning,revelation;
-        Surah(Cursor c){id=c.getInt(0);arabic=c.getString(1);name=c.getString(2);meaning=c.getString(3);count=c.getInt(4);revelation=c.getString(5);}
+        final int id,count;final String arabic,name,meaning,revelation,filterText;
+        Surah(Cursor c){
+            id=c.getInt(0);arabic=c.getString(1);name=c.getString(2);meaning=c.getString(3);count=c.getInt(4);revelation=c.getString(5);
+            filterText=Arabic.tolerant(name+" "+arabic+" "+meaning+" "+id);
+        }
     }
     static final class Word {
         final String id,ayahId,arabic,surface,en,hi,ur,transliteration,source,state;

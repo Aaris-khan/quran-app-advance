@@ -85,6 +85,7 @@ public final class DownloadUiTest {
         MainActivity activity=activity();invoke(activity,"startSurahAudioDownload",new Class<?>[]{int.class},1);
         await(()->app.audioDownloads.snapshot().bytesDone>0&&body.blocked.getCount()==0,15);pump(200);
         ProgressBar banner=(ProgressBar)field(activity,"operationDownloadProgress");
+        assertSpinner(activity,"operationSpinner",true);
         assertEquals(View.VISIBLE,banner.getVisibility());assertFalse(banner.isIndeterminate());
         assertEquals(app.audioDownloads.snapshot().percent(),banner.getProgress());
         assertTrue(((TextView)field(activity,"operationBanner")).getText().toString().contains("KB"));
@@ -92,18 +93,48 @@ public final class DownloadUiTest {
 
         host.recreate();pump(250);activity=host.get();
         assertTrue(app.audioDownloads.busy());banner=(ProgressBar)field(activity,"operationDownloadProgress");
+        assertSpinner(activity,"operationSpinner",true);
         assertEquals(app.audioDownloads.snapshot().percent(),banner.getProgress());assertEquals(View.VISIBLE,banner.getVisibility());
         invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(200);
+        assertSpinner(activity,"wordAudioSpinner",true);
         TextView action=(TextView)field(activity,"wordAudioPauseButton");assertTrue(action.performClick());
         await(()->!app.audioDownloads.busy(),15);pump(100);
         assertEquals("Resume word-audio download",action.getText().toString());assertTrue(action.isEnabled());
+        assertSpinner(activity,"operationSpinner",false);assertSpinner(activity,"wordAudioSpinner",false);
         assertEquals(32_768,app.wordAudio.partialFile(1).length());
         assertTrue(action.performClick());await(()->app.audioDownloads.snapshot().phase==DownloadProgress.Phase.COMPLETE,15);pump(200);
         ProgressBar detail=(ProgressBar)field(activity,"wordAudioDownloadProgress");
         assertEquals(100,detail.getProgress());assertEquals(View.GONE,action.getVisibility());
         assertTrue(((TextView)field(activity,"wordAudioDownloadStatus")).getText().toString().contains("ready offline"));
+        assertSpinner(activity,"wordAudioSpinner",false);assertSpinner(activity,"operationSpinner",false);
         assertTrue(app.wordAudio.installedSurah(1));
         assertEquals(View.GONE,((View)field(activity,"operationBanner")).getVisibility());
+    }
+
+    private static void assertSpinner(MainActivity activity,String name,boolean expected)throws Exception{
+        ProgressBar ring=(ProgressBar)field(activity,name);
+        assertTrue(ring.isIndeterminate());assertEquals(name,expected?View.VISIBLE:View.GONE,ring.getVisibility());
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO,ring.getImportantForAccessibility());
+    }
+
+    @Test public void simultaneousDownloadsHaveIndependentRingsAndNoFakeCombinedPercent()throws Exception{
+        MainActivity activity=activity();
+        DownloadProgress checking=new DownloadProgress(DownloadProgress.Phase.CHECKING,"Audio",0,-1,0,0,"",true,"");
+        AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
+        set(app.audioDownloads,"snapshot",checking);busy.set(true);
+        set(app.recitationDownloads,"snapshot",checking);app.recitationDownloads.busy=true;
+        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(150);
+        assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"recitationSpinner",true);
+        assertSpinner(activity,"wordAudioSpinner",true);
+        assertEquals(View.GONE,((View)field(activity,"operationDownloadProgress")).getVisibility());
+        assertEquals(View.GONE,((View)field(activity,"wordAudioDownloadProgress")).getVisibility());
+        set(app.audioDownloads,"snapshot",checking.phase(DownloadProgress.Phase.FAILED,"Offline"));busy.set(false);
+        invoke(activity,"refreshOperationUi");
+        assertSpinner(activity,"wordAudioSpinner",false);assertSpinner(activity,"operationSpinner",true);
+        set(app.recitationDownloads,"snapshot",checking.phase(DownloadProgress.Phase.PAUSED,""));app.recitationDownloads.busy=false;
+        invoke(activity,"refreshOperationUi");
+        assertSpinner(activity,"operationSpinner",false);assertSpinner(activity,"recitationSpinner",false);
+        assertEquals(View.VISIBLE,((View)field(activity,"operationBanner")).getVisibility());
     }
 
     @Test public void ownedDownloadControlsShowTheCurrentStateBeforeTheirFirstAttachment()throws Exception{
@@ -156,6 +187,7 @@ public final class DownloadUiTest {
         set(activity,"quietReader",true);invoke(activity,"show");pump(150);
         assertEquals(View.GONE,((View)field(activity,"operationBanner")).getVisibility());
         assertEquals(View.GONE,((View)field(activity,"operationDownloadProgress")).getVisibility());
+        assertSpinner(activity,"operationSpinner",false);
     }
 
     @Test @Config(qualifiers="w320dp-h800dp-mdpi")
@@ -250,14 +282,20 @@ public final class DownloadUiTest {
         invoke(activity,"audioControls",new Class<?>[]{Ayah.class},ayah);pump(100);
         invoke(activity,"downloadRecitation",new Class<?>[]{String.class,int.class,int.class},"ar.alafasy",1,1);
         await(()->app.recitationDownloads.snapshot().bytesDone>0&&body.blocked.getCount()==0,15);
+        assertSpinner(activity,"recitationSpinner",true);
+        ViewGroup list=(ViewGroup)field(activity,"recitationSurahDownloadList");
+        await(()->list.getChildCount()>1&&list.getChildAt(0).findViewWithTag("download-ring")!=null,5);
+        assertNull(list.getChildAt(1).findViewWithTag("download-ring"));
         TextView action=(TextView)field(activity,"recitationPauseButton");assertTrue(action.performClick());
         await(()->!app.recitationDownloads.busy,15);host.recreate();pump(200);activity=host.get();
         invoke(activity,"audioControls",new Class<?>[]{Ayah.class},ayah);pump(100);
         action=(TextView)field(activity,"recitationPauseButton");assertEquals("Resume reciter download",action.getText().toString());
+        assertSpinner(activity,"recitationSpinner",false);
         assertTrue(action.performClick());await(()->app.recitationDownloads.snapshot().phase==DownloadProgress.Phase.COMPLETE,15);pump(200);
         assertEquals("Downloaded ✓",((TextView)field(activity,"recitationCurrentDownloadButton")).getText().toString());
         assertTrue(((TextView)field(activity,"recitationCurrentDownloadStatus")).getText().toString().contains("This Surah is downloaded"));
         assertEquals(100,((ProgressBar)field(activity,"recitationDownloadProgress")).getProgress());assertEquals(View.GONE,action.getVisibility());
+        assertSpinner(activity,"recitationSpinner",false);
         assertTrue(app.recitationDownloads.ready("ar.alafasy",1,7));
     }
 

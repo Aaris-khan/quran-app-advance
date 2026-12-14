@@ -72,7 +72,7 @@ final class QuranAudioDownloadManager {
                     publish(new DownloadProgress(DownloadProgress.Phase.COMPLETE,"Word audio · Surah "+surah,
                             meta==null?0:meta.bytes,meta==null?-1:meta.bytes,1,1,"Surah",true,""));
                     percent=100;
-                }catch(Exception e){failure=safeMessage(e);}
+                }catch(Exception e){failure=cancel?"Download cancelled":safeMessage(e);}
                 finish(failure);
                 if(failure==null)postComplete(listener);else postError(listener,surah,failure);
             });
@@ -98,7 +98,7 @@ final class QuranAudioDownloadManager {
                     activeSurah=0;percent=100;
                     publish(new DownloadProgress(DownloadProgress.Phase.COMPLETE,"All word audio",completedBytes,
                             store.totalBytes(),114,114,"Surahs",true,""));
-                }catch(Exception e){failure=safeMessage(e);}
+                }catch(Exception e){failure=cancel?"Download cancelled":safeMessage(e);}
                 finish(failure);
                 if(failure==null)postComplete(listener);else postError(listener,Math.min(114,current),failure);
             });
@@ -112,7 +112,13 @@ final class QuranAudioDownloadManager {
         // by the preceding worker's late completion or failure text.
         busy.set(false);notifyChanged();
     }
-    private void publish(DownloadProgress value){snapshot=value;notifyChanged();}
+    private void publish(DownloadProgress value){
+        // A worker update already in flight must not restore the Pause button after a tap.
+        synchronized(this){
+            snapshot=cancel&&value.inProgress()?value.phase(DownloadProgress.Phase.PAUSING,""):value;
+        }
+        notifyChanged();
+    }
     private interface TransferProgress {void changed(long downloaded,long total);}
     private void downloadOne(int surah,int completed,int total,long completedBytes,long totalBytes)throws Exception{
         QuranAudioStore.PackMeta meta=store.meta(surah);

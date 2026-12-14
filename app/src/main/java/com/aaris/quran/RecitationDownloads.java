@@ -44,6 +44,7 @@ final class RecitationDownloads {
     volatile String progress="";
     private volatile DownloadProgress snapshot=DownloadProgress.IDLE;
     private volatile Request lastRequest;
+    private volatile int activeSurah;
     // v1 cached ordinal-1 audio under the requested coordinate. Its hashes only verify bytes,
     // not verse identity, so those files must never be reused by the corrected mapping.
     private final File legacyRoot;
@@ -70,17 +71,18 @@ final class RecitationDownloads {
     static String valid(String id){return IDS[index(id)];}
     synchronized boolean reserveDownload(){
         if(busy)return false;
-        busy=true;cancelled=false;
+        busy=true;cancelled=false;activeSurah=0;
         snapshot=new DownloadProgress(DownloadProgress.Phase.CHECKING,"Reciter audio",0,-1,0,0,"ayahs",false,"");
         progress=snapshot.text();return true;
     }
     synchronized boolean reserveDownload(String reciter,int first,int last){
         if(first<1||last>114||first>last)throw new IllegalArgumentException("Invalid Surah range");
         if(!reserveDownload())return false;
-        lastRequest=new Request(reciter,first,last);return true;
+        lastRequest=new Request(reciter,first,last);activeSurah=first;return true;
     }
     DownloadProgress snapshot(){return snapshot;}
     Request lastRequest(){return lastRequest;}
+    int activeSurah(){return busy?activeSurah:0;}
     void cancelDownload(){
         synchronized(this){if(!busy)return;cancelled=true;snapshot=snapshot.phase(DownloadProgress.Phase.PAUSING,"");progress=snapshot.text();}
         HttpURLConnection connection;
@@ -358,7 +360,11 @@ final class RecitationDownloads {
         }
     }
     private void publish(DownloadProgress value,Runnable changed){
-        snapshot=value;progress=value.text();if(changed!=null)changed.run();
+        synchronized(this){
+            snapshot=cancelled&&value.inProgress()?value.phase(DownloadProgress.Phase.PAUSING,""):value;
+            progress=snapshot.text();
+        }
+        if(changed!=null)changed.run();
     }
     void runReservedDownload(ContentStore content,String reciter,int startSurah,int endSurah,Runnable changed)throws Exception{
         synchronized(this){
@@ -371,6 +377,7 @@ final class RecitationDownloads {
             if(startSurah<1||endSurah>114||startSurah>endSurah)throw new IOException("Invalid Surah range");
             for(int s=startSurah;s<=endSurah;s++)totalAyahs+=content.surah(s).count;
             for(int s=startSurah;s<=endSurah&&!cancelled;s++){
+                activeSurah=s;
                 JSONObject completed=new JSONObject();int count=content.surah(s).count;
                 for(int a=1;a<=count&&!cancelled;a++){
                     final int saved=completedAyahs,total=totalAyahs;

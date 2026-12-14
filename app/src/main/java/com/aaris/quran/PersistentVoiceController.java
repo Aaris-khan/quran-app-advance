@@ -98,6 +98,13 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     /** Direct phone recognition is an explicit user choice, never an offline retry. */
     public void start(String languageTag, boolean allowSystemProvider, boolean autoLanguageSwitch, boolean phoneOnly) {
+        start(languageTag, allowSystemProvider, autoLanguageSwitch, phoneOnly, null);
+    }
+
+    VoiceSessionPolicy.RetryState retryState() { return policy.retryState(); }
+
+    void start(String languageTag, boolean allowSystemProvider, boolean autoLanguageSwitch, boolean phoneOnly,
+               VoiceSessionPolicy.RetryState retained) {
         requireMainThread();
         if (policy.isClosed()) return;
         boolean direct = allowSystemProvider && phoneOnly;
@@ -125,12 +132,12 @@ public final class PersistentVoiceController implements AutoCloseable {
         onDeviceServiceFailures = fastEmptyRequests = 0;
         installedLanguages = Collections.emptyList();
         detectedLanguage = "";
-        if (!reconfiguring) policy.start(now());
+        if (!reconfiguring) policy.start(now(), retained);
         if (!policy.isForeground()) changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
-        else if (reconfiguring) {
+        else if (reconfiguring || policy.nextStartAt() > now()) {
             changeState(State.RETRYING, policy.consecutiveFailures() > 0
                     ? "Speech provider is recovering. Microphone will retry shortly…"
-                    : "Updating speech settings… Microphone stays on");
+                    : reconfiguring ? "Updating speech settings… Microphone stays on" : "Resuming microphone…");
             scheduleNext();
         } else beginRequest();
     }
@@ -232,10 +239,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         // request and error recovery must all describe this request's snapshot.
         requestBiasingPhrases = biasingPhrases;
         requestHasOptionalExtras = false;
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            unavailable(epoch, request, "Microphone permission is required. Tap the microphone to allow it.");
-            return;
-        }
+        if (!captureAllowed(epoch, request)) return;
         try {
             boolean nextOnDevice = !forceSystemProvider && Build.VERSION.SDK_INT >= 31
                     && SpeechRecognizer.isOnDeviceRecognitionAvailable(context);
@@ -381,8 +385,29 @@ public final class PersistentVoiceController implements AutoCloseable {
         }
     }
 
+    // Mute or permission can change in the background, during a provider cooldown
+    // or while the asynchronous model check is pending. Do not retry a user mute.
+    private boolean captureAllowed(long epoch, long request) {
+        try {
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                unavailable(epoch, request, "Microphone permission is required. Tap the microphone to allow it.");
+                return false;
+            }
+            android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
+            if (audio != null && audio.isMicrophoneMute()) {
+                unavailable(epoch, request, "Mic muted. Turn on microphone access in your phone settings, then tap the mic.");
+                return false;
+            }
+            return true;
+        } catch (RuntimeException failure) {
+            unavailable(epoch, request, "Could not check microphone access. Check phone settings, then tap the mic.");
+            return false;
+        }
+    }
+
     private void listen(long epoch, long request) {
         if (!accepts(epoch, request) || listeningStarted || recognizer == null) return;
+        if (!captureAllowed(epoch, request)) return;
         listeningStarted = true;
         startupWatchdog = () -> serviceFailed(epoch, request,
                 "Speech service did not become ready. Reconnecting…");

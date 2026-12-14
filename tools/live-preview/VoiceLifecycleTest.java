@@ -137,6 +137,38 @@ public final class VoiceLifecycleTest {
         }
     }
 
+    @Test public void recreationCannotShortenAProviderCooldown() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);startMicrophone(host.get());
+            SpeechRecognizer old=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            recognitionListener(old).onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+            long due=((VoiceSessionPolicy)field(voice(host.get()),"policy")).nextStartAt();
+            pump(250);host.recreate();pump(60);
+            VoiceSessionPolicy policy=(VoiceSessionPolicy)field(voice(host.get()),"policy");
+            assertEquals(due,policy.nextStartAt());assertEquals(1,policy.consecutiveFailures());
+            assertEquals(PersistentVoiceController.State.RETRYING,voice(host.get()).state());
+            pump(due-SystemClock.uptimeMillis()-1);
+            assertEquals(0,policy.activeRequest());assertSame(old,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            pump(1);assertNotEquals(0,policy.activeRequest());
+            assertNotSame(old,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        }
+    }
+
+    @Test public void permissionPromptAcrossRotationWaitsForItsActualResult() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO);
+            invoke(host.get(),"voiceSearch");host.recreate();pump(30);
+            MainActivity current=host.get();
+            assertFalse(voice(current).isEnabled());assertTrue((Boolean)field(current,"pendingVoiceStart"));
+            assertNull(Shadows.shadowOf(current).getLastRequestedPermission());
+            Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+            permissionResult(current,android.content.pm.PackageManager.PERMISSION_GRANTED);pump(0);
+            assertTrue(voice(current).isEnabled());assertFalse((Boolean)field(current,"pendingVoiceStart"));
+            assertTrue((Boolean)field(current,"searching"));readyProvider();
+        }
+    }
+
     @Test public void recreationRechecksPermissionAndSettingsWithoutPersistingConsentInABundle() throws Exception {
         Bundle saved=new Bundle();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
