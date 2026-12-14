@@ -184,10 +184,10 @@ public final class TextMatch {
     public String explanation(){
         if(verifiedSpacing)return matched+" / "+total+" source words · Word spacing repaired · Contiguous source characters verified; check the original wording";
         if(spacingRepaired&&!pronunciation&&continuity<1)return matched+" / "+total+
-            " source words · Word spacing repaired · Reordered words; verify the original source";
+            " source words · Word spacing repaired · Reordered words · Check the original source";
         if(spacingRepaired)return matched+" / "+total+(pronunciation?" pronunciation tokens":" retrieval words")+
-            " · Word spacing repaired · "+(pronunciation?"Approximate pronunciation; verify the Arabic source":"Approximate match, check spelling against the original");
-        if(pronunciation)return matched+" / "+total+" pronunciation tokens · Approximate pronunciation; verify the Arabic source";
+            " · Word spacing repaired · "+(pronunciation?"Approximate pronunciation · Check the Arabic source":"Approximate match, check spelling against the original");
+        if(pronunciation)return matched+" / "+total+" pronunciation tokens · Approximate pronunciation · Check the Arabic source";
         int useful=meaningfulTotal==0?total:meaningfulTotal,found=meaningfulTotal==0?matched:meaningfulMatched;
         return found+" / "+useful+" meaningful words · "+exact+" exact · "+(matched-exact)+" spelling repairs / retrieval variants"+
             (phrase?" · Exact phrase":coverage<.18?" · Sparse memory match":continuity>=.99?" · Query order preserved":" · Partial/reordered phrase");
