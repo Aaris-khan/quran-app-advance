@@ -3,6 +3,8 @@ package com.aaris.quran.core;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Random;
 
 /** Whole-query grammar, corpus boundaries and corpus-routing regressions. */
@@ -246,6 +248,7 @@ public final class QuranReferenceChecks {
         state(null, QuranReference.State.NOT_REFERENCE);
         state("9".repeat(QuranReference.MAX_CHARS + 1), QuranReference.State.NOT_REFERENCE);
         state("surah 25 ayah 32 " + "context ".repeat(1000), QuranReference.State.NOT_REFERENCE);
+        externalVariantLengthBoundaries();
 
         // The ordinary number and spaced-digit grammar must continue selecting Hadith.
         for (String query : new String[] { "556", "५ ५ ६", "Sahih Muslim 5556", "बुखारी २५", "H:bukhari:1:1" }) {
@@ -298,6 +301,43 @@ public final class QuranReferenceChecks {
             valid(query.toString(), surah, ayah);
         }
         return checks;
+    }
+
+    private static void externalVariantLengthBoundaries() {
+        // The coordinate map needs metadata only; no source wording is invented for this fixture.
+        Ayah ayah = new Ayah(2, 255, "", References.sha256(""), 261);
+        SearchEngine engine = new SearchEngine(Collections.singletonList(new SearchEngine.Document(ayah, "")));
+        String original = "ordinary unmatched wording";
+        String[] oversized = { "Quran" + " ".repeat(260) + "2:255", "2" + " ".repeat(260) + "255" };
+        String atLimit = "Quran" + " ".repeat(QuranReference.MAX_CHARS - 10) + "2:255";
+        for (SearchEngine.Origin origin : SearchEngine.Origin.values()) {
+            for (String query : oversized) {
+                check(!QuranReference.parse(query).isReference(),
+                    "The original oversized formulation must remain outside reference grammar");
+                SearchEngine.Response response = engine.search(original,
+                    Collections.singletonList(new SearchEngine.Query(query, origin)), 10);
+                check(response.results.stream().noneMatch(result -> result.reference),
+                    "Planning manufactured a Quran reference from an oversized " + origin + " formulation");
+            }
+            for (String query : new String[] { "Quran 2:255", atLimit }) {
+                SearchEngine.Response response = engine.search(original,
+                    Collections.singletonList(new SearchEngine.Query(query, origin)), 10);
+                check(response.results.size() == 1 && response.results.get(0).reference
+                        && response.results.get(0).ayah.id.equals(ayah.id),
+                    "A valid " + origin + " reference within the inclusive length limit must remain exact");
+            }
+            for (String query : new String[] { "Quran -2:255", "Quran 2:255.5", original }) {
+                SearchEngine.Response response = engine.search(original,
+                    Collections.singletonList(new SearchEngine.Query(query, origin)), 10);
+                check(response.results.stream().noneMatch(result -> result.reference),
+                    "Malformed coordinates and ordinary " + origin + " formulations cannot supply a reference");
+            }
+            SearchEngine.Response mixed = engine.search(original, Arrays.asList(
+                new SearchEngine.Query(oversized[0], origin), new SearchEngine.Query("Quran 2:255", origin)), 10);
+            check(mixed.results.size() == 1 && mixed.results.get(0).reference
+                    && mixed.results.get(0).ayah.id.equals(ayah.id),
+                "An oversized lexical formulation cannot suppress a separate valid " + origin + " reference");
+        }
     }
 
     public static void main(String[] args) throws Exception {

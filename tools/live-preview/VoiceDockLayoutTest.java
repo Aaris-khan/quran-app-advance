@@ -211,6 +211,7 @@ public final class VoiceDockLayoutTest {
                         Bitmap next=Bitmap.createBitmap(width,62,Bitmap.Config.ARGB_8888);
                         scene.draw(new Canvas(first));scene.draw(new Canvas(next));
                         assertEquals(preset+" has a solid base",255,android.graphics.Color.alpha(first.getPixel(width/2,31)));
+                        assertEquals(preset+" covers the resized right edge",255,android.graphics.Color.alpha(first.getPixel(width-10,31)));
                         assertTrue(preset+" must not fade on redraw",first.sameAs(next));
                     }
                 }

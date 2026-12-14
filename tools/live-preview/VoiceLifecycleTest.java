@@ -237,8 +237,11 @@ public final class VoiceLifecycleTest {
             invoke(activity,"voiceOptions");
             AlertDialog options=ShadowAlertDialog.getLatestAlertDialog();
             assertTrue(options.getListView().performItemClick(null,1,1));pump(0);
+            assertTrue(Shadows.shadowOf(autoSearch).isDestroyed());
+            assertSame("Mode reconfiguration keeps the provider release gap",autoSearch,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            pump(300);
             SpeechRecognizer following=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
-            assertNotSame(autoSearch,following);assertTrue(Shadows.shadowOf(autoSearch).isDestroyed());
+            assertNotSame(autoSearch,following);
             pump(300);
             assertSame("A config change consumes the queued phrase restart instead of opening another capture",following,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             readyProvider("ar","hi-IN");
@@ -250,8 +253,11 @@ public final class VoiceLifecycleTest {
 
             invoke(activity,"voiceOptions");options=ShadowAlertDialog.getLatestAlertDialog();
             assertTrue(options.getListView().performItemClick(null,0,0));pump(0);
+            assertTrue(Shadows.shadowOf(following).isDestroyed());
+            assertSame("Returning to automatic search also keeps the release gap",following,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            pump(300);
             SpeechRecognizer searchAgain=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
-            assertNotSame(following,searchAgain);assertTrue(Shadows.shadowOf(following).isDestroyed());
+            assertNotSame(following,searchAgain);
             pump(300);assertSame(searchAgain,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             readyProvider("ar","hi-IN");
             Intent restored=Shadows.shadowOf(searchAgain).getLastRecognizerIntent();
