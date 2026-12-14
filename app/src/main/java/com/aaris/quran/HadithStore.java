@@ -538,7 +538,7 @@ final class HadithStore implements AutoCloseable {
 
         Set<String> ids=new LinkedHashSet<>(),seen=new HashSet<>();
         Set<String> verifiedPhrases=new LinkedHashSet<>();
-        int reserve=plan.splits.isEmpty()?0:Math.min(128,candidateLimit/4);
+        int reserve=Math.min(128,candidateLimit/4);
         int remaining=candidateLimit;
         for(List<String> probe:probes){
             cancelSearch(signal);
@@ -557,7 +557,17 @@ final class HadithStore implements AutoCloseable {
                     if(evidence!=null){
                         ids.add(c.getString(0));
                         if(verifiedPhrases.size()<WordSpacing.MAX_FORMS)verifiedPhrases.add(evidence.query);
-                    }else if(plan.approximate(words,signal)!=null)ids.add(c.getString(0));
+                    }else{
+                        TextMatch hit=plan.approximate(words,signal);
+                        if(hit==null)continue;
+                        ids.add(c.getString(0));
+                        // A pronunciation hit can also occur in multiple records. Probe
+                        // the source spelling, keeping the recognized text and label intact.
+                        if(hit.pronunciation&&verifiedPhrases.size()<WordSpacing.MAX_FORMS){
+                            ArabicPassage.Span span=plan.passage.ordered(words,null,()->cancelSearch(signal));
+                            if(span!=null)verifiedPhrases.add(String.join(" ",words.subList(span.start,span.end)));
+                        }
+                    }
                 }
             }
         }

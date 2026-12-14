@@ -147,6 +147,12 @@ public final class HadithRuntimeChecks {
                 check(SQLiteDatabase.fullRecordsRead.get()==matches.total
                         &&matches.total<=HadithSearchPlan.CANDIDATE_LIMIT,"Parallel phrase lookup exceeded its payload budget");
             }
+            HadithStore.SearchPage parallelSounds=store.searchPage("اهل العلم في تفصير",20,0);
+            for(String number:Arrays.asList("182","1922","2463","3052"))
+                check(parallelSounds.hits.stream().anyMatch(hit->hit.record.collectionId.equals("tirmidhi")
+                        &&hit.record.number.equals(number)&&hit.match.pronunciation&&!hit.match.verifiedSpacing
+                        &&!hit.match.phrase&&hit.evidenceQuery.isEmpty()),
+                        "Parallel pronunciation evidence lost or relabeled Tirmidhi "+number);
             CancellationSignal cancelledProbe=new CancellationSignal();
             SQLiteDatabase.fullRecordsRead.set(0);
             SQLiteDatabase.queryObserver=(sql,signal)->{
