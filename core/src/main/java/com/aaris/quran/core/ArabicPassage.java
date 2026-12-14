@@ -108,13 +108,16 @@ public final class ArabicPassage {
         /** Half-open source-token indices, independent of the number of supplied spaces. */
         public final int start, end, literal, sounds, ordinary;
         public final boolean spacing;
-        private Span(int start, int end, int literal, int sounds, int ordinary, boolean spacing) {
+        // A sound change and a lost space together need stronger evidence in an open reader.
+        final boolean anchoredSound;
+        private Span(int start, int end, int literal, int sounds, int ordinary, boolean spacing, boolean anchoredSound) {
             this.start = start;
             this.end = end;
             this.literal = literal;
             this.sounds = sounds;
             this.ordinary = ordinary;
             this.spacing = spacing;
+            this.anchoredSound = anchoredSound;
         }
         public TextMatch asMatch() {
             int count = end - start;
@@ -141,7 +144,7 @@ public final class ArabicPassage {
         for (int start = 0; start + 2 < source.size(); start++) {
             if ((start & 63) == 0) check(cancel);
             int at = 0, literal = 0, sounds = 0, ordinary = 0, anchors = 0, letters = 0;
-            boolean spacing = false, shortChange = false, joinedParticle = false;
+            boolean spacing = false, shortChange = false, joinedParticle = false, literalAnchor = false;
             for (int i = start; i < source.size() && i - start < WordSpacing.MAX_WORDS; i++) {
                 String word = source.get(i), expanded = withAlif == null ? null : withAlif[i];
                 boolean plain = compact.startsWith(word, at);
@@ -168,6 +171,7 @@ public final class ArabicPassage {
                 } else if (!sound && word.length() >= 2) {
                     anchors++;
                     letters += word.length();
+                    literalAnchor |= plain && sameBoundary && word.length() >= 3;
                 }
                 spacing |= !sameBoundary;
                 if (plain && sameBoundary) literal++;
@@ -177,7 +181,9 @@ public final class ArabicPassage {
                 int count = i + 1 - start;
                 if (count < 3 || !spacing && sounds == 0 && ordinary == 0) break;
                 if (sounds > 0 && (joinedParticle || letters < 4 || anchors < (shortChange || sounds > 1 ? 2 : 1))) break;
-                Span span = new Span(start, i + 1, literal, sounds, ordinary, spacing);
+                boolean anchoredSound = spacing && sounds > 0 && !shortChange && literalAnchor
+                        && count >= 4 && compact.length() >= 15 && anchors >= 2 && letters >= 7;
+                Span span = new Span(start, i + 1, literal, sounds, ordinary, spacing, anchoredSound);
                 if (best == null || span.sounds < best.sounds
                         || span.sounds == best.sounds && span.literal > best.literal) {
                     best = span;

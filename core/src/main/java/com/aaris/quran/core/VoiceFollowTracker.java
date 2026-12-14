@@ -1113,9 +1113,7 @@ public final class VoiceFollowTracker {
         /** Only the explicitly open Hadith may use joined primary text without two literal tokens. */
         public boolean considerCurrentHadith(Map<String, Candidate> candidates, String id, String original,
                                              VoiceTranscript.Update update) {
-            List<String> primary = update.primaryContextTruncated || update.primaryTextTruncated
-                    || update.primaryContextHypotheses.isEmpty() ? null : TextMatch.tokens(update.primaryContextHypotheses.get(0));
-            return consider(candidates, id, -1, original, primary);
+            return consider(candidates, id, -1, original, wholePrimaryTokens(update));
         }
 
         private boolean consider(Map<String, Candidate> candidates, String id, int ordinal, String original,
@@ -1263,7 +1261,11 @@ public final class VoiceFollowTracker {
         if (passage == null) return null;
         ArabicPassage.Span span = passage.forReading(prepared.keys, prepared.withAlif);
         if (span == null) return null;
-        if (!(current && span.spacing && span.sounds == 0 && String.join("", words).length() >= 12)) {
+        // A confused consonant inside merged text requires a long, uniquely located
+        // phrase with an unaffected whole word. It may only mark the source in view.
+        boolean localFragment = current && (span.anchoredSound
+                || span.spacing && span.sounds == 0 && String.join("", words).length() >= 12);
+        if (!localFragment) {
             if (local == null) return null;
             if (span.end != prepared.keys.length || span.sounds > 1) return null;
             if (span.start != 0 && !(local.number == 1 && local.surah != 1 && local.surah != 9

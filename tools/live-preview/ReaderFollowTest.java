@@ -190,6 +190,19 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void combinedRecognitionErrorsOnlyMarkTheOpenPassage() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,17,44);startMicrophone(activity);
+            Ayah source=app.content.ayah("Q:17:44");QuranText text=verse(activity,source.id);
+            String input="تسبحله السموت الصبع";
+            hearLocal(activity,new VoiceTranscript().accept(1,Collections.singletonList(input),false,1000));
+            assertEquals(source.id,field(activity,"voiceAnchorId"));
+            assertEquals(source.arabic,text.getText().toString());
+            assertEquals(app.content.words(source.id).get(3).arabic,
+                    source.arabic.substring((int)field(text,"voiceStart"),(int)field(text,"voiceEnd")));
+        }
+    }
+
     @Test public void continuousProviderCanTurnBackAfterAnOrdinaryAlif() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity activity=openFocusReader(host,1,2);startMicrophone(activity);

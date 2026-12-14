@@ -121,6 +121,31 @@ public final class ArabicPassageChecks {
                 VoiceFollowTracker.evidenceKey(turn.primaryContextHypotheses), "H:open", -1, 100);
         check(active != null && active.match.activeText(hadith).equals("بِالنِّيَّاتِ") && active.match.exact == 0,
                 "The exact source word should be painted without claiming literal tokens");
+
+        String opening = "تُسَبِّحُ لَهُ ٱلسَّمَٰوَٰتُ ٱلسَّبْعُ";
+        Ayah here = ayah(5, opening + " وَٱلْأَرْضُ");
+        for (String spoken : Arrays.asList("تسبحله السموت الصبع", "تصبحله السموت الصبع")) {
+            active = local(here, Collections.singletonList(here), spoken);
+            check(active != null && active.match.activeText(here.arabic).equals("ٱلسَّبْعُ")
+                    && active.match.exact == 1 && !active.isReposition(), "Combined errors lost the local word");
+            Ayah previous = ayah(4, PRAISE), neighbor = ayah(5, opening);
+            check(local(previous, Arrays.asList(previous, neighbor), spoken) == null,
+                    "A merged, accented fragment cannot authorize the next ayah");
+            Ayah repeated = ayah(5, opening + " " + opening);
+            check(local(repeated, Collections.singletonList(repeated), spoken) == null,
+                    "Equally plausible readings must not choose a position");
+        }
+        for (String spoken : Arrays.asList("تصبحلهالسموتالصبع", "تسبحله السموت الصبع لا", "تسبحله الصبع السموت"))
+            check(local(here, Collections.singletonList(here), spoken) == null,
+                    "Unanchored, reordered or incomplete combined evidence: " + spoken);
+        String saying = "مَنْ سَلِمَ الْمُسْلِمُونَ مِنْ لِسَانِهِ وَيَدِهِ";
+        turn = new VoiceTranscript().accept(2, Collections.singletonList("منسلم المسلمون منلصانه"), false, 200);
+        tracker.reset();
+        candidates.clear();
+        retrieval = tracker.new Retrieval(turn.primaryContextHypotheses);
+        check(retrieval.considerCurrentHadith(candidates, "H:open", saying, turn)
+                && candidates.get("H:open").match.activeText(saying).equals("لِسَانِهِ"),
+                "An anchored sound change within joined words must use the original Hadith");
     }
 
     public static int run() {
