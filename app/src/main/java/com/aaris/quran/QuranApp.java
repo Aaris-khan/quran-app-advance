@@ -320,6 +320,7 @@ public final class QuranApp extends Application {
             Runnable current=operationChanged;if(current!=null)current.run();
         });
     }
+    boolean isReady(){return ready.getCount()==0;}
     void ready(Runnable callback){
         if(callback==null)return;
         if(ready.getCount()==0){main.post(callback);return;}

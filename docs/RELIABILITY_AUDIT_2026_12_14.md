@@ -146,6 +146,71 @@ The new regressions inject a decoder start failure and issue explicit Stop befor
 service destruction. Existing focus interruption, stale completion and microphone
 handoff controls remain enabled.
 
+### Apply an already-ready media command before old decoder callbacks
+
+The generic application readiness callback deliberately posts onto the main
+thread, including when initialization has finished. Using that extra queue hop
+for every service command left a short interval after a new Play was accepted
+but before it took ownership. An old player's completion or error could stop the
+service and discard that newer command.
+
+The service now executes its existing guarded command inline when application
+initialization is complete. Its Android command and MediaSession entry points
+already run on the main thread. Cold initialization still uses the original
+readiness queue and command-generation checks; the generic application callback
+keeps its asynchronous semantics for other callers.
+
+Two executed regressions accept a newer Play, deliver the old decoder callback,
+and require the new decoder to survive. Cold-start cancellation tests explicitly
+hold the real readiness latch, preserving the pending-readiness behavior they
+are intended to test.
+
+### Fence Play requests still waiting in an Activity
+
+The deeper event-order review found another owner of pending playback: an Activity
+can still be checking its cold word-audio cache or saved reciter file before it
+issues a service command. Its local request generation does not observe a Mic
+action in a different live Activity, or a notification/MediaSession Stop. The old
+continuation could therefore issue the earlier Play with a fresh shared generation
+and override the user's newer action.
+
+Both disk-check continuations now retain and compare the shared playback
+generation before returning to playback on the main thread. A changed generation
+rejects the old result before either the direct word-audio fallback or a reciter
+service command can start. A new explicit Play still starts normally.
+
+Explicit notification and MediaSession Stop advance that same shared cancellation
+generation. Natural completion and decoder error cleanup retain their local
+ownership boundary, so finishing an earlier clip does not cancel a legitimate new
+request that is still checking its cache. An already-destroyed service cannot
+cancel a newer owner's request through a stale Stop callback.
+
+The first executed regression used a real playing service, two live Activities,
+saved local recitation, and a blocked status worker. On published revision
+`cb95687a2ceb6bff57c3d28e4f71470450d2875c`, releasing the older cache check after the
+second window's Mic had paused playback produced an unwanted `recitation.play`
+Intent. This failure occurred at the intended stale-Play assertion, after the
+playing/paused setup was verified. Initial fixture setup failures are excluded
+from that proof. The accompanying pull request records the final expanded tests
+and the restarted endurance runs on the completed revision.
+
+### Give explicit local word playback the same microphone handoff
+
+The offline ayah fallback and explicit isolated-word Replay bypass the reciter
+service. They previously stopped only the initiating Activity's microphone, so
+another live Activity could retain an enabled microphone while the local word
+decoder started.
+
+Both explicit actions now use the existing application-wide playback handoff
+before starting local word audio. That revokes microphone and retained preview
+intent in all registered Activities and retains the established cancellation
+boundary. Automatic word inspection does not dispatch an explicit handoff.
+
+Two actual Activity regressions verify the complete local-playback path: verified
+original word clips, no saved target reciter, the actual MediaPlayer playing, and
+the other window's microphone off. Both reached the ownership assertion and
+failed against the captured pre-fix runtime, then passed after the correction.
+
 ## Keep every live screen current
 
 MainActivity instances previously overwrote single application callback slots for

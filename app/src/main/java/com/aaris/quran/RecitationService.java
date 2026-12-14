@@ -39,7 +39,7 @@ public final class RecitationService extends Service {
     }
     @Override public void onCreate(){super.onCreate();app=(QuranApp)getApplication();audio=getSystemService(AudioManager.class);
         NotificationManager notifications=getSystemService(NotificationManager.class);notifications.createNotificationChannel(new NotificationChannel("recitation","Quran recitation",NotificationManager.IMPORTANCE_LOW));
-        session=new MediaSession(this,"AarisRecitation");session.setCallback(new MediaSession.Callback(){public void onPlay(){runMediaWhenReady(()->{app.prepareExplicitRecitationPlayback();resume();});}public void onPause(){mediaCommandGeneration++;pause();}public void onStop(){stopRecitation();}public void onSkipToNext(){runMediaWhenReady(()->move(1));}public void onSkipToPrevious(){runMediaWhenReady(()->move(-1));}});session.setActive(true);
+        session=new MediaSession(this,"AarisRecitation");session.setCallback(new MediaSession.Callback(){public void onPlay(){runMediaWhenReady(()->{app.prepareExplicitRecitationPlayback();resume();});}public void onPause(){mediaCommandGeneration++;pause();}public void onStop(){stopExplicitRecitation();}public void onSkipToNext(){runMediaWhenReady(()->move(1));}public void onSkipToPrevious(){runMediaWhenReady(()->move(-1));}});session.setActive(true);
         AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
         focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{
             if(change==AudioManager.AUDIOFOCUS_GAIN){
@@ -65,7 +65,7 @@ public final class RecitationService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null){stopRecitation();return START_NOT_STICKY;}
         String action=intent.getAction();
-        if(STOP.equals(action)){stopRecitation();return START_NOT_STICKY;}
+        if(STOP.equals(action)){stopExplicitRecitation();return START_NOT_STICKY;}
         // A Play intent can already be in Android's service queue when Mic is tapped. Checking
         // only recitationActive misses it: that flag is set later, after content readiness.
         final long commandGeneration=intent.getLongExtra(PLAYBACK_GENERATION,app.recitationPlaybackGeneration());
@@ -74,7 +74,7 @@ public final class RecitationService extends Service {
             return START_NOT_STICKY;
         }
         final int commandToken=++mediaCommandGeneration;
-        app.ready(()->{
+        runReadyCommand(()->{
             if(destroyed||commandToken!=mediaCommandGeneration)return;
             if(commandGeneration!=app.recitationPlaybackGeneration()){
                 if(!app.recitationActive)stopSelf(startId);
@@ -91,7 +91,7 @@ public final class RecitationService extends Service {
     private void runMediaWhenReady(Runnable action){
         final int token=++mediaCommandGeneration;
         final long commandGeneration=app.recitationPlaybackGeneration();
-        app.ready(()->{
+        runReadyCommand(()->{
             if(destroyed||token!=mediaCommandGeneration)return;
             if(commandGeneration!=app.recitationPlaybackGeneration()){
                 if(!app.recitationActive)stopSelf();
@@ -99,6 +99,11 @@ public final class RecitationService extends Service {
             }
             if(app.content==null){fail("Quran content is unavailable");return;}action.run();
         });
+    }
+    private void runReadyCommand(Runnable command){
+        // Service and MediaSession callbacks already run on the main thread. Once content
+        // is ready, claim the new request before an old decoder's queued callback can stop it.
+        if(app.isReady())command.run();else app.ready(command);
     }
     private boolean ownsPlayback(int token){
         return !destroyed&&token==generation&&playbackGeneration==app.recitationPlaybackGeneration();
@@ -188,6 +193,12 @@ public final class RecitationService extends Service {
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,"Next",action(NEXT,3)).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Stop",action(STOP,4)).build())
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
+    }
+    private void stopExplicitRecitation(){
+        if(destroyed)return;
+        // A user Stop also revokes Play checks still waiting in another Activity. Natural
+        // completion and decoder failures only stop the playback owned by this service.
+        app.cancelPendingRecitationPlayback();stopRecitation();
     }
     private void stopRecitation(){
         // stopSelf() schedules service destruction. Revoke callbacks and release audio now,

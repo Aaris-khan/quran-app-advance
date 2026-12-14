@@ -2246,6 +2246,10 @@ public final class MainActivity extends Activity {
     }
     private void playAyah(Ayah a,int generation,String verifiedReciter,Boolean verifiedReciterOffline){
         if(a==null||generation!=wordAudioPlayGeneration)return;
+        // A different window's Mic or a notification Stop can supersede this Play
+        // while its disk check is pending. Keep that shared cancellation boundary
+        // until the continuation returns on the main thread, before issuing any audio.
+        final long playbackGeneration=app.recitationPlaybackGeneration();
         if(translationSpeech!=null)translationSpeech.stop();
         QuranAudioStore wordStore=app==null?null:app.wordAudio;
         if(wordStore!=null&&wordStore.installedState(a.surah)<0){
@@ -2253,7 +2257,8 @@ public final class MainActivity extends Activity {
                 app.audioStatusWorker.execute(()->{
                     wordStore.installedSurah(a.surah);
                     ui.post(()->{
-                        if(!isDestroyed()&&!isFinishing()&&generation==wordAudioPlayGeneration&&app.wordAudio==wordStore)playAyah(a,generation);
+                        if(!isDestroyed()&&!isFinishing()&&generation==wordAudioPlayGeneration
+                                &&playbackGeneration==app.recitationPlaybackGeneration()&&app.wordAudio==wordStore)playAyah(a,generation);
                     });
                 });
                 toast("Checking offline audio…");
@@ -2275,7 +2280,8 @@ public final class MainActivity extends Activity {
                 app.recitationStatusWorker.execute(()->{
                     boolean reciterOffline=downloads.ayahReady(reciter,a,ayahCount);
                     ui.post(()->{
-                        if(isDestroyed()||isFinishing()||generation!=wordAudioPlayGeneration||app.recitationDownloads!=downloads)return;
+                        if(isDestroyed()||isFinishing()||generation!=wordAudioPlayGeneration||app.recitationDownloads!=downloads
+                                ||playbackGeneration!=app.recitationPlaybackGeneration())return;
                         String currentReciter=RecitationDownloads.valid(getSharedPreferences("recitation",0).getString("reciter",RecitationDownloads.IDS[0]));
                         if(!reciterOffline&&reciter.equals(currentReciter))clearReaderRecitationOfflineState(a.surah);
                         playAyah(a,generation,reciter,reciterOffline);
@@ -2290,6 +2296,7 @@ public final class MainActivity extends Activity {
         // The large "Quran audio" download is the verified isolated-word pack. If it is present,
         // the ayah play button must actually work offline instead of failing on a remote reciter.
         if(!reciterOffline&&wordFallbackReady){
+            app.prepareExplicitRecitationPlayback();
             app.cancelPendingRecitationPlayback();
             stopService(new Intent(this,RecitationService.class));
             if(app.audio.playSequence(words)){toast("Playing downloaded word audio");return;}
@@ -2648,7 +2655,7 @@ public final class MainActivity extends Activity {
             if(!explicit)return;
             stopVoice(false);
         }
-        if(explicit){wordAudioPlayGeneration++;app.cancelPendingRecitationPlayback();if(translationSpeech!=null)translationSpeech.stop();}
+        if(explicit){app.prepareExplicitRecitationPlayback();wordAudioPlayGeneration++;app.cancelPendingRecitationPlayback();if(translationSpeech!=null)translationSpeech.stop();}
         if(explicit&&app.recitationActive)stopService(new Intent(this,RecitationService.class));
         if(app.audio!=null&&app.audio.play(word))return;
         if(explicit)toast(app.wordAudioLoadError==null?"Download this Surah's audio first":app.wordAudioLoadError);
