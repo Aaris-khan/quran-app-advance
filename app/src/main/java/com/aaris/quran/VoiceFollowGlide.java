@@ -10,6 +10,7 @@ import android.view.ViewTreeObserver;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.aaris.quran.core.VoiceGlideMotion;
+import com.aaris.quran.core.VoiceFollowTracker;
 import com.aaris.quran.core.VoiceFollowYield;
 
 /**
@@ -76,6 +77,11 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     long remainingUserYieldMs() { return userYield.remainingDelay(SystemClock.uptimeMillis()); }
 
+    void followAyah(QuranText verse, VoiceFollowTracker.Candidate target, long observedAtMs) {
+        motion.observe(target.ordinal, target.match.activeWordIndex, target.match.sourceTokens, observedAtMs);
+        follow((View) verse.getParent(), verse, verse.utf16OffsetForCodePoint(target.match.activeStart));
+    }
+
     /** A negative offset means an ayah-only match; otherwise offset is in rendered UTF-16. */
     void follow(View ayahCard, TextView arabicText, int activeUtf16Offset) {
         if (disposed) return;
@@ -90,6 +96,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     }
 
     void clearTarget() {
+        motion.clearTarget();
         if (text != null) text.removeOnLayoutChangeListener(layoutObserver);
         text = null;
         card = null;

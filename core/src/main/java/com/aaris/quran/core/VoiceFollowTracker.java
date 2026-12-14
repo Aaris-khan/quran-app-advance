@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,26 +19,39 @@ import java.util.TreeSet;
 public final class VoiceFollowTracker {
     private static final int MAX_QUERY_TOKENS = 24, MAX_SOURCE_TOKENS = 4096, MAX_CANDIDATES = 64;
     private static final long CONTENDER_WINDOW_MS = 5000L;
+    public static final int LOCAL_RETURN_RANGE = 4;
+    private static final int FOLLOW_WORDS = 10;
     private static final List<String> BISMILLAH_KEYS = Arrays.asList("بسم", "الله", "الرحمن", "الرحيم");
 
     public static final class Match {
         /** Half-open Unicode code-point offsets in the untouched original source. */
         public final int start, end, activeStart, activeEnd;
-        public final int matched, exact, queryTokens, tailTokens, sourceTokens;
+        public final int matched, exact, queryTokens, tailTokens, sourceTokens, activeWordIndex;
         /** Retrieval evidence only; never a probability of correctness or authenticity. */
         public final double score, coverage, density;
         public final boolean tailMatched;
         public final String sourceFingerprint;
         private final List<String> wholeSourceKeys, prefixSourceKeys;
         private final int suppliedQueryTokens;
+        private final int writtenAlifs;
+        private final String alignedInput;
 
         private Match(SourceText source, int first, int last, int matched, int exact,
                       int queryTokens, int tailTokens, boolean tailMatched, int suppliedQueryTokens) {
+            this(source, first, last, matched, exact, queryTokens, tailTokens, tailMatched,
+                    suppliedQueryTokens, 0, "");
+        }
+
+        private Match(SourceText source, int first, int last, int matched, int exact,
+                      int queryTokens, int tailTokens, boolean tailMatched, int suppliedQueryTokens,
+                      int writtenAlifs, String alignedInput) {
             SourceText.Token beginning = source.tokens.get(first), active = source.tokens.get(last);
             start = beginning.start; end = active.end;
             activeStart = active.start; activeEnd = active.end;
+            activeWordIndex = last;
             this.matched = matched; this.exact = exact; this.queryTokens = queryTokens;
             this.suppliedQueryTokens = suppliedQueryTokens;
+            this.writtenAlifs = writtenAlifs; this.alignedInput = alignedInput;
             sourceTokens = source.tokens.size();
             this.tailTokens = tailTokens; this.tailMatched = tailMatched;
             coverage = queryTokens == 0 ? 0 : (double) matched / queryTokens;
@@ -55,6 +69,9 @@ public final class VoiceFollowTracker {
         public String activeText(String original) {
             return original.substring(original.offsetByCodePoints(0, activeStart), original.offsetByCodePoints(0, activeEnd));
         }
+
+        /** Count only literal tokens and ordinary alifs witnessed by a source dagger alif. */
+        public int supportedWords() { return exact + writtenAlifs; }
     }
 
     public static final class Candidate {
@@ -84,6 +101,42 @@ public final class VoiceFollowTracker {
     private SourceContext completedContext, progressContext, progressPrevious;
     private SourceContext completionParent, completionPrefix;
     private long lastTranscriptRevision = -1;
+
+    // A partial usually visits the same page several times. Cache only immutable
+    // source data on the single matching worker, never hypotheses or alignments.
+    private final Map<String, PreparedSource> nearbySources = new LinkedHashMap<String, PreparedSource>(32, .75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, PreparedSource> eldest) {
+            return size() > 32;
+        }
+    };
+
+    private static final class PreparedSource {
+        final SourceText source;
+        final String[] keys, alifs;
+        PreparedSource(String original) {
+            source = new SourceText(original);
+            int size = Math.min(MAX_SOURCE_TOKENS, source.tokens.size());
+            keys = new String[size]; alifs = new String[size];
+            boolean hasAlif = original.indexOf('ٰ') >= 0;
+            for (int i = 0; i < size; i++) {
+                keys[i] = TextMatch.normalize(source.tokens.get(i).key);
+                if (hasAlif && !VoiceTranscript.preserveBoundaryWord(keys[i])) {
+                    String raw = source.range(i, i + 1).text;
+                    if (raw.indexOf('ٰ') >= 0) alifs[i] = TextMatch.normalize(raw.replace('ٰ', 'ا'));
+                }
+            }
+        }
+    }
+
+    public Match matchSource(String id, String original, String spoken) {
+        if (original == null || original.isEmpty() || spoken == null || spoken.isEmpty()) return null;
+        PreparedSource prepared = nearbySources.get(id);
+        if (prepared == null || !prepared.source.original.equals(original)) {
+            prepared = new PreparedSource(original);
+            if (id.startsWith("Q:")) nearbySources.put(id, prepared);
+        }
+        return align(prepared, spoken, preferredCodePointFor(id));
+    }
 
     /** Only source-confirmed words in the existing bounded rolling window are retained. */
     private static final class SourceContext {
@@ -223,7 +276,7 @@ public final class VoiceFollowTracker {
             if (ayah == null || candidates.containsKey(ayah.id)) continue;
             Match best = null;
             for (int index = 0; index < Math.min(3, hypotheses.size()); index++) {
-                Match match = sourceMatch(ayah.arabic, hypotheses.get(index), preferredCodePointFor(ayah.id));
+                Match match = matchSource(ayah.id, ayah.arabic, hypotheses.get(index));
                 if (match != null && (best == null || compareEvidence(match, best) < 0)) best = match;
             }
             if (best != null) candidates.put(ayah.id, quranCandidate(ayah, best, hypotheses));
@@ -231,12 +284,61 @@ public final class VoiceFollowTracker {
         return update(new ArrayList<>(candidates.values()), evidenceKey(hypotheses), currentId, currentOrdinal, nowMs);
     }
 
-    /**
-     * Generic entry point for Quran or Hadith identities. Only exact repeated-text ties receive
-     * a continuity preference. Distant/cross-source changes require two changed utterance updates.
-     */
+    /** Generic callers have no primary transcript or corpus-wide uniqueness proof. */
     public Candidate update(List<Candidate> supplied, String distinctEvidenceKey,
                             String currentId, int currentOrdinal, long nowMs) {
+        return select(supplied, distinctEvidenceKey, currentId, currentOrdinal, nowMs, "", null);
+    }
+
+    /** A local return needs a contiguous primary phrase. A provider alternative,
+     * fuzzy correction, single word or gapped alignment alone never authorizes it. */
+    private static boolean localReturn(Candidate candidate, String primary, String currentId, int currentOrdinal) {
+        if (currentId == null || !currentId.startsWith("Q:") || currentOrdinal < 0
+                || !candidate.id.startsWith("Q:") || candidate.ordinal < 0) return false;
+        int back = currentOrdinal - candidate.ordinal;
+        if (back < 1 || back > LOCAL_RETURN_RANGE) return false;
+        Match m = candidate.match;
+        if (m.matched < 2 || m.exact < 1 || m.supportedWords() != m.matched
+                || m.density != 1 || m.coverage != 1 || !m.tailMatched
+                || !m.alignedInput.equals(primary) || !Arabic.hasArabic(primary)) return false;
+        return m.matched >= 3 || m.matched == m.sourceTokens || back == 1 && m.activeWordIndex == 1;
+    }
+
+    /** Only a proven previous source can be separated from a new reading.
+     * A corrected final or skipped endpoint must retain its original qualifiers. */
+    private String primaryPhrase(VoiceTranscript.Update update, String currentId) {
+        if (update == null || update.primaryContextHypotheses.isEmpty()) return "";
+        SourceContext base = completedContext;
+        if (base != null && base.sourceId.equals(currentId) && progressContext == null
+                && !update.primaryTextTruncated && !update.utteranceHypotheses.isEmpty()) {
+            String actual = update.utteranceHypotheses.get(0);
+            String fresh = update.utteranceId == base.utteranceId ? sameEndpointSuffix(base, update, actual)
+                    : committedPrefixMatches(base, update, actual) ? actual : null;
+            if (fresh != null && TextMatch.tokens(fresh).size() >= 2)
+                return VoiceTranscript.trailingQuery(fresh, FOLLOW_WORDS);
+        }
+        return VoiceTranscript.trailingQuery(update.primaryContextHypotheses.get(0), FOLLOW_WORDS);
+    }
+
+    public List<String> followPhrases(VoiceTranscript.Update update, String currentId) {
+        if (update.revision <= lastTranscriptRevision) return Collections.emptyList();
+        reconcileCompletion(update);
+        Set<String> result = new LinkedHashSet<>();
+        for (int i = 0; i < update.primaryContextHypotheses.size() && result.size() < 3; i++) {
+            result.add(i == 0 ? primaryPhrase(update, currentId)
+                    : VoiceTranscript.trailingQuery(update.primaryContextHypotheses.get(i), FOLLOW_WORDS));
+        }
+        return new ArrayList<>(result);
+    }
+
+    public static boolean localEvidence(Candidate candidate, String primary, String currentId, int currentOrdinal) {
+        if (localReturn(candidate, primary, currentId, currentOrdinal)) return true;
+        return continuity(candidate, currentId, currentOrdinal) <= 1
+                && eligible(candidate, currentId, currentOrdinal) && candidate.match.coverage >= .75;
+    }
+
+    private Candidate select(List<Candidate> supplied, String distinctEvidenceKey, String currentId,
+                             int currentOrdinal, long nowMs, String primary, SearchEngine.RecitationHit unique) {
         if (distinctEvidenceKey == null || distinctEvidenceKey.isEmpty() || distinctEvidenceKey.equals(lastEvidence)) return null;
         lastEvidence = distinctEvidenceKey;
         List<Candidate> candidates = new ArrayList<>();
@@ -257,7 +359,8 @@ public final class VoiceFollowTracker {
         for (Candidate candidate : candidates) {
             if (compareEvidence(candidate.match, best.match) != 0) break;
             if (samePassageEvidence(candidate.match, best.match)
-                    && continuity(candidate, currentId, currentOrdinal) < continuity(best, currentId, currentOrdinal))
+                    && (continuity(candidate, currentId, currentOrdinal) < continuity(best, currentId, currentOrdinal)
+                        || wholeReturnBeatsFragment(candidate, best, primary, currentId, currentOrdinal)))
                 best = candidate;
         }
         // Every close competitor matters. A duplicate copy of the winning passage
@@ -270,10 +373,18 @@ public final class VoiceFollowTracker {
             boolean clearEvidence = best.match.tailTokens > other.match.tailTokens
                     || best.match.matched >= other.match.matched + 2
                     || best.match.matched >= other.match.matched && best.match.score - other.match.score >= .12;
-            if (!continuityResolves && !clearEvidence) { resetContender(); return null; }
+            if (!continuityResolves && !clearEvidence
+                    && !wholeReturnBeatsFragment(best, other, primary, currentId, currentOrdinal)) {
+                resetContender(); return null;
+            }
         }
         int nearby = continuity(best, currentId, currentOrdinal);
-        if (nearby <= 1) { resetContender(); return accepted(best); }
+        boolean uniquePrimary = unique != null && unique.ayah.id.equals(best.id) && unique.phrase.equals(primary) && currentOrdinal >= 0
+                && currentId != null && currentId.startsWith("Q:") && best.match.exact >= 4
+                && best.match.sourceFingerprint.equals(primary) && best.match.alignedInput.equals(primary);
+        if (nearby <= 1 || localReturn(best, primary, currentId, currentOrdinal) || uniquePrimary) {
+            resetContender(); return accepted(best);
+        }
         if (!best.id.equals(contenderId) || nowMs < contenderSinceMs || nowMs - contenderSinceMs > CONTENDER_WINDOW_MS) {
             contenderId = best.id;
             contenderSinceMs = nowMs;
@@ -289,6 +400,15 @@ public final class VoiceFollowTracker {
         return accepted(best);
     }
 
+    // For example, 1:3 is also the end of the Bismillah. Never resolve a tie
+    // between two complete ayahs this way, or displace the active/next passage.
+    private static boolean wholeReturnBeatsFragment(Candidate a, Candidate b, String primary,
+                                                     String currentId, int currentOrdinal) {
+        return a.match.matched == a.match.sourceTokens && b.match.matched < b.match.sourceTokens
+                && continuity(b, currentId, currentOrdinal) > 1 && b.id.startsWith("Q:")
+                && samePassageEvidence(a.match, b.match) && localReturn(a, primary, currentId, currentOrdinal);
+    }
+
     /**
      * Metadata-aware entry point. An accepted partial can seed a completed-source proof;
      * the next utterance must later show that its normalized words were committed unchanged. This
@@ -296,13 +416,21 @@ public final class VoiceFollowTracker {
      */
     public Candidate update(List<Candidate> supplied, VoiceTranscript.Update transcript,
                             String distinctEvidenceKey, String currentId, int currentOrdinal, long nowMs) {
+        return update(supplied, transcript, distinctEvidenceKey, currentId, currentOrdinal, nowMs, null);
+    }
+
+    /** unique is supplied only by SearchEngine.uniqueRecitation for the current primary. */
+    public Candidate update(List<Candidate> supplied, VoiceTranscript.Update transcript,
+                            String distinctEvidenceKey, String currentId, int currentOrdinal, long nowMs, SearchEngine.RecitationHit unique) {
         if (transcript != null) {
             if (transcript.revision <= lastTranscriptRevision) return null;
             reconcileCompletion(transcript);
             lastTranscriptRevision = transcript.revision;
         }
         boolean unchangedEvidence = distinctEvidenceKey != null && distinctEvidenceKey.equals(lastEvidence);
-        Candidate accepted = update(supplied, distinctEvidenceKey, currentId, currentOrdinal, nowMs);
+        String key = transcript == null || transcript.primaryTextTruncated ? ""
+                : TextMatch.normalize(primaryPhrase(transcript, currentId));
+        Candidate accepted = select(supplied, distinctEvidenceKey, currentId, currentOrdinal, nowMs, key, unique);
         if (transcript == null || transcript.primaryContextHypotheses.isEmpty()
                 || transcript.utteranceHypotheses.isEmpty() || transcript.primaryTextTruncated) return accepted;
         String primary = transcript.utteranceHypotheses.get(0);
@@ -516,7 +644,9 @@ public final class VoiceFollowTracker {
                 && match.matched == 1 && match.exact == 1 && match.queryTokens == 1
                 && continuity(candidate, currentId, currentOrdinal) <= 1;
         return match.tailMatched && match.coverage >= .55 && match.density >= .30 && match.score >= .66
-                && (shortContinuation || match.matched >= 2 && match.exact >= 2 && match.tailTokens >= 2);
+                && (shortContinuation || match.matched >= 2 && match.tailTokens >= 2
+                    && (match.exact >= 2 || candidate.id.startsWith("Q:") && match.exact >= 1
+                        && match.supportedWords() == match.matched && match.density == 1 && match.coverage == 1));
     }
 
     private static int continuity(Candidate candidate, String currentId, int currentOrdinal) {
@@ -553,7 +683,11 @@ public final class VoiceFollowTracker {
     /** Prefer a known current occurrence only when two source alignments have equal evidence. */
     public static Match sourceMatch(String original, String spoken, int preferredCodePoint) {
         if (original == null || spoken == null || original.isEmpty() || spoken.trim().isEmpty()) return null;
-        SourceText source = new SourceText(original);
+        return align(new PreparedSource(original), spoken, preferredCodePoint);
+    }
+
+    private static Match align(PreparedSource prepared, String spoken, int preferredCodePoint) {
+        SourceText source = prepared.source;
         List<String> query = new ArrayList<>(TextMatch.tokens(spoken));
         // The reader may already have retained a boundary particle outside a
         // ten-word phrase. It still needs its own source witness below.
@@ -571,8 +705,15 @@ public final class VoiceFollowTracker {
         boolean retainedBoundaryWord = !query.isEmpty() && VoiceTranscript.preserveBoundaryWord(query.get(0));
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
-        String[] keys = new String[n];
-        for (int index = 0; index < n; index++) keys[index] = TextMatch.normalize(source.tokens.get(index).key);
+        String[] keys = prepared.keys;
+        // Every alignment must end on the newest word. Most nearby ayahs can
+        // therefore be rejected before allocating or filling the alignment matrix.
+        boolean possible = false;
+        for (int index = 0; index < n; index++) {
+            if (kind(query.get(m - 1), keys[index], prepared.alifs[index]) != 0) { possible = true; break; }
+        }
+        if (!possible) return null;
+        String alignedInput = String.join(" ", query);
         int width = n + 1;
         float[] scores = new float[(m + 1) * width];
         byte[] path = new byte[scores.length];
@@ -581,9 +722,9 @@ public final class VoiceFollowTracker {
             if (Thread.currentThread().isInterrupted()) return null;
             for (int s = 1; s <= n; s++) {
                 int at = q * width + s;
-                int kind = kind(query.get(q - 1), keys[s - 1]);
+                int kind = kind(query.get(q - 1), keys[s - 1], prepared.alifs[s - 1]);
                 kinds[at] = (byte) kind;
-                float diagonal = scores[at - width - 1] + (kind == 2 ? 4f : kind == 1 ? 2.5f : -3f);
+                float diagonal = scores[at - width - 1] + (kind == 2 ? 4f : kind == 3 ? 3.8f : kind == 1 ? 2.5f : -3f);
                 float skipSource = scores[at - 1] - (isInterruption(keys[s - 1]) ? .55f : 1.2f);
                 float skipQuery = scores[at - width] - 1.8f;
                 if (diagonal > 0 && diagonal >= skipSource && diagonal >= skipQuery) {
@@ -599,6 +740,7 @@ public final class VoiceFollowTracker {
         for (int endpoint = 1; endpoint <= n; endpoint++) {
             if (kinds[m * width + endpoint] == 0 || path[m * width + endpoint] != 1) continue;
             int q = m, s = endpoint, first = n, last = -1, firstQuery = m, count = 0, exact = 0, tail = 0;
+            int writtenAlifs = 0;
             boolean[] matchedQuery = new boolean[m];
             while (q > 0 && s > 0) {
                 int at = q * width + s;
@@ -606,6 +748,7 @@ public final class VoiceFollowTracker {
                 if (path[at] == 1) {
                     if (kinds[at] > 0) {
                         count++; if (kinds[at] == 2) exact++;
+                        if (kinds[at] == 3) writtenAlifs++;
                         matchedQuery[q - 1] = true;
                         if (q > Math.max(0, m - 6)) tail++;
                         first = Math.min(first, s - 1); last = Math.max(last, s - 1);
@@ -621,7 +764,8 @@ public final class VoiceFollowTracker {
             boolean polarity = !retainedBoundaryWord || matchedQuery[0];
             for (int index = 0; index < m; index++) if (TextMatch.negative(query.get(index)) && !matchedQuery[index]) { polarity = false; break; }
             if (!polarity) continue;
-            Match match = new Match(source, first, last, count, exact, m - firstQuery, tail, matchedQuery[m - 1], m);
+            Match match = new Match(source, first, last, count, exact, m - firstQuery, tail, matchedQuery[m - 1], m,
+                    writtenAlifs, alignedInput);
             int comparison = best == null ? -1 : compareEvidence(match, best);
             if (comparison < 0 || comparison == 0 && preferredCodePoint >= 0
                     && Math.abs((long) match.activeEnd - preferredCodePoint) < Math.abs((long) best.activeEnd - preferredCodePoint)) best = match;
@@ -632,9 +776,10 @@ public final class VoiceFollowTracker {
     private static final Set<String> INTERRUPTIONS = new HashSet<>(Arrays.asList("قال", "فقال", "يعني", "حدثنا", "اخبرنا"));
     private static boolean isInterruption(String key) { return INTERRUPTIONS.contains(key); }
 
-    private static int kind(String query, String source) {
+    private static int kind(String query, String source, String alifForm) {
         if (query.equals(source)) return 2;
         if (TextMatch.negative(query) || TextMatch.negative(source)) return 0;
+        if (query.equals(alifForm)) return 3;
         if (query.length() < 5 || source.length() < 5 || Math.abs(query.length() - source.length()) > 1) return 0;
         if (Character.UnicodeScript.of(query.codePointAt(0)) != Character.UnicodeScript.of(source.codePointAt(0))) return 0;
         // A long word must also retain a boundary anchor; avoid all-pairs phonetic collapse.

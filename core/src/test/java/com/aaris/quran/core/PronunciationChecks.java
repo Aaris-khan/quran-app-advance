@@ -20,6 +20,27 @@ final class PronunciationChecks {
         }
         check(!new Pronunciation.Matcher("rahman rahman").compare(Pronunciation.sourceForms("al-rahmani")).accepted,
             "One spoken/source word satisfied a repeated query twice");
+        for(String query:Arrays.asList("rahman rakim","रहमान रहीन","rahnan raheem")){
+            Pronunciation.Matcher matcher=new Pronunciation.Matcher(query);
+            TextMatch repaired=matcher.compare(direct);
+            check(repaired.accepted&&repaired.pronunciation&&!repaired.phrase&&repaired.exact==0,
+                "One damaged consonant may be supported by the adjacent pronunciation");
+            check(!matcher.compare(Pronunciation.sourceForms("rahman distinct rahim")).accepted,
+                "A neighboring source word cannot be borrowed from another result or distant position");
+        }
+        check(!new Pronunciation.Matcher("rahnan rakim").compare(direct).accepted,
+            "Two guesses cannot confirm each other");
+        SearchEngine joined=new SearchEngine(Arrays.asList(
+            new SearchEngine.Document(new Ayah(1,2,"الحمد لله","",1),"","al-ḥamdu lillahi"),
+            new SearchEngine.Document(new Ayah(2,2,"مصدر","",8),"","al-ḥamdu distinct lillahi")));
+        for(String query:Arrays.asList("alhamdulilah","अल्हम्दुलिल्लाह")){
+            SearchEngine.Response result=joined.search(query,10);
+            check(result.results.size()==1&&result.results.get(0).ayah.id.equals("Q:1:2"),
+                "Only adjacent forms resolve a missing pronunciation space");
+            TextMatch evidence=result.results.get(0).match;
+            check(evidence.spacingRepaired&&!evidence.verifiedSpacing&&evidence.pronunciation&&!evidence.phrase&&evidence.exact==0,
+                "Vowel-based joining does not certify contiguous Arabic source characters");
+        }
         check(Pronunciation.forms("wahidan walidun").stream().allMatch(form->form.startsWith("va")),
             "A lexical wa prefix was mistaken for a conjunction");
         check(Pronunciation.sourceForms("wahidan walidun").equals(Pronunciation.forms("wahidan walidun")),

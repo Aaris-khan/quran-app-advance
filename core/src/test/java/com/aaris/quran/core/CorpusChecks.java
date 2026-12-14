@@ -66,6 +66,27 @@ public final class CorpusChecks {
             if(!response.query.equals(test[0]))throw new AssertionError("Reader lookup rewrote recognized speech");
         }
         System.out.println("Source-only Arabic recitation: six full-corpus spelling, spacing and negation cases passed");
+        String[][] typos={
+            {"रहमान रहीन","Q:1:3"},{"रहमाम रहीम","Q:1:3"},{"rahman rakim","Q:1:3"},
+            {"rahnan raheem","Q:1:3"},{"नमजा सब्र","Q:2:45"},{"नमाज सबर","Q:2:45"},
+            {"namza sabr","Q:2:45"},{"sbar namaz","Q:2:45"},{"الحمد لاه","Q:1:2"},
+            {"الرحمن الحرييم","Q:1:3"},{"اهدنا الصطرا","Q:1:6"},{"most mecrful","Q:1:3"},
+            {"alhamdulilah","Q:1:2"},{"अल्हम्दुलिल्लाह","Q:1:2"},{"bismillah","Q:1:1"}
+        };
+        for(String[] test:typos){
+            SearchEngine.Response response=engine.search(test[0],10);
+            if(response.results.isEmpty()||!response.results.get(0).ayah.id.equals(test[1]))
+                throw new AssertionError("Missed first result for "+test[0]+" -> "+test[1]);
+            SearchEngine.Result first=response.results.get(0);
+            if(first.reference||first.match.phrase||first.match.exact==first.match.total
+                    ||!response.query.equals(test[0])||!response.variants.get(0).original.equals(test[0]))
+                throw new AssertionError("Spelling evidence became literal or replaced input: "+test[0]);
+        }
+        System.out.println("First result for "+typos.length+" multilingual spelling and pronunciation cases: PASS");
+        SearchEngine.RecitationHit unique=engine.uniqueRecitation("قل هو الله احد");
+        if(unique==null||!unique.ayah.id.equals("Q:112:1")||engine.uniqueRecitation("فباي الاء ربكما تكذبان")!=null
+                ||engine.uniqueRecitation("بسم الله الرحمن الرحيم")!=null)
+            throw new AssertionError("Global voice lookup lost a distinctive passage or picked a repeated one");
         String[] absent={"quantum flux capacitor","blockchain spaceship","galactic teleportation","neutrino supercomputer",
             "unicorn telescope","cryptographic nanobot","स्मार्टफोन ब्लूटूथ","क्वांटम कम्प्यूटर","مصطلحغيرموجودتجريبيا",
             "999:999","2:999","0:1","115:1","1:8","teleporting llama","abcdefzzzzz","फ्लक्स कैपेसिटर",

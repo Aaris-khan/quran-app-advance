@@ -62,6 +62,25 @@ depends on the speech service and installed models. The language button shows
 the active fallback when automatic recognition is unavailable. Arabic recitation
 following remains a separate mode. The app keeps no audio recordings.
 
+## Typing and live Arabic following
+
+Quran search can use adjacent original words to recover a damaged spelling,
+including `اهدنا الصطرا` (1:6). Try `रहमान रहीन` or `rahman rakim` (1:3),
+`नमजा सब्र` (2:45) and `alhamdulilah` (1:2). The editor retains the input.
+Repairs and pronunciation matches remain approximate, with the original source
+shown at its own coordinate.
+
+In the Quran reader, enable the mic and read in Arabic. A clear phrase can
+return to one of the previous four ayahs, even across a page or surah boundary.
+A distinctive phrase of four or more words can locate a distant ayah in one
+update when the Arabic index confirms a single occurrence. Repeated phrases
+may need more context. Touching the reader still pauses automatic movement.
+
+The scroll speed follows the time between confirmed source words. Arabic
+partials have a 35 ms settling delay and a 90 ms minimum dispatch interval.
+These are app scheduling times. Recognition latency, transcription quality
+and availability of partial results depend on the Android speech provider.
+
 ## Offline checks
 
 Offline verification (without CI or an APK build):

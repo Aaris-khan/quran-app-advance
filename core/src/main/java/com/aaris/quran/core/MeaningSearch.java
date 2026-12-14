@@ -249,6 +249,50 @@ public final class MeaningSearch {
         return found==null?Collections.emptyList():found;
     }
 
+    /** Recover an unknown spelling of a supported topic. A standalone correction
+     * must be a letter swap. Wider repairs require another known topic, and a tie
+     * between unrelated groups never chooses one by map iteration order. */
+    static List<String> topicRepairs(String term,List<String> query){
+        if(query.size()>8||term.length()<3||term.length()>24||ALIASES.containsKey(term)
+                ||Arabic.hasArabic(term)||TextMatch.negative(term)||term.codePoints().anyMatch(Character::isDigit)
+                ||Collections.frequency(query,term)!=1)return Collections.emptyList();
+        boolean context=false;
+        for(String other:query)if(other.length()>=3&&!TextMatch.negative(other)&&ALIASES.containsKey(other)){
+            context=true;break;
+        }
+        if(!context&&query.size()!=1)return Collections.emptyList();
+        int limit=context&&term.length()>=5?2:1;
+        Set<String> closest=new TreeSet<>();
+        for(String word:ALIASES.keySet()){
+            if(word.length()<4||word.contains(" ")||TextMatch.negative(word)
+                    ||Character.UnicodeScript.of(word.codePointAt(0))!=Character.UnicodeScript.of(term.codePointAt(0)))continue;
+            if(term.length()==3&&!word.replace("्","").equals(term))continue;
+            int distance=TextMatch.distance(term,word,limit);
+            if(distance>limit)continue;
+            if(!context&&(!SURFACE_EQUIVALENTS.containsKey(word)||!swapped(term,word)))continue;
+            if(distance==2&&(term.charAt(0)!=word.charAt(0)||term.charAt(1)!=word.charAt(1)
+                    ||term.charAt(term.length()-1)!=word.charAt(word.length()-1)))continue;
+            if(distance<limit){closest.clear();limit=distance;}
+            closest.add(word);
+        }
+        if(closest.isEmpty())return Collections.emptyList();
+        String best=closest.iterator().next();
+        LinkedHashSet<String> result=new LinkedHashSet<>();
+        result.add(best);
+        // Only a one-edit surface spelling may also recover its existing scripts.
+        // More distant topic repairs must find their own literal vocabulary word.
+        if(limit==1)result.addAll(SURFACE_EQUIVALENTS.getOrDefault(best,Collections.emptySet()));
+        if(!result.containsAll(closest))return Collections.emptyList();
+        return new ArrayList<>(result);
+    }
+
+    private static boolean swapped(String a,String b){
+        if(a.length()!=b.length())return false;
+        int i=0;while(i<a.length()&&a.charAt(i)==b.charAt(i))i++;
+        return i+1<a.length()&&a.charAt(i)==b.charAt(i+1)&&a.charAt(i+1)==b.charAt(i)
+                &&a.regionMatches(i+2,b,i+2,a.length()-i-2);
+    }
+
     /** True only for a semantic alias; script/transliteration variants stay text evidence. */
     public static boolean usesConceptBridge(List<String> query,List<String> document){
         if(query==null||document==null||query.isEmpty()||document.isEmpty())return false;

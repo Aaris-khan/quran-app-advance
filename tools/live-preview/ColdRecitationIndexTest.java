@@ -74,6 +74,8 @@ public final class ColdRecitationIndexTest {
                 assertEquals(app.content.ayah("Q:112:1").arabic,response.results.get(0).ayah.arabic);
                 assertEquals(Integer.valueOf(0),response.trace.get("gloss_bm25"));
                 assertEquals(Integer.valueOf(0),response.trace.get("phonetic"));
+                assertEquals("Q:112:1",reader.uniqueRecitation("قل هو الله أحد").ayah.id);
+                assertNull("The Bismillah occurs at many positions",reader.uniqueRecitation("بسم الله الرحمن الرحيم"));
             }
             SearchEngine full=building.get(90,TimeUnit.SECONDS);
             assertNotSame(reader,full);
@@ -135,6 +137,16 @@ public final class ColdRecitationIndexTest {
             assertSame(full,app.searchIndex());assertSame(full,app.readySearchIndex());
             assertFalse(app.searchIndexPreparing());assertNull(app.searchIndexError());
             assertEquals("Q:1:2",full.search("الحمد لله رب العالمين",16).results.get(0).ayah.id);
+            for(String[] example:new String[][]{{"रहमान रहीन","Q:1:3"},{"rahman rakim","Q:1:3"},
+                    {"नमजा सब्र","Q:2:45"},{"alhamdulilah","Q:1:2"},{"اهدنا الصطرا","Q:1:6"}}){
+                SearchEngine.Response result=full.searchText(example[0],16);
+                assertEquals(example[0],result.query);
+                assertFalse("Missing corrected query "+example[0],result.results.isEmpty());
+                SearchEngine.Result hit=result.results.get(0);
+                assertEquals(example[0],example[1],hit.ayah.id);
+                assertEquals(app.content.ayah(example[1]).arabic,hit.ayah.arabic);
+                assertFalse(hit.reference||hit.match.phrase);
+            }
             app.requestSearchIndex();assertFalse("A ready index does not schedule another build",app.searchIndexPreparing());
         }finally{holdQuery.countDown();if(query!=null&&!query.isDone())query.cancel(true);}
     }

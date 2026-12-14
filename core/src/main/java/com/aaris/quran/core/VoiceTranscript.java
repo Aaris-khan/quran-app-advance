@@ -31,6 +31,8 @@ public final class VoiceTranscript {
         public final List<String> utteranceHypotheses;
         public final boolean isFinal;
         public final long utteranceId;
+        /** Provider callback time on the owner's monotonic clock, before any lookup backlog. */
+        public final long observedAtMs;
         /** Monotonic on this transcript owner, including across reset; not a confidence value. */
         public final long revision;
         /** Final state may change without new ordered retrieval text. The final still reaches the UI. */
@@ -45,7 +47,7 @@ public final class VoiceTranscript {
         public final boolean primaryContextTruncated;
 
         private Update(String displayText, List<String> hypotheses, List<String> primaryContextHypotheses, List<String> utteranceHypotheses,
-                boolean isFinal, long utteranceId, long revision, boolean retrievalChanged,
+                boolean isFinal, long utteranceId, long observedAtMs, long revision, boolean retrievalChanged,
                 long previousUtteranceId, String previousPrimaryText, boolean primaryTextTruncated,
                 boolean previousPrimaryTextTruncated, boolean primaryContextTruncated) {
             this.displayText = displayText;
@@ -54,6 +56,7 @@ public final class VoiceTranscript {
             this.utteranceHypotheses = Collections.unmodifiableList(utteranceHypotheses);
             this.isFinal = isFinal;
             this.utteranceId = utteranceId;
+            this.observedAtMs = observedAtMs;
             this.revision = revision;
             this.retrievalChanged = retrievalChanged;
             this.previousUtteranceId = previousUtteranceId;
@@ -155,7 +158,7 @@ public final class VoiceTranscript {
         }
         boolean changed = !retrieval.equals(lastQueries);
         lastQueries = new ArrayList<>(retrieval);
-        return new Update(display, retrieval, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, ++revision, changed,
+        return new Update(display, retrieval, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, now, ++revision, changed,
                 fresh ? -1 : prefixFinalId, fresh ? "" : prefixFinalPrimary, primaryTruncated,
                 !fresh && prefixFinalTruncated, contextTruncated);
     }

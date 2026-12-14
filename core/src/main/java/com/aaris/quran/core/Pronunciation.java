@@ -54,6 +54,16 @@ public final class Pronunciation {
         List<String> out=new ArrayList<>(forms.size());for(String form:forms)out.add(TextMatch.phonetic(form));return out;
     }
 
+    /** Joined pronunciation still has to account for the vowels of both adjacent
+     * words. The indexed source drops short final case vowels and the article. */
+    static TextMatch joinedPair(String typed,String left,String right){
+        if(NEGATIVES.contains(left)||NEGATIVES.contains(right))return null;
+        String combined=left+right;
+        if(Math.abs(combined.length()-typed.length())>2)return null;
+        double cost=distance(typed,combined);
+        return cost<=1.1?TextMatch.pronunciation(1,1,1.-cost/typed.length(),1.,1.).withSpacingRepair():null;
+    }
+
     /** One query, reused over candidates; recurring source words share their comparison work. */
     public static final class Matcher {
         public final List<String> query;
@@ -77,6 +87,7 @@ public final class Pronunciation {
                 for(int i=0;i<n;i++){quality[i][j]=values[order[i]];any|=quality[i][j]>0;}
             }
             if(!any)return TextMatch.pronunciation(0,n,0,0,0);
+            if(n==2)allowAnchoredTypo(words,quality);
             // Maximum-cardinality, then maximum-quality assignment. A source word can satisfy
             // only one remembered token. Sorting rows makes recall independent of query order.
             int columns=m+n;double[] u=new double[n+1],v=new double[columns+1];
@@ -108,6 +119,31 @@ public final class Pronunciation {
             boolean negativesPresent=true;for(int i=0;i<n;i++)if(NEGATIVES.contains(query.get(i))&&positions[i]<0)negativesPresent=false;
             return TextMatch.pronunciation(matched,n,totalQuality/n,matched==0?0:(double)ordered/matched,
                 matched==0?0:(double)matched/(last-first+1),negativesPresent);
+        }
+
+        /** A single mistyped consonant can change the retrieval key entirely.
+         * Only a strong adjacent source form in this document can restore it.
+         * Never put this context-dependent evidence in the per-word cache. */
+        private void allowAnchoredTypo(List<String> words,double[][] quality){
+            for(int row=0;row<2;row++){
+                int q=order[row];
+                String typed=query.get(q),anchor=query.get(1-q);
+                if(typed.length()<4||anchor.length()<4||typed.equals(anchor)
+                        ||NEGATIVES.contains(typed)||NEGATIVES.contains(anchor))continue;
+                for(int start=0;start+1<words.size();start++){
+                    int i=start+q;
+                    if(quality[row][i]>0)continue;
+                    String neighbor=words.get(start+1-q);
+                    // Hindi romanization may supply an extra inherent vowel. Check
+                    // the original cached quality so one repair cannot license another.
+                    if(qualities.get(neighbor)[1-q]<.90||!keys.get(1-q).equals(TextMatch.phonetic(neighbor)))continue;
+                    String source=words.get(i);
+                    if(source.length()<4||NEGATIVES.contains(source)
+                            ||TextMatch.distance(keys.get(q),TextMatch.phonetic(source),1)!=1)continue;
+                    double difference=distance(typed,source);
+                    if(difference<=1.55)quality[row][i]=1.-difference/Math.max(typed.length(),source.length());
+                }
+            }
         }
 
         private double[] quality(String word){

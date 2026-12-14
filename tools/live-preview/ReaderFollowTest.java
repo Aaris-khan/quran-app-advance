@@ -135,6 +135,33 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void livePartialsReturnToEarlierAyahAndResumeWithoutFinalOrCaptureRestart() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,1,3);startMicrophone(activity);
+            SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            String cumulative="";
+            String[][] steps={{"الرحمن الرحيم","Q:1:3"},{"الحمد لله","Q:1:2"},{"رب العالمين","Q:1:2"},
+                    {"الرحمن الرحيم","Q:1:3"},{"مالك يوم","Q:1:4"},{"الرحمن الرحيم","Q:1:3"}};
+            for(String[] step:steps){
+                cumulative=(cumulative+" "+step[0]).trim();
+                Bundle heard=new Bundle();
+                heard.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,new ArrayList<>(Collections.singletonList(cumulative)));
+                Shadows.shadowOf(recognizer).triggerOnPartialResults(heard);
+                pump(50);worker(activity);pump(20);
+                assertEquals("One partial locates "+step[0],step[1],field(activity,"voiceAnchorId"));
+                assertSame("Automatic movement keeps the same capture",recognizer,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+                Ayah source=app.content.ayah(step[1]);
+                QuranText text=verse(activity,step[1]);
+                assertEquals(source.arabic,text.getText().toString());
+                SourceText words=new SourceText(source.arabic);
+                int end=step[0].equals("رب العالمين")?3:1;
+                assertEquals(text.utf16OffsetForCodePoint(words.tokens.get(end).start),field(text,"voiceStart"));
+                pump(110);
+            }
+            assertEquals("Q:1:3",field(activity,"voiceCheckpointId"));
+        }
+    }
+
     @Test public void rotationKeepsConfirmedOpticalSourceForTheNextAyah() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity before=openFocusReader(host,55,13);startMicrophone(before);

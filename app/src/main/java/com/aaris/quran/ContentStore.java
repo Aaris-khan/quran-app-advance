@@ -147,6 +147,18 @@ final class ContentStore implements AutoCloseable {
         }
         List<Ayah> result=Collections.unmodifiableList(list);pageCache.put(key,result);return result;
     }
+    /** Canonical ordinals cross page and surah boundaries in either direction. */
+    List<Ayah> recitationWindow(Ayah anchor) {
+        String key="voice:"+anchor.ordinal;
+        List<Ayah> cached=pageCache.get(key);if(cached!=null)return cached;
+        int from=Math.max(0,anchor.ordinal-VoiceFollowTracker.LOCAL_RETURN_RANGE);
+        List<Ayah> rows=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT * FROM ayah WHERE ordinal BETWEEN ? AND ? ORDER BY ordinal",
+                new String[]{""+from,""+(anchor.ordinal+10)})){
+            while(c.moveToNext()){Ayah value=ayah(c);rows.add(value);cacheAyah(value);}
+        }
+        List<Ayah> result=Collections.unmodifiableList(rows);pageCache.put(key,result);return result;
+    }
     List<Word> words(String ayahId) {
         if(ayahId==null)return Collections.emptyList();List<Word> cached=wordCache.get(ayahId);if(cached!=null)return cached;
         List<Word> list=new ArrayList<>();

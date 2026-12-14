@@ -13,6 +13,9 @@ public final class VoiceDispatchQueue {
     public static final long PARTIAL_SETTLE_MS = 120;
     public static final long MAX_PARTIAL_WAIT_MS = 350;
     public static final long MIN_PARTIAL_INTERVAL_MS = 200;
+    // Reader alignment normally stays on a small source window. Coalesce short
+    // bursts without imposing the full multilingual-search debounce on each word.
+    private static final long FOLLOW_SETTLE_MS = 35, FOLLOW_MAX_WAIT_MS = 100, FOLLOW_INTERVAL_MS = 90;
     public static final int MAX_PENDING_FOLLOW_FINALS = 3;
 
     public static final class Ticket {
@@ -34,6 +37,7 @@ public final class VoiceDispatchQueue {
     private final int maxHypotheses;
     private final List<PendingFinal> followFinals = new ArrayList<>(MAX_PENDING_FOLLOW_FINALS);
     private VoiceTranscript.Update pending;
+    private boolean readerPartial;
     private Ticket active;
     private String pendingKey = "", latestKey = "", lastIssuedKey = "";
     private long sequence, newestRevision = -1, firstPendingAt, lastChangedAt;
@@ -70,7 +74,7 @@ public final class VoiceDispatchQueue {
             clearPending();
             return false;
         }
-        setPending(update, key, now);
+        setPending(update, key, now, false);
         return true;
     }
 
@@ -100,14 +104,15 @@ public final class VoiceDispatchQueue {
             // next endpoint's previous-final identity. Missing proof still causes abstention.
             return true;
         }
-        setPending(update, key, now);
+        setPending(update, key, now, true);
         return true;
     }
 
-    private void setPending(VoiceTranscript.Update update, String key, long now) {
+    private void setPending(VoiceTranscript.Update update, String key, long now, boolean following) {
         if (pending == null) firstPendingAt = now;
         if (!key.equals(pendingKey)) lastChangedAt = now;
         pending = update; pendingKey = key;
+        readerPartial = following && Arabic.hasArabic(update.primaryContextHypotheses.get(0));
     }
 
     /** Start at most one due job. Final text is eligible immediately once the active job ends. */
@@ -149,8 +154,10 @@ public final class VoiceDispatchQueue {
         if (!followFinals.isEmpty()) return 0;
         if (pending == null) return Long.MAX_VALUE;
         if (pending.isFinal) return 0;
-        long due = Math.min(deadline(lastChangedAt, PARTIAL_SETTLE_MS), deadline(firstPendingAt, MAX_PARTIAL_WAIT_MS));
-        if (lastIssuedAt != Long.MIN_VALUE) due = Math.max(due, deadline(lastIssuedAt, MIN_PARTIAL_INTERVAL_MS));
+        long due = Math.min(deadline(lastChangedAt, readerPartial ? FOLLOW_SETTLE_MS : PARTIAL_SETTLE_MS),
+                deadline(firstPendingAt, readerPartial ? FOLLOW_MAX_WAIT_MS : MAX_PARTIAL_WAIT_MS));
+        if (lastIssuedAt != Long.MIN_VALUE)
+            due = Math.max(due, deadline(lastIssuedAt, readerPartial ? FOLLOW_INTERVAL_MS : MIN_PARTIAL_INTERVAL_MS));
         return due <= now ? 0 : due - now;
     }
 

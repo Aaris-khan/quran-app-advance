@@ -15,9 +15,37 @@ public final class RecitationSearchChecks {
         translationCrowding();
         sourceEvidence();
         shortTranspositionsNeedLiteralAdjacentContext();
+        contextualSpellingBoundaries();
         lightweightBuilder();
         cancellationAndIsolation();
         return checks;
+    }
+    private static void contextualSpellingBoundaries(){
+        SearchEngine engine=new SearchEngine(Arrays.asList(
+            document(1,"الرَّحْمَٰنِ الرَّحِيمِ","most merciful"),
+            document(2,"الرحمن فاصل الرحيم","most deeply merciful"),
+            document(3,"الرحيم الرحمن","merciful most"),
+            SearchEngine.Document.withHintFields(document(4,"مصدر مستقل","").ayah,Arrays.asList(
+                SearchEngine.HintField.source("most"),SearchEngine.HintField.source("merciful")),""),
+            SearchEngine.Document.withHintFields(document(5,"مصدر مستقل","").ayah,Collections.singletonList(
+                SearchEngine.HintField.generated("most merciful")),"")));
+        for(String query:Arrays.asList("الرحمن الحرييم","most mecrful")){
+            SearchEngine.Response response=engine.search(query,10);
+            check(response.results.size()==1&&response.results.get(0).ayah.number==1,
+                "A two-edit repair needs a contiguous original field in query order: "+query);
+            TextMatch match=response.results.get(0).match;
+            check(!match.phrase&&match.exact==1&&match.matched==2,"Recovery never receives literal credit");
+        }
+        for(String query:Arrays.asList("لا الرحمن الحرييم","الرحمن الحرييم الحرييم",
+                "not most mecrful","most mec2ful","mecrful","الرحمن الـحرييm"))
+            check(engine.search(query,10).results.isEmpty(),"No contextual spelling license: "+query);
+        check(engine.searchRecitation("الرحمن الحرييم",10).results.isEmpty(),
+            "General spelling discoveries cannot drive recitation following");
+        check(MeaningSearch.topicRepairs("namza",Arrays.asList("namza","sabr")).contains("नमाज"),
+            "A typo can recover an established query spelling in another script");
+        for(String term:Arrays.asList("नहीं","nahi","nahin","nam2z","prayer"))
+            check(MeaningSearch.topicRepairs(term,Arrays.asList(term,"sabr")).isEmpty(),
+                "Known topics, numbers and negatives are never guessed: "+term);
     }
     private static void shortTranspositionsNeedLiteralAdjacentContext(){
         SearchEngine engine=new SearchEngine(Arrays.asList(
