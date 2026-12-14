@@ -43,6 +43,7 @@ public final class LiveReadingChecks {
         bidirectionalReading();
         slowAndAmbiguousReading();
         continuedReading();
+        sharedEnding();
         uniqueSourcePosition();
         dispatchAndPace();
         return checks;
@@ -119,6 +120,30 @@ public final class LiveReadingChecks {
         nearMiss.hear(1, 0, false, THIRD.arabic);
         nearMiss.speech.accept(1, Collections.singletonList(THIRD.arabic + " لا"), true, 50);
         check(nearMiss.hear(2, 100, true, SECOND.arabic) == null, "Corrected prior primary invalidates a restart");
+    }
+
+    private static void sharedEnding() {
+        Ayah opening = new Ayah(114, 1, "بسم الله الرحمن الرحيم قل أعوذ برب الناس", "fixture", 6230);
+        Ayah second = new Ayah(114, 2, "ملك الناس", "fixture", 6231);
+        Ayah third = new Ayah(114, 3, "إله الناس", "fixture", 6232);
+        VoiceTranscript speech = new VoiceTranscript();
+        VoiceFollowTracker tracker = new VoiceFollowTracker();
+        List<Ayah> page = Arrays.asList(opening, second, third);
+        Ayah current = opening;
+        for (Ayah expected : page) {
+            List<String> spoken = expected == opening ? Collections.singletonList(opening.arabic)
+                    : Arrays.asList(expected.arabic, "صوت الناس");
+            VoiceTranscript.Update update = speech.accept(expected.number, spoken, true, expected.number * 1500L);
+            List<String> phrases = new ArrayList<>();
+            for (String alternative : update.primaryContextHypotheses)
+                phrases.add(VoiceTranscript.trailingQuery(alternative, 10));
+            Map<String, VoiceFollowTracker.Candidate> local = new LinkedHashMap<>();
+            tracker.addLocalCandidates(local, page, phrases, update, current.id, current.ordinal);
+            VoiceFollowTracker.Candidate result = tracker.update(new ArrayList<>(local.values()), update,
+                    VoiceFollowTracker.evidenceKey(phrases), current.id, current.ordinal, expected.number * 1500L);
+            check(result != null && expected.id.equals(result.id), "Prior words outvoted the new ending in " + expected.id);
+            current = expected;
+        }
     }
 
     private static void uniqueSourcePosition() {

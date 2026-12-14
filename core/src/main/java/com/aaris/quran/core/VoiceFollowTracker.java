@@ -290,6 +290,7 @@ public final class VoiceFollowTracker {
         reconcileCompletion(update);
         List<List<String>> queries = new ArrayList<>();
         for (String phrase : phrases) queries.add(TextMatch.tokens(phrase));
+        alignFreshSpeech(queries, nearby, update, currentId, ordinal);
         List<String> wholePrimary = wholePrimaryTokens(update);
         String primary = update.utteranceHypotheses.get(0);
         String witness = primaryWitness(update, currentId, ordinal, primary);
@@ -347,6 +348,66 @@ public final class VoiceFollowTracker {
                     && candidate.match.coverage >= .75) anchored = true;
         }
         return anchored;
+    }
+
+    // A rolling tail can give a completed ayah more votes than the new words
+    // when successive ayahs share an ending (114:1–3). Only strip a boundary
+    // proven on the real primary. Keep all other alternatives as competitors.
+    private void alignFreshSpeech(List<List<String>> queries, List<Ayah> nearby, VoiceTranscript.Update update,
+                                  String currentId, int ordinal) {
+        if (queries.isEmpty() || ordinal < 0 || update.primaryTextTruncated || update.previousPrimaryTextTruncated) return;
+        for (Ayah next : nearby) {
+            if (next.ordinal != ordinal + 1) continue;
+            String primary = update.utteranceHypotheses.get(0);
+            SourceContext base = nextSource(next.id, next.ordinal, currentId, ordinal)
+                    ? continuationBase(next.id, update) : null;
+            String witness = base == null ? null : continuationText(base, next.id, update, primary);
+            List<String> words = TextMatch.tokens(witness == null ? primary : witness);
+            if (words.size() < 2 || words.size() > VoiceTranscript.DISPLAY_TOKENS || !literalPrefix(prepare(next), words)) return;
+            if (witness == null && !verifiedSequence(nearby, update, currentId, ordinal, words, queries.get(0))) return;
+            queries.set(0, words);
+            // Competing hypotheses must not get extra votes for the same old
+            // words either. Only shorten an independently paired alternative.
+            for (int i = 1; i < queries.size() && i < update.utteranceHypotheses.size(); i++) {
+                String alternative = update.utteranceHypotheses.get(i);
+                if (i >= update.primaryContextHypotheses.size() || !queries.get(i).equals(TextMatch.tokens(
+                        VoiceTranscript.trailingQuery(update.primaryContextHypotheses.get(i), 10)))) continue;
+                String rest = witness == null ? null : continuationText(base, next.id, update, alternative);
+                List<String> variant = TextMatch.tokens(rest == null ? alternative : rest);
+                if (rest != null || verifiedSequence(nearby, update, currentId, ordinal, variant, queries.get(i)))
+                    queries.set(i, variant);
+            }
+            return;
+        }
+    }
+
+    // A long pair of ayahs need not fit in the 24-word search window. For
+    // local scoring, check every word of the active query against the adjacent
+    // original sources. Removing earlier words requires their full previous
+    // endpoint and accepted end. This proof never authorizes a global jump.
+    private boolean verifiedSequence(List<Ayah> nearby, VoiceTranscript.Update update, String currentId,
+                                     int ordinal, List<String> words, List<String> context) {
+        if (!currentId.equals(lastAcceptedId) || lastAcceptedUtterance < 0
+                || update.previousUtteranceId != lastAcceptedUtterance) return false;
+        int remaining = context.size() - words.size();
+        if (remaining <= 0) return context.equals(words.subList(-remaining, words.size()));
+        if (!context.subList(remaining, context.size()).equals(words)) return false;
+        for (int previous = ordinal; remaining > 0 && previous >= ordinal - REVISIT_RADIUS; previous--) {
+            Prepared source = null;
+            for (Ayah ayah : nearby) if (ayah.ordinal == previous) { source = prepare(ayah); break; }
+            if (source == null || source.keys.length == 0) return false;
+            if (previous == ordinal && (lastAcceptedEnd != source.source.tokens.get(source.keys.length - 1).end
+                    || !Arrays.asList(source.keys).equals(TextMatch.tokens(update.previousPrimaryText)))) return false;
+            for (int i = source.keys.length - 1; i >= 0 && remaining > 0; i--)
+                if (!source.keys[i].equals(context.get(--remaining))) return false;
+        }
+        return remaining == 0;
+    }
+
+    private static boolean literalPrefix(Prepared source, List<String> words) {
+        if (words.size() > source.keys.length) return false;
+        for (int i = 0; i < words.size(); i++) if (!words.get(i).equals(source.keys[i])) return false;
+        return true;
     }
 
     /**
@@ -514,7 +575,13 @@ public final class VoiceFollowTracker {
             if (best.isReposition() && best.ordinal == currentOrdinal - 1 && !best.match.wholeSourceKeys.isEmpty()
                     && other.id.startsWith("Q:") && other.match.wholeSourceKeys.isEmpty()
                     && samePassageEvidence(best.match, other.match)) continuityResolves = true;
-            boolean clearEvidence = best.match.tailTokens > other.match.tailTokens
+            // A literal whole successor has stronger evidence than the same
+            // words spread across a longer ayah with intervening words (18:67).
+            boolean wholeNext = distinctEvidenceKey.indexOf('\n') < 0 && continuity(best, currentId, currentOrdinal) == 1
+                    && !best.match.wholeSourceKeys.isEmpty() && best.match.queryTokens == best.match.matched
+                    && other.id.startsWith("Q:") && other.match.density < 1
+                    && best.match.matched == other.match.matched && best.match.exact == other.match.exact;
+            boolean clearEvidence = wholeNext || best.match.tailTokens > other.match.tailTokens
                     || best.match.matched >= other.match.matched + 2
                     || best.match.matched >= other.match.matched && best.match.score - other.match.score >= .12;
             if (!continuityResolves && !clearEvidence) { resetContender(); return null; }
