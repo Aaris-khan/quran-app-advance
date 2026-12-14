@@ -659,6 +659,27 @@ source, range, nonempty-text, authored-meaning and negative assertions. The othe
 four scoped nonliteral methods match their current source fields. These are
 static source checks, not native test results; all methods still run in CI.
 
+The full reader stage in run
+[49206525995](https://github.com/sundamunda299-rok/quran-app-advance/actions/runs/49206525995)
+then passed **337 of 337 methods** across all 70 batches: zero failures, errors
+or skips, exact coverage, unchanged inputs and no receipt problems. Its elapsed
+time was 2,039.970 seconds. The separate Para 1 stage reached its first method
+and reported `NoSuchFieldException: pinned`; its other nine methods did not run.
+The already accepted production commit `6120973b1fcb76fc2991ceeb79922e22b88140dd`,
+which predates this upgrade's baseline, removed that private flag. Both gestures
+retain selection and a hold additionally shows details.
+
+The separate harness now uses the existing full-reader `detailsVisible()` helper
+at all five obsolete reflection sites. Its three exact hold-state assertions and
+neutral-state capture/comparison remain. The helper checks both the explanation
+panel and the details child, preserving the cleared-state behavior as well.
+An independent inventory verified all twelve reflected helper signatures, six
+direct fields and two indirect fields against the current classes. All ten
+methods, assertion-kind counts, gestures and the fixed 5,459 target count remain
+unchanged. This compatibility repair changes no application, source content,
+fixture overlay or full-reader method. The final CI run must still execute and
+pass the complete separate stage.
+
 The final record contains 69 exact successors across 35 sealed fixture files,
 retaining all 6,777 effective cases in those files. Seventeen successors reproduce
 the existing offline contract; the other 52 follow the accepted publication
