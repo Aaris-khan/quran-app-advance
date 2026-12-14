@@ -125,9 +125,62 @@ public final class VoiceFollowChecks {
                 Collections.singletonList("silver morning"), sameAyahRepeated.id, 10, 1200);
         check(laterOccurrence != null && shorterPartial != null && laterOccurrence.match.activeEnd == shorterPartial.match.activeEnd,
                 "A revised shorter partial does not jump back to an earlier equal phrase inside a long ayah");
+        allComparablePassagesRemainAmbiguous();
+        rollingNegationBoundaries();
         singleWordFirstAyahs();
         confirmedAyahBoundaries();
         return checks;
+    }
+
+    private static void rollingNegationBoundaries() {
+        String source="alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima "
+                +"mike november oscar papa quebec romeo sierra tango uniform victor whiskey zulu";
+        check(TextMatch.tokens(source).size()==VoiceTranscript.SEARCH_TOKENS,"The regression reaches the actual rolling-window boundary");
+        VoiceTranscript transcript=new VoiceTranscript();
+        VoiceTranscript.Update heard=transcript.accept(1,Collections.singletonList("not "+source),true,0);
+        check(heard.primaryContextHypotheses.get(0).equals("not "+source),
+                "The transcript owner has already retained the adjacent negative");
+        check(VoiceFollowTracker.sourceMatch(source,heard.primaryContextHypotheses.get(0))==null,
+                "The alignment window must not drop the negative preserved by its transcript owner");
+        VoiceFollowTracker.Match positive=VoiceFollowTracker.sourceMatch(source,source);
+        check(positive!=null&&positive.matched==24&&positive.activeText(source).equals("zulu"),
+                "An ordinary complete twenty-four-word passage keeps its source offsets");
+        String qualified="not "+source;
+        VoiceFollowTracker.Match preserved=VoiceFollowTracker.sourceMatch(qualified,qualified);
+        check(preserved!=null&&preserved.matched==25&&preserved.activeText(qualified).equals("zulu"),
+                "A source-attested adjacent negative can extend the bounded alignment by its own token");
+        for(String negative:Arrays.asList("لا","ولا","نہیں","नहीं"))
+            check(VoiceFollowTracker.sourceMatch(source,negative+" "+source)==null,
+                "Multilingual explicit negative context cannot disappear at the alignment boundary: "+negative);
+        check(VoiceFollowTracker.sourceMatch(source,"not never "+source)==null,
+                "A consecutive protected-negative run is retained together");
+        check(VoiceFollowTracker.sourceMatch(source,"not ".repeat(1000)+source)==null,
+                "An over-budget negative run abstains without creating an unbounded alignment matrix");
+    }
+
+    private static void allComparablePassagesRemainAmbiguous() {
+        Ayah current=new Ayah(2,20,"distinctive silver today morning","fixture",27);
+        Ayah repeated=new Ayah(2,10,current.arabic,"fixture",17);
+        Ayah competing=new Ayah(2,15,"distinctive silver later morning","fixture",22);
+        String phrase="distinctive silver morning";
+        VoiceFollowTracker.Match first=VoiceFollowTracker.sourceMatch(current.arabic,phrase);
+        VoiceFollowTracker.Match alternative=VoiceFollowTracker.sourceMatch(competing.arabic,phrase);
+        check(first!=null&&alternative!=null&&first.score==alternative.score
+                &&!first.sourceFingerprint.equals(alternative.sourceFingerprint),
+                "Two different original passages have equal observed-word evidence");
+        List<Ayah> sources=Arrays.asList(current,repeated,competing);
+        for(int a=0;a<3;a++)for(int b=0;b<3;b++)if(a!=b){
+            int c=3-a-b;
+            VoiceFollowTracker tracker=new VoiceFollowTracker();
+            check(tracker.observe(Arrays.asList(sources.get(a),sources.get(b),sources.get(c)),
+                    Collections.singletonList(phrase),current.id,current.ordinal,1000)==null,
+                    "A repeated-text continuity tie cannot hide another equally supported passage; ordering "+a+b+c);
+        }
+        VoiceFollowTracker unambiguous=new VoiceFollowTracker();
+        VoiceFollowTracker.Candidate accepted=unambiguous.observe(Arrays.asList(repeated,current),
+                Collections.singletonList(phrase),current.id,current.ordinal,1000);
+        check(accepted!=null&&accepted.id.equals(current.id),
+                "With no competing passage, the current occurrence still resolves a repeated-text tie");
     }
 
     private static void singleWordFirstAyahs() {

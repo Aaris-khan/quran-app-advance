@@ -64,10 +64,11 @@ public final class PersistentVoiceController implements AutoCloseable {
     private boolean allowSystemProvider, requestedAutoSwitch, automaticDisabled;
     private boolean forceSystemProvider, preferPhone, basicRequest, onDevice, capabilityChecked, listeningStarted;
     private String requestLanguage;
-    private boolean speechObserved, stopRequested;
+    private boolean speechObserved, stopRequested, requestHasOptionalExtras;
     private int onDeviceServiceFailures;
     private List<String> installedLanguages = Collections.emptyList();
     private List<String> biasingPhrases = Collections.emptyList();
+    private List<String> requestBiasingPhrases = Collections.emptyList();
     private long utteranceSequence, currentUtterance, lastLevelAt, lastSpeechProgressAt;
 
     public PersistentVoiceController(Context context, Listener listener) {
@@ -141,8 +142,12 @@ public final class PersistentVoiceController implements AutoCloseable {
         transcript.discardPartial(currentUtterance);
         listener.onLevel(0f);
         if (!policy.isEnabled()) return;
-        if (foreground) beginRequest();
-        else changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
+        if (foreground) {
+            if (policy.nextStartAt() > now()) {
+                changeState(State.RETRYING, "Speech provider is recovering. Microphone will retry shortly…");
+                scheduleNext();
+            } else beginRequest();
+        } else changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
     }
 
     public boolean isEnabled() { return policy.isEnabled(); }
@@ -172,6 +177,10 @@ public final class PersistentVoiceController implements AutoCloseable {
         currentUtterance = ++utteranceSequence;
         listeningStarted = false;
         speechObserved = stopRequested = false;
+        // setBiasingPhrases replaces an immutable list. The capability probe, live
+        // request and error recovery must all describe this request's snapshot.
+        requestBiasingPhrases = biasingPhrases;
+        requestHasOptionalExtras = false;
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             unavailable(epoch, request, "Microphone permission is required. Tap the microphone to allow it.");
             return;
@@ -179,10 +188,17 @@ public final class PersistentVoiceController implements AutoCloseable {
         try {
             boolean nextOnDevice = !forceSystemProvider && Build.VERSION.SDK_INT >= 31
                     && SpeechRecognizer.isOnDeviceRecognitionAvailable(context);
-            if (recognizer != null && onDevice != nextOnDevice) {
+            if (onDevice != nextOnDevice) {
+                // A lifecycle pause may already have released the old instance.
+                // Its language model and optional-feature knowledge still belong
+                // to that provider and must not leak into the replacement.
                 releaseRecognizer();
                 capabilityChecked = false;
                 installedLanguages = Collections.emptyList();
+                requestLanguage = languageTag;
+                detectedLanguage = "";
+                basicRequest = automaticDisabled = false;
+                onDeviceServiceFailures = 0;
             }
             onDevice = nextOnDevice;
             if (!onDevice && !allowSystemProvider) {
@@ -221,6 +237,7 @@ public final class PersistentVoiceController implements AutoCloseable {
     }
 
     private Intent recognitionIntent() {
+        requestHasOptionalExtras = false;
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, requestLanguage)
@@ -229,11 +246,13 @@ public final class PersistentVoiceController implements AutoCloseable {
         // Do not use enormous silence durations: providers may ignore them or delay finals.
         if (onDevice) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         if (basicRequest) return intent;
-        if (Build.VERSION.SDK_INT >= 33 && !biasingPhrases.isEmpty()) {
+        if (Build.VERSION.SDK_INT >= 33 && !requestBiasingPhrases.isEmpty()) {
             // This is only a provider hint, never an instruction to replace its transcript.
-            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(biasingPhrases));
+            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(requestBiasingPhrases));
+            requestHasOptionalExtras = true;
         }
         if (Build.VERSION.SDK_INT >= 34 && requestedAutoSwitch && !automaticDisabled) {
+            requestHasOptionalExtras = true;
             intent.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true);
             ArrayList<String> allowed = new ArrayList<>();
             Collections.addAll(allowed, "ar", "hi-IN", "ur", "en-IN", "en-US");
@@ -389,7 +408,8 @@ public final class PersistentVoiceController implements AutoCloseable {
     }
 
     private void scheduleNext() {
-        if (!policy.isEnabled() || !policy.isForeground() || policy.isClosed()) return;
+        if (!policy.isEnabled() || !policy.isForeground() || policy.isClosed()
+                || policy.activeRequest() != 0 || policy.nextStartAt() == Long.MAX_VALUE) return;
         if (retry != null) main.removeCallbacks(retry);
         long epoch = policy.epoch();
         retry = () -> {
@@ -504,8 +524,7 @@ public final class PersistentVoiceController implements AutoCloseable {
                 finish(epoch, request, VoiceSessionPolicy.End.NO_MATCH, "No words recognized. Check the voice language.");
             } else if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
                 finish(epoch, request, VoiceSessionPolicy.End.RATE_LIMIT, "Speech provider is busy. Microphone will retry shortly…");
-            } else if (error == SpeechRecognizer.ERROR_CLIENT && !basicRequest
-                    && Build.VERSION.SDK_INT >= 33 && (!biasingPhrases.isEmpty() || requestedAutoSwitch)) {
+            } else if (error == SpeechRecognizer.ERROR_CLIENT && !basicRequest && requestHasOptionalExtras) {
                 // Some engines reject optional extras even after reporting support.
                 basicRequest = automaticDisabled = capabilityChecked = true;
                 switchBackend(epoch, request, "Retrying with basic speech recognition…");

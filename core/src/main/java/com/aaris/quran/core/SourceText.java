@@ -25,7 +25,9 @@ public final class SourceText {
         for(int offset=0;offset<=original.length();) {
             int cp=offset==original.length()?-1:original.codePointAt(offset);
             int type=cp<0?-1:Character.getType(cp);
-            boolean part=cp>=0&&(Arabic.searchMark(cp)||Character.isLetterOrDigit(cp)||
+            // Search shadows remove invisible joining/bidi controls without inserting a
+            // word break. Preserve those characters inside the same original source span.
+            boolean part=cp>=0&&(Arabic.searchMark(cp)||type==Character.FORMAT||Character.isLetterOrDigit(cp)||
                 type==Character.NON_SPACING_MARK||type==Character.COMBINING_SPACING_MARK);
             if(part&&start<0){start=offset;startCp=cpIndex;}
             if(!part&&start>=0) {

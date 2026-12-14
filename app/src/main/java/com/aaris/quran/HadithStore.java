@@ -347,12 +347,12 @@ final class HadithStore implements AutoCloseable {
     private final LinkedHashMap<String,CachedSearch> cachedText=new LinkedHashMap<>(4,.75f,true);
     private int cachedHits;
     private long cachedCharacters;
-    private synchronized SearchPage cachedPage(String query,int candidateLimit){
-        CachedSearch cached=cachedText.get(query);
+    private synchronized SearchPage cachedPage(String key,int candidateLimit){
+        CachedSearch cached=cachedText.get(key);
         return cached!=null&&cached.candidateLimit>=candidateLimit?cached.page:null;
     }
-    private synchronized void cachePage(SearchPage page,int candidateLimit){
-        CachedSearch previous=cachedText.get(page.query);
+    private synchronized void cachePage(String key,SearchPage page,int candidateLimit){
+        CachedSearch previous=cachedText.get(key);
         if(previous!=null&&previous.candidateLimit>candidateLimit)return;
         if(page.hits.size()>SEARCH_CACHE_HITS)return;
         long characters=page.query.length();
@@ -365,7 +365,7 @@ final class HadithStore implements AutoCloseable {
         // Oversized input still searches normally; it just cannot pin a large cache in RAM.
         if(characters>SEARCH_CACHE_CHARACTERS)return;
         if(previous!=null){cachedHits-=previous.page.hits.size();cachedCharacters-=previous.characters;}
-        cachedText.put(page.query,new CachedSearch(page,candidateLimit,characters));
+        cachedText.put(key,new CachedSearch(page,candidateLimit,characters));
         cachedHits+=page.hits.size();cachedCharacters+=characters;
         Iterator<CachedSearch> oldest=cachedText.values().iterator();
         while(cachedText.size()>SEARCH_CACHE_QUERIES||cachedHits>SEARCH_CACHE_HITS||cachedCharacters>SEARCH_CACHE_CHARACTERS){
@@ -380,15 +380,27 @@ final class HadithStore implements AutoCloseable {
         return searchPage(query,limit,offset,signal,HadithSearchPlan.CANDIDATE_LIMIT);
     }
     private SearchPage searchPage(String query,int limit,int offset,CancellationSignal signal,int candidateLimit){
+        return searchPage(query,limit,offset,signal,candidateLimit,null);
+    }
+    private SearchPage searchPage(String query,int limit,int offset,CancellationSignal signal,int candidateLimit,HadithQuery probeIntent){
         cancelSearch(signal);
         candidateLimit=Math.max(50,Math.min(HadithSearchPlan.CANDIDATE_LIMIT,candidateLimit));
         String raw=query==null?"":query.trim();int start=Math.max(0,offset),cap=Math.max(1,Math.min(200,limit));
         if(raw.isEmpty()||db==null)return new SearchPage(raw,Collections.emptyList(),0,start);
-        SearchPage cached=cachedPage(raw,candidateLimit);
+        // A generated "1 2 3" is lexical evidence, while typed input can be a spoken
+        // number. Probe display text also cannot identify scope: the global words
+        // "bukhari intentions" and Bukhari-scoped "intentions" display identically.
+        // Length-prefix the nullable collection so every semantic tuple stays distinct.
+        String collection=probeIntent==null?null:probeIntent.collectionId;
+        String cacheKey=probeIntent==null?"typed:"+raw:
+            "probe:"+(collection==null?-1:collection.length())+":"+(collection==null?"":collection)
+                +":"+(probeIntent.sahihCollections?"1:":"0:")+probeIntent.text;
+        SearchPage cached=cachedPage(cacheKey,candidateLimit);
         // An interrupted/interleaved 400-candidate recall probe must not truncate a later
         // ordinary 1200-candidate request for the same words. A larger completed cache is safe.
         if(cached!=null)return slice(cached,cap,start);
-        HadithQuery intent=HadithQuery.parse(raw,collectionAliases);
+        HadithQuery intent=probeIntent==null?HadithQuery.parse(raw,collectionAliases):probeIntent;
+        if(intent.invalidReference)return new SearchPage(raw,Collections.emptyList(),0,start);
         if(intent.isReference()||intent.raw.startsWith("H:")||intent.isCollectionBrowse())
             return referencePage(intent,cap,start,signal);
         List<String> terms=TextMatch.tokens(intent.text);
@@ -403,7 +415,7 @@ final class HadithStore implements AutoCloseable {
             if(literal!=null)return literal;
         }
         HadithRecallQuery.Plan recallPlan=HadithRecallQuery.plan(intent.text);
-        if(recallPlan.segmented)return recallSearchPage(raw,intent,recallPlan,cap,start,signal);
+        if(recallPlan.segmented)return recallSearchPage(cacheKey,raw,intent,recallPlan,cap,start,signal);
         // A phrase lookup can return the first page immediately, even for very common words.
         // Count and pagination remain in SQLite; Java never materializes the entire match set.
         HadithSearchPlan phrase=HadithSearchPlan.phrase(intent);int exact;
@@ -460,7 +472,7 @@ final class HadithStore implements AutoCloseable {
         }
         cancelSearch(signal);matches.sort(ORDER);
         SearchPage complete=new SearchPage(raw,Collections.unmodifiableList(matches),matches.size(),0,scanned>candidateLimit||!spacing.forms.isEmpty());
-        cachePage(complete,candidateLimit);return slice(complete,cap,start);
+        cachePage(cacheKey,complete,candidateLimit);return slice(complete,cap,start);
     }
     private static final class SpacingPlan {
         final List<String> forms;final Map<String,Integer> vocabulary;final boolean guarded;
@@ -597,7 +609,7 @@ final class HadithStore implements AutoCloseable {
         cancelSearch(signal);
         return new SearchPage(raw,hits,total,offset,false,offset+Math.min(cap,Math.max(0,total-offset)));
     }
-    private SearchPage recallSearchPage(String raw,HadithQuery intent,HadithRecallQuery.Plan plan,int cap,int offset,CancellationSignal signal){
+    private SearchPage recallSearchPage(String cacheKey,String raw,HadithQuery intent,HadithRecallQuery.Plan plan,int cap,int offset,CancellationSignal signal){
         LinkedHashMap<String,Hit> best=new LinkedHashMap<>();
         Map<String,Integer> support=new HashMap<>();Map<String,Double> fusion=new HashMap<>();
         boolean limited=plan.sourceWindows>plan.probes.size();
@@ -606,9 +618,10 @@ final class HadithStore implements AutoCloseable {
         if(!globalProbe.isEmpty()&&!probes.contains(globalProbe))probes.add(globalProbe);
         for(String probe:probes){
             cancelSearch(signal);
-            String scoped=intent.collectionId!=null?intent.collectionId+" "+probe:
-                intent.sahihCollections?"sahih "+probe:probe;
-            SearchPage page=searchPage(scoped,120,0,signal,RECALL_CANDIDATE_LIMIT);
+            // A selected window is text from the original query, not a fresh user command.
+            // In particular, rare numeric anchors must not turn into Hadith number lookups.
+            HadithQuery lexical=intent.textProbe(probe);
+            SearchPage page=searchPage(lexical.raw,120,0,signal,RECALL_CANDIDATE_LIMIT,lexical);
             limited|=page.limited||page.total>page.hits.size();
             HashSet<String> counted=new HashSet<>();int rank=0;
             for(Hit hit:page.hits){
@@ -631,7 +644,7 @@ final class HadithStore implements AutoCloseable {
             return a.record.id.compareTo(b.record.id);
         });
         SearchPage complete=new SearchPage(raw,Collections.unmodifiableList(merged),merged.size(),0,limited);
-        cachePage(complete,HadithSearchPlan.CANDIDATE_LIMIT);return slice(complete,cap,offset);
+        cachePage(cacheKey,complete,HadithSearchPlan.CANDIDATE_LIMIT);return slice(complete,cap,offset);
     }
 
     /**

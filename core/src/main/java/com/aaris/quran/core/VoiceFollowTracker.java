@@ -192,23 +192,30 @@ public final class VoiceFollowTracker {
         }
         candidates.sort((a, b) -> {
             int evidence = compareEvidence(a.match, b.match);
-            if (samePassageEvidence(a.match, b.match)) {
-                int nearby = Integer.compare(continuity(a, currentId, currentOrdinal), continuity(b, currentId, currentOrdinal));
-                if (nearby != 0) return nearby;
-            }
             if (evidence != 0) return evidence;
             return a.id.compareTo(b.id);
         });
         if (candidates.isEmpty()) { resetContender(); return null; }
         Candidate best = candidates.get(0);
-        if (candidates.size() > 1) {
-            Candidate second = candidates.get(1);
-            boolean continuityResolves = samePassageEvidence(best.match, second.match)
-                    && continuity(best, currentId, currentOrdinal) < continuity(second, currentId, currentOrdinal)
+        // Continuity is only a tie-break within the same observed passage. Mixing
+        // this pair-dependent preference into the sort comparator is non-transitive
+        // when a third, different passage has equal evidence.
+        for (Candidate candidate : candidates) {
+            if (compareEvidence(candidate.match, best.match) != 0) break;
+            if (samePassageEvidence(best.match, candidate.match)
+                    && continuity(candidate, currentId, currentOrdinal) < continuity(best, currentId, currentOrdinal))
+                best = candidate;
+        }
+        for (Candidate alternative : candidates) {
+            if (alternative == best) continue;
+            // A repeated-source runner-up must not hide another equally supported
+            // passage farther down the list. Every eligible alternative is checked.
+            boolean continuityResolves = samePassageEvidence(best.match, alternative.match)
+                    && continuity(best, currentId, currentOrdinal) < continuity(alternative, currentId, currentOrdinal)
                     && continuity(best, currentId, currentOrdinal) <= 1;
-            boolean clearEvidence = best.match.tailTokens > second.match.tailTokens
-                    || best.match.matched >= second.match.matched + 2
-                    || best.match.matched >= second.match.matched && best.match.score - second.match.score >= .12;
+            boolean clearEvidence = best.match.tailTokens > alternative.match.tailTokens
+                    || best.match.matched >= alternative.match.matched + 2
+                    || best.match.matched >= alternative.match.matched && best.match.score - alternative.match.score >= .12;
             if (!continuityResolves && !clearEvidence) { resetContender(); return null; }
         }
         int nearby = continuity(best, currentId, currentOrdinal);
@@ -358,7 +365,15 @@ public final class VoiceFollowTracker {
         if (original == null || spoken == null || original.isEmpty() || spoken.trim().isEmpty()) return null;
         SourceText source = new SourceText(original);
         List<String> query = new ArrayList<>(TextMatch.tokens(spoken));
-        if (query.size() > MAX_QUERY_TOKENS) query = new ArrayList<>(query.subList(query.size() - MAX_QUERY_TOKENS, query.size()));
+        if (query.size() > MAX_QUERY_TOKENS) {
+            // The transcript deliberately retains adjacent negative context. Do
+            // not silently drop it again when constructing the alignment matrix.
+            // A bounded preceding run may extend the ordinary rolling window;
+            // an excessive run abstains rather than becoming positive evidence.
+            int from = QueryContext.start(query, query.size() - MAX_QUERY_TOKENS, MAX_QUERY_TOKENS);
+            if (from < 0) return null;
+            query = new ArrayList<>(query.subList(from, query.size()));
+        }
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
         String[] keys = new String[n];

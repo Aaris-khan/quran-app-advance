@@ -10,8 +10,13 @@ import com.aaris.quran.core.SearchEngine;
 import com.aaris.quran.core.ExportStaging;
 import org.json.JSONObject;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class QuranApp extends Application {
     private static ExecutorService worker(String name){
@@ -33,6 +38,9 @@ public final class QuranApp extends Application {
     volatile boolean recitationActive,recitationPaused,recitationBuffering;
     volatile int recitationSurah=1,recitationAyah=1;
     volatile String recitationLabel="";
+    private final AtomicLong recitationPlaybackGeneration=new AtomicLong();
+    private final AtomicLong explicitRecitationSequence=new AtomicLong();
+    private final Set<Runnable> explicitRecitationListeners=Collections.newSetFromMap(new IdentityHashMap<>());
     Runnable recitationChanged,hadithChanged,operationChanged,researchPdfChanged,preparedExportChanged,restoreImportChanged;
     final ExecutorService audioWorker=worker("audio");
     final ExecutorService audioStatusWorker=worker("audio-status");
@@ -41,6 +49,7 @@ public final class QuranApp extends Application {
     final AtomicBoolean researchPdfBusy=new AtomicBoolean(false);
     final AtomicBoolean exportPrepareBusy=new AtomicBoolean(false);
     final AtomicBoolean exportWriteBusy=new AtomicBoolean(false);
+    private final AtomicBoolean operationNotificationPending=new AtomicBoolean(false);
     volatile ContentStore content;
     volatile LearningStore learning;
     volatile HadithStore hadith;
@@ -214,10 +223,26 @@ public final class QuranApp extends Application {
     private void warmSearchIndex(){
         try{searchIndex();}catch(CancellationException ignored){}catch(Exception e){android.util.Log.w("AarisSearch","Quran search warm-up failed",e);}
     }
+    long recitationPlaybackGeneration(){return recitationPlaybackGeneration.get();}
+    void cancelPendingRecitationPlayback(){recitationPlaybackGeneration.incrementAndGet();}
+    long explicitRecitationSequence(){return explicitRecitationSequence.get();}
+    void addExplicitRecitationListener(Runnable listener){if(listener!=null)explicitRecitationListeners.add(listener);}
+    void removeExplicitRecitationListener(Runnable listener){explicitRecitationListeners.remove(listener);}
+    void prepareExplicitRecitationPlayback(){
+        // Called synchronously on the main thread only after a service command is accepted.
+        // The sequence also fences retained microphone intent while no Activity is attached.
+        explicitRecitationSequence.incrementAndGet();
+        // Multiple tasks/windows can retain live Activities. Playback must revoke all of
+        // their capture/preview intent, including a paused screen that may resume later.
+        for(Runnable current:new ArrayList<>(explicitRecitationListeners))current.run();
+    }
     void notifyOperationChanged(){
         if(Looper.myLooper()==Looper.getMainLooper()){
             Runnable current=operationChanged;if(current!=null)current.run();
-        }else main.post(()->{Runnable current=operationChanged;if(current!=null)current.run();});
+        }else if(operationNotificationPending.compareAndSet(false,true))main.post(()->{
+            operationNotificationPending.set(false);
+            Runnable current=operationChanged;if(current!=null)current.run();
+        });
     }
     void ready(Runnable callback){
         if(callback==null)return;

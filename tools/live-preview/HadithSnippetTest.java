@@ -2,6 +2,7 @@ package com.aaris.quran;
 
 import static org.junit.Assert.*;
 import android.os.Looper;
+import android.app.Dialog;
 import android.text.Layout;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
@@ -21,9 +22,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.junit.Test;
+import org.junit.After;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
@@ -41,6 +45,25 @@ import org.robolectric.annotation.LooperMode;
 @LooperMode(LooperMode.Mode.PAUSED)
 public final class HadithSnippetTest {
     private static final String QUERY="الأعمال بالنيات";
+
+    @After public void closeTestApplication() throws Exception {
+        if(!(RuntimeEnvironment.getApplication() instanceof QuranApp))return;
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        app.main.removeCallbacksAndMessages(null);
+        for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+            field.setAccessible(true);((ExecutorService)field.get(app)).shutdownNow();
+        }
+        for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+            field.setAccessible(true);assertTrue("Test-owned worker stopped: "+field.getName(),((ExecutorService)field.get(app)).awaitTermination(15,TimeUnit.SECONDS));
+        }
+        if(app.audio!=null)app.audio.close();
+        if(app.hadith!=null)app.hadith.close();if(app.translations!=null)app.translations.close();
+        if(app.content!=null)app.content.close();if(app.learning!=null)app.learning.close();app.search=null;
+        // Each isolated Application owns its copied pack and native SQLite handles.
+        try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.walk(app.getFilesDir().toPath())){
+            for(java.nio.file.Path path:(Iterable<java.nio.file.Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)java.nio.file.Files.deleteIfExists(path);
+        }
+    }
 
     @Test public void lateMatnAndReorderedWordsUseTheSameOriginalCompactExcerpt(){
         String original="حَدَّثَنَا "+"رَاوٍ ".repeat(30)+"قَالَ 😀 إِنَّمَا الْأَعْمَالُ، بِالنِّيَّاتِ؛ وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى ثُمَّ خَاتِمَةٌ طَوِيلَةٌ";
@@ -78,6 +101,30 @@ public final class HadithSnippetTest {
         CharSequence marked=SearchHighlights.marked(fallback,"not-in-this-source",0xffdaf0dc);
         assertEquals(fallback,marked.toString());
         assertFalse("No translated or fuzzy offset is invented",marked instanceof Spanned);
+    }
+
+    @Test public void archivedJoinerKeepsOneSourceWordAndExactPhraseHighlights() throws Exception {
+        QuranApp app=readyApp();
+        HadithStore.Record record=app.hadith.record("H:hadeethenc:official:4826");
+        assertNotNull("The archived source fixture is installed",record);
+        String original=record.arabic,word="وَبِحَ\u200dمْدِكَ";
+        assertTrue("The source includes its original joining control",original.contains(word));
+        String query="سبحانك اللهم وبحمدك استغفرك";
+        CharSequence marked=SearchHighlights.marked(original,query,0xffdaf0dc,true);
+        assertEquals("Highlighting preserves every original source character",original,marked.toString());
+        assertTrue("The visible phrase is one contiguous witness despite its invisible joiner",marked instanceof Spanned);
+        Spanned spans=(Spanned)marked;
+        BackgroundColorSpan[] highlights=spans.getSpans(0,spans.length(),BackgroundColorSpan.class);
+        assertEquals(4,highlights.length);boolean joined=false;
+        for(BackgroundColorSpan span:highlights){
+            String source=marked.subSequence(spans.getSpanStart(span),spans.getSpanEnd(span)).toString();
+            if(source.equals(word))joined=true;
+        }
+        assertTrue("One source word has one whole-word highlight including its original joiner",joined);
+        CharSequence preview=SearchHighlights.preview(original,query,0xffdaf0dc,true);
+        assertTrue(preview instanceof Spanned);assertTrue(preview.toString().contains(word));
+        assertTrue(original.contains(core(preview.toString())));
+        assertEquals(original,app.hadith.record(record.id).arabic);
     }
 
     @Test @Config(application=android.app.Application.class)
@@ -165,6 +212,46 @@ public final class HadithSnippetTest {
             },30);pump(30);
             assertEquals("Opening a result shows the complete archived source",untouched,((TextView)field(activity,"hadithVoiceText")).getText().toString());
             assertEquals("Preview and paint never modify the database record",untouched,app.hadith.record(record.id).arabic);
+        }
+    }
+
+    @Test public void canceledSourceRequestCannotHighlightAnUnrelatedLaterRecord() throws Exception {
+        QuranApp app=readyApp();
+        HadithStore.Record first=app.hadith.searchPage("Bukhari 1",1,0).hits.get(0).record;
+        HadithStore.Record other=app.hadith.searchPage("Bukhari 2",1,0).hits.get(0).record;
+        String query="الله";
+        assertTrue(TextMatch.tokens(first.arabic).contains(query));
+        assertTrue("The second source deliberately shares the stale query word",TextMatch.tokens(other.arabic).contains(query));
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            CountDownLatch started=new CountDownLatch(1),release=new CountDownLatch(1);
+            app.hadithBrowseWorker.submit(()->{
+                started.countDown();
+                try{release.await(30,TimeUnit.SECONDS);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+            });
+            View firstCard;
+            try{
+                assertTrue("The source worker is held before either record request",started.await(5,TimeUnit.SECONDS));
+                Class<?> metadata=Class.forName("com.aaris.quran.MainActivity$HadithCardMeta");
+                Method card=MainActivity.class.getDeclaredMethod("hadithResultCard",LinearLayout.class,HadithStore.Record.class,metadata,String.class);
+                card.setAccessible(true);LinearLayout parent=new LinearLayout(activity);
+                card.invoke(activity,parent,first,null,query);firstCard=parent.getChildAt(0);
+                assertTrue(firstCard.performClick());
+                Dialog loading=(Dialog)field(activity,"activeDialog");assertNotNull(loading);assertTrue(loading.isShowing());
+                loading.cancel();pump(30);
+                Method open=MainActivity.class.getDeclaredMethod("hadithRecord",String.class);open.setAccessible(true);
+                open.invoke(activity,other.id);
+            }finally{release.countDown();}
+            await(()->showingRecord(activity,other.id),30);pump(60);
+            CharSequence unrelated=((TextView)field(activity,"hadithVoiceText")).getText();
+            assertEquals("The second source remains the complete archived record",other.arabic,unrelated.toString());
+            int stale=unrelated instanceof Spanned?((Spanned)unrelated).getSpans(0,unrelated.length(),BackgroundColorSpan.class).length:0;
+            assertEquals("A canceled request cannot paint its query on a later library/shortcut record",0,stale);
+
+            assertTrue(firstCard.performClick());await(()->showingRecord(activity,first.id),30);pump(60);
+            CharSequence original=((TextView)field(activity,"hadithVoiceText")).getText();
+            assertEquals(first.arabic,original.toString());
+            assertSourceHighlights(original,query,1);
         }
     }
 
@@ -264,6 +351,7 @@ public final class HadithSnippetTest {
     }
     private static void openSearch(MainActivity activity)throws Exception{Method method=MainActivity.class.getDeclaredMethod("searchScreen");method.setAccessible(true);method.invoke(activity);}
     private static boolean rendered(MainActivity activity,String query){try{return query.equals(field(activity,"renderedSearchQuery"))&&field(activity,"searchCancellation")==null;}catch(Exception e){throw new AssertionError(e);}}
+    private static boolean showingRecord(MainActivity activity,String id){try{HadithStore.Record record=(HadithStore.Record)field(activity,"voiceHadithRecord");return record!=null&&id.equals(record.id);}catch(Exception e){throw new AssertionError(e);}}
     private static View findDescription(View view,String description){if(description.contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){View found=findDescription(((ViewGroup)view).getChildAt(i),description);if(found!=null)return found;}return null;}
     private static void assertSourceHighlights(CharSequence text,String evidence,int minimum){
         assertTrue("Attested spacing evidence is highlighted",text instanceof Spanned);Spanned marked=(Spanned)text;

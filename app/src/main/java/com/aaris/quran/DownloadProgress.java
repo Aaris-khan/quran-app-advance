@@ -1,0 +1,79 @@
+package com.aaris.quran;
+
+import java.util.Locale;
+
+/** One immutable observation of an explicit audio download, safe to read from the UI. */
+final class DownloadProgress {
+    enum Phase { IDLE, CHECKING, CONNECTING, DOWNLOADING, VERIFYING, RETRYING, PAUSING, PAUSED, FAILED, COMPLETE }
+    static final DownloadProgress IDLE=new DownloadProgress(Phase.IDLE,"",0,-1,0,0,"",true,"");
+    final Phase phase;
+    final String title,message,itemName;
+    final long bytesDone,bytesTotal;
+    final int itemsDone,itemsTotal;
+    // Word packs have a pinned total byte size. A reciter's batch total is known only in ayahs;
+    // its byte counters describe the current ayah, never an invented size for the entire batch.
+    final boolean byteBased;
+
+    DownloadProgress(Phase phase,String title,long bytesDone,long bytesTotal,int itemsDone,int itemsTotal,
+                     String itemName,boolean byteBased,String message){
+        this.phase=phase;this.title=title==null?"":title;this.message=message==null?"":message;
+        this.bytesTotal=bytesTotal>0?bytesTotal:-1;
+        this.bytesDone=Math.max(0,bytesDone);
+        this.itemsTotal=Math.max(0,itemsTotal);
+        this.itemsDone=Math.max(0,Math.min(itemsDone,this.itemsTotal));
+        this.itemName=itemName==null?"":itemName;this.byteBased=byteBased;
+    }
+    DownloadProgress phase(Phase phase,String message){
+        return new DownloadProgress(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,byteBased,message);
+    }
+    int percent(){
+        if(phase==Phase.COMPLETE)return 100;
+        double fraction;
+        if(byteBased){
+            if(bytesTotal<=0)return -1;
+            fraction=(double)bytesDone/bytesTotal;
+        }else{
+            if(itemsTotal<=0)return -1;
+            double current=bytesTotal>0?Math.min(1d,(double)bytesDone/bytesTotal):0d;
+            fraction=(itemsDone+current)/itemsTotal;
+        }
+        // Receiving the last byte is not success: validation and installation must finish first.
+        return Math.max(0,Math.min(99,(int)Math.floor(fraction*100d)));
+    }
+    boolean resumable(){return phase==Phase.PAUSED||phase==Phase.FAILED;}
+    boolean visible(){return phase!=Phase.IDLE;}
+    String summary(){
+        switch(phase){
+            case IDLE:return "";
+            case CHECKING:return "Checking saved audio…";
+            case CONNECTING:return "Connecting…";
+            case VERIFYING:return "Verifying audio…";
+            case RETRYING:return message.isEmpty()?"Reconnecting…":message;
+            case PAUSING:return "Pausing…";
+            case PAUSED:return "Paused · saved progress is kept";
+            case FAILED:return message.isEmpty()?"Download stopped · tap Retry":message;
+            case COMPLETE:return "Downloaded ✓ · ready offline";
+            default:int value=percent();return value<0?"Downloading…":value+"%";
+        }
+    }
+    String detail(){
+        String bytes="";
+        if(bytesTotal>0)bytes=formatBytes(Math.min(bytesDone,bytesTotal))+" / "+formatBytes(bytesTotal);
+        else if(bytesDone>0)bytes=formatBytes(bytesDone)+" downloaded";
+        String count=itemsTotal>0?itemsDone+"/"+itemsTotal+" "+itemName+" saved":"";
+        if(!byteBased&&!bytes.isEmpty())bytes="Current ayah: "+bytes;
+        return bytes.isEmpty()?count:count.isEmpty()?bytes:bytes+" · "+count;
+    }
+    String text(){
+        if(phase==Phase.IDLE)return "";
+        String detail=detail();
+        return title+" · "+summary()+(detail.isEmpty()?"":"\n"+detail);
+    }
+    static String formatBytes(long bytes){
+        long value=Math.max(0,bytes);
+        if(value<1000)return value+" B";
+        if(value<1_000_000)return String.format(Locale.ROOT,"%.1f KB",value/1000d);
+        if(value<1_000_000_000)return String.format(Locale.ROOT,"%.1f MB",value/1_000_000d);
+        return String.format(Locale.ROOT,"%.2f GB",value/1_000_000_000d);
+    }
+}

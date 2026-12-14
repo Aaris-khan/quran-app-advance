@@ -546,6 +546,10 @@ def main():
     parser.add_argument('--check-voice-recovery', action='store_true', help='Run microphone recovery and voice dispatch regressions, without opening a desktop.')
     parser.add_argument('--check-snippets', action='store_true', help='Compile and run Hadith snippet/source regressions, without opening a desktop.')
     parser.add_argument('--check-search', action='store_true', help='Run exact-reference, progressive-source and stale-search UI regressions, without opening a desktop.')
+    parser.add_argument('--check-downloads', action='store_true', help='Run download progress, HTTP resume, cancellation and actual download UI regressions.')
+    parser.add_argument('--check-audio', action='store_true', help='Run audio resource, focus, stale callback and microphone handoff regressions.')
+    parser.add_argument('--check-storage', action='store_true', help='Run backup round-trip, validation and restore cancellation regressions.')
+    parser.add_argument('--check-startup-state', action='store_true', help='Run cold startup, repeated Activity recreation and pending picker/navigation state regressions.')
     parser.add_argument('--search-soak-seconds', type=int, help='Run the actual search UI continuously for 0–14400 real seconds; 0 runs one complete scenario matrix. No desktop is opened.')
     args = parser.parse_args()
     if args.search_soak_seconds is not None and not 0 <= args.search_soak_seconds <= 14400:
@@ -554,6 +558,7 @@ def main():
         parser.error('--geometry must be WIDTHxHEIGHT, such as 520x1000')
     check_mode = any((args.check_layout, args.check_input, args.check_lifecycle,
                       args.check_voice_recovery, args.check_snippets, args.check_search,
+                      args.check_downloads, args.check_audio, args.check_storage, args.check_startup_state,
                       args.search_soak_seconds is not None))
     repo = args.repo.resolve()
     state = (args.state_dir or repo / 'build/live-preview').resolve()
@@ -601,6 +606,16 @@ def main():
                 if args.check_search:
                     checks.append('com.aaris.quran.SmartSearchUiTest')
                     checks.append('com.aaris.quran.SearchPaginationTest')
+                if args.check_downloads:
+                    checks.append('com.aaris.quran.DownloadLifecycleTest')
+                    checks.append('com.aaris.quran.DownloadUiTest')
+                if args.check_audio:
+                    checks.append('com.aaris.quran.AudioLifecycleTest')
+                    checks.append('com.aaris.quran.TranslationSpeechTest')
+                if args.check_storage:
+                    checks.append('com.aaris.quran.StorageLifecycleTest')
+                if args.check_startup_state:
+                    checks.append('com.aaris.quran.StartupStateTest')
                 if args.check_search or args.search_soak_seconds is not None:
                     checks.append('com.aaris.quran.SearchSoakTest')
                 # Each class gets a fresh JVM: Android native resources and temporary copied

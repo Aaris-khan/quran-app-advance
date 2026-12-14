@@ -178,6 +178,14 @@ public final class FederatedRuntimeChecks {
         // shadows. A raw translations-only TSV misses those candidates and cannot guard the UI.
         try(ContentStore content=new ContentStore(context);TranslationStore translations=new TranslationStore(context)){
             SearchEngine search=content.buildSearch(translations);Set<String> forward=null;
+            for(String raw:Arrays.asList("2 255 ".repeat(40),"chapter 2 verse 255 ".repeat(150))){
+                FederatedSearch.QuranLane planned=FederatedSearch.quran(content,()->search,
+                    Collections.singletonList(raw),UnifiedQuery.ALL,false,null);
+                check(planned.responses.size()==1&&planned.responses.get(0).intent.equals("LONG_TEXT"),
+                    "Compacted numeric prose changed its original long-text intent in the production factory");
+                check(planned.entries.values().stream().noneMatch(entry->entry.reference()),
+                    "A planned numeric window manufactured an exact reference to a real Quran source");
+            }
             for(String query:Arrays.asList("rahman rahim","rahim rahman","rahmaan raheem","रहमान रहीम")){
                 FederatedSearch.QuranLane lane=FederatedSearch.quran(search,Collections.singletonList(query),UnifiedQuery.ALL,false,null);
                 List<FederatedSearch.Entry> hits=FederatedSearch.merge(lane,null);ordered(hits);

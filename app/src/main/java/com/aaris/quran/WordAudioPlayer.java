@@ -42,8 +42,10 @@ final class WordAudioPlayer implements AutoCloseable {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
         focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attributes)
+            .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(change->{
-                if(change==AudioManager.AUDIOFOCUS_LOSS||change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)stop();
+                if(change==AudioManager.AUDIOFOCUS_LOSS||change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT||
+                    change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)stop();
             },main).build();
     }
 
@@ -82,7 +84,10 @@ final class WordAudioPlayer implements AutoCloseable {
         if(clip==null||!clip.container.isFile()||clip.offset<0||clip.length<32)return false;
         try{
             RandomAccessFile opened=new RandomAccessFile(clip.container,"r");
-            MediaPlayer next=new MediaPlayer();
+            // Take ownership before any platform operation can fail. setDataSource() and even
+            // player construction can throw; the common cleanup must also close this descriptor.
+            source=opened;
+            MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(attributes);
             next.setDataSource(opened.getFD(),clip.offset,clip.length);
             next.setOnPreparedListener(p->{
@@ -93,7 +98,7 @@ final class WordAudioPlayer implements AutoCloseable {
             });
             next.setOnCompletionListener(p->advance(p,token));
             next.setOnErrorListener((p,what,extra)->{failSequence(p,token);return true;});
-            source=opened;player=next;next.prepareAsync();
+            next.prepareAsync();
             return true;
         }catch(IOException|RuntimeException failure){
             releaseCurrentLocked();return false;
@@ -115,8 +120,10 @@ final class WordAudioPlayer implements AutoCloseable {
     private void failSequence(MediaPlayer failed,int token){
         Runnable done=null;
         synchronized(this){
-            if(generation!=token){safeRelease(failed);return;}
-            if(player==failed)releaseCurrentLocked();else safeRelease(failed);
+            // All clips in one sequence share a generation. A late error from a completed clip
+            // must not tear down the newer clip that now owns playback and audio focus.
+            if(generation!=token||player!=failed){safeRelease(failed);return;}
+            releaseCurrentLocked();
             done=finishSequenceLocked();
         }
         if(done!=null)main.post(done);

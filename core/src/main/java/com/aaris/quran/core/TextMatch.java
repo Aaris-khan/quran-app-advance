@@ -17,7 +17,9 @@ public final class TextMatch {
     // Tokens are already normalized: straight/curly apostrophes in don't become dont.
     // These explicit particles need their own negative source witness, including in a
     // partial remembered query; spelling repair must never turn dont into done.
-    private static final Set<String> NEGATION=new HashSet<>(Arrays.asList("لا","لم","لن","ليس","ليست","غير","دون","نہیں","نهيں","نہ","مت","नहीं","नही","न","ना","मत","बिना","nahi","nahin","no","not","dont","never","without","la","lam","lan","laysa","laysat"));
+    // Urdu yeh folds to Arabic yeh in normalize(), but Urdu heh remains distinct.
+    // Retain both raw aliases and the actual normalized spelling of نہیں.
+    private static final Set<String> NEGATION=new HashSet<>(Arrays.asList("لا","لم","لن","ليس","ليست","غير","دون","نہیں","نہيں","نهيں","نہ","مت","नहीं","नही","न","ना","मत","बिना","nahi","nahin","no","not","dont","never","without","la","lam","lan","laysa","laysat"));
     private static final Set<String> ARABIC_NEGATION=new HashSet<>(Arrays.asList("لا","لم","لن","ليس","ليست","غير","دون"));
     private static final Set<String> COMMON=new HashSet<>(Arrays.asList("wa","fi","min","the","a","of","to","and","in","is","من","في","على","قال","و","عن","ان","هو","كي","में","के","है","का","और","से"));
     private TextMatch(int matched,int total,int exact,int meaningfulMatched,int meaningfulTotal,

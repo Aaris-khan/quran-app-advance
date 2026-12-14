@@ -47,8 +47,10 @@ final class QuranAudioStore {
     private final File root;
     private final long catalogBytes;
     private final Map<Integer,PackMeta> catalog=new HashMap<>();
-    private final Map<Integer,SurahIndex> cache=new HashMap<>();
-    private final Set<Integer> checkedSurahs=new HashSet<>();
+    // Slow verification/install operations remain serialized, but render and playback lookups
+    // must never wait for that disk-I/O monitor. Each published index is immutable thereafter.
+    private final Map<Integer,SurahIndex> cache=new java.util.concurrent.ConcurrentHashMap<>();
+    private final Set<Integer> checkedSurahs=java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     QuranAudioStore(Context context,String alignmentHash) throws Exception {
         if(alignmentHash==null||!CANONICAL_ALIGNMENT_HASH.equals(alignmentHash))
@@ -123,7 +125,7 @@ final class QuranAudioStore {
     private File markerFile(int surah){return new File(root,String.format(Locale.ROOT,"%03d.ok",surah));}
     File partialFile(int surah){return new File(root,".partial-"+SOURCE_REVISION.substring(0,12)+"-"+String.format(Locale.ROOT,"%03d",surah)+".aqp");}
 
-    synchronized int installedState(int surah){
+    int installedState(int surah){
         if(cache.containsKey(surah))return 1;
         return checkedSurahs.contains(surah)?0:-1;
     }
@@ -176,7 +178,7 @@ final class QuranAudioStore {
     synchronized long remainingBytes(){return Math.max(0,catalogBytes-installationSummary().installedBytes);}
     synchronized void refreshSurah(int surah){cache.remove(surah);checkedSurahs.remove(surah);}
 
-    synchronized Clip clip(ContentStore.Word word){
+    Clip clip(ContentStore.Word word){
         if(word==null||word.position<1||word.ayahId==null)return null;
         int[] coordinate=coordinate(word.ayahId);if(coordinate==null)return null;
         int surah=coordinate[0],ayah=coordinate[1];

@@ -11,205 +11,217 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Explicit user-initiated downloader for immutable isolated-word Surah containers. */
 final class QuranAudioDownloadManager {
-    interface Listener {
-        void onComplete();
-        void onError(int surah,String message);
-    }
-    private static final int CONNECT_TIMEOUT_MS=20_000;
-    private static final int READ_TIMEOUT_MS=60_000;
-    private static final int MAX_ATTEMPTS=3;
-    private static final long RETRY_BASE_MS=1_000L;
-    private static final long STORAGE_HEADROOM_BYTES=16L*1024L*1024L;
-
+    interface Listener {void onComplete();void onError(int surah,String message);}
+    interface ConnectionFactory {HttpURLConnection open(URL url)throws IOException;}
+    private static final int CONNECT_TIMEOUT_MS=20_000,READ_TIMEOUT_MS=60_000,MAX_ATTEMPTS=3;
+    private static final long RETRY_BASE_MS=1_000L,STORAGE_HEADROOM_BYTES=16L*1024L*1024L;
     private final QuranAudioStore store;
     private final ExecutorService io;
     private final Runnable changed;
+    private final ConnectionFactory connections;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final AtomicBoolean busy=new AtomicBoolean(false);
-    private final Object connectionLock=new Object();
+    private final AtomicBoolean notificationPending=new AtomicBoolean(false);
+    private final Object connectionLock=new Object(),retryLock=new Object();
     private volatile boolean cancel;
     private HttpURLConnection activeConnection;
-    private volatile String progress="";
-    private volatile int activeSurah;
+    private volatile DownloadProgress snapshot=DownloadProgress.IDLE;
+    private volatile int activeSurah,lastRequestedSurah;
     private volatile int percent=-1;
 
-    QuranAudioDownloadManager(QuranAudioStore store,ExecutorService io,Runnable changed){this.store=store;this.io=io;this.changed=changed;}
+    QuranAudioDownloadManager(QuranAudioStore store,ExecutorService io,Runnable changed){
+        this(store,io,changed,url->(HttpURLConnection)url.openConnection());
+    }
+    QuranAudioDownloadManager(QuranAudioStore store,ExecutorService io,Runnable changed,ConnectionFactory connections){
+        this.store=store;this.io=io;this.changed=changed;this.connections=connections;
+    }
     boolean busy(){return busy.get();}
-    String progress(){return progress;}
+    String progress(){return snapshot.text();}
+    DownloadProgress snapshot(){return snapshot;}
     int activeSurah(){return activeSurah;}
     int percent(){return percent;}
     void cancel(){
-        cancel=true;
-        if(busy.get())progress="Pausing word audio…";
+        synchronized(this){
+            if(!busy.get())return;
+            cancel=true;snapshot=snapshot.phase(DownloadProgress.Phase.PAUSING,"");
+        }
         notifyChanged();
+        synchronized(retryLock){retryLock.notifyAll();}
         HttpURLConnection connection;
         synchronized(connectionLock){connection=activeConnection;}
         if(connection!=null)connection.disconnect();
     }
+    void resume(Listener listener){
+        if(!snapshot.resumable())return;
+        if(lastRequestedSurah==0)downloadAll(listener);else downloadSurah(lastRequestedSurah,listener);
+    }
+    int lastRequestedSurah(){return lastRequestedSurah;}
 
-    void downloadSurah(int surah,Listener listener){
+    synchronized void downloadSurah(int surah,Listener listener){
         if(surah<1||surah>114){postError(listener,surah,"Invalid Surah");return;}
         if(!busy.compareAndSet(false,true)){postError(listener,surah,"Audio download is already running");return;}
-        cancel=false;activeSurah=surah;percent=0;progress="Word audio · Surah "+surah+" · starting…";notifyChanged();
+        cancel=false;activeSurah=surah;lastRequestedSurah=surah;percent=0;
+        publish(new DownloadProgress(DownloadProgress.Phase.CHECKING,"Word audio · Surah "+surah,0,-1,0,1,"Surah",true,""));
         try{
             io.execute(()->{
                 String failure=null;
                 try{
-                    if(!store.installedSurah(surah))downloadOne(surah,0,1);
-                    if(cancel)throw new IOException("Download cancelled");
-                    percent=100;progress="Word audio · Surah "+surah+" · downloaded ✓";
+                    if(!store.installedSurah(surah))downloadOne(surah,0,1,0,store.meta(surah)==null?-1:store.meta(surah).bytes);
+                    else if(cancel)throw new IOException("Download cancelled");
+                    QuranAudioStore.PackMeta meta=store.meta(surah);
+                    publish(new DownloadProgress(DownloadProgress.Phase.COMPLETE,"Word audio · Surah "+surah,
+                            meta==null?0:meta.bytes,meta==null?-1:meta.bytes,1,1,"Surah",true,""));
+                    percent=100;
                 }catch(Exception e){failure=safeMessage(e);}
-                finally{busy.set(false);}
-                if(failure==null){notifyChanged();postComplete(listener);}
-                else{progress=terminalProgress(failure);notifyChanged();postError(listener,surah,failure);}
+                finish(failure);
+                if(failure==null)postComplete(listener);else postError(listener,surah,failure);
             });
-        }catch(RejectedExecutionException rejected){
-            busy.set(false);progress="Word audio could not start";notifyChanged();
-            postError(listener,surah,"Audio download could not start");
-        }
+        }catch(RejectedExecutionException rejected){finish("Audio download could not start");postError(listener,surah,"Audio download could not start");}
     }
-
-    void downloadAll(Listener listener){
+    synchronized void downloadAll(Listener listener){
         if(!busy.compareAndSet(false,true)){postError(listener,0,"Audio download is already running");return;}
-        cancel=false;activeSurah=0;percent=-1;progress="Checking installed word audio…";notifyChanged();
+        cancel=false;activeSurah=0;lastRequestedSurah=0;percent=-1;
+        publish(new DownloadProgress(DownloadProgress.Phase.CHECKING,"All word audio",0,store.totalBytes(),0,114,"Surahs",true,""));
         try{
             io.execute(()->{
-                int completed=0,current=0;String failure=null;
+                int completed=0,current=0;long completedBytes=0;String failure=null;
                 try{
-                    completed=store.installedCount();
-                    progress="Word audio · "+completed+"/114 saved";notifyChanged();
+                    QuranAudioStore.InstallationSummary installed=store.installationSummary();
+                    completed=installed.installed;completedBytes=installed.installedBytes;
                     for(current=1;current<=114;current++){
                         if(cancel)throw new IOException("Download cancelled");
                         if(store.installedSurah(current))continue;
-                        activeSurah=current;percent=0;progress="Word audio · "+completed+"/114 saved · Surah "+current+" · starting…";
-                        downloadOne(current,completed,114);completed++;percent=100;
-                        progress="Word audio · "+completed+"/114 saved";notifyChanged();
+                        activeSurah=current;percent=0;
+                        downloadOne(current,completed,114,completedBytes,store.totalBytes());
+                        completed++;completedBytes+=store.meta(current).bytes;
                     }
+                    activeSurah=0;percent=100;
+                    publish(new DownloadProgress(DownloadProgress.Phase.COMPLETE,"All word audio",completedBytes,
+                            store.totalBytes(),114,114,"Surahs",true,""));
                 }catch(Exception e){failure=safeMessage(e);}
-                finally{busy.set(false);}
-                if(failure==null){activeSurah=0;percent=100;progress="All Quran word audio downloaded ✓";notifyChanged();postComplete(listener);}
-                else{progress=terminalProgress(failure);notifyChanged();postError(listener,current,failure);}
+                finish(failure);
+                if(failure==null)postComplete(listener);else postError(listener,Math.min(114,current),failure);
             });
-        }catch(RejectedExecutionException rejected){
-            busy.set(false);progress="Word audio could not start";notifyChanged();
-            postError(listener,0,"Audio download could not start");
-        }
+        }catch(RejectedExecutionException rejected){finish("Audio download could not start");postError(listener,0,"Audio download could not start");}
     }
-
+    private synchronized void finish(String failure){
+        if(failure!=null)snapshot=snapshot.phase(cancel?DownloadProgress.Phase.PAUSED:DownloadProgress.Phase.FAILED,
+                cancel?"":"Stopped · "+failure);
+        else snapshot=snapshot.phase(DownloadProgress.Phase.COMPLETE,"");
+        // Publish terminal state before releasing the reservation: a new job cannot be overwritten
+        // by the preceding worker's late completion or failure text.
+        busy.set(false);notifyChanged();
+    }
+    private void publish(DownloadProgress value){snapshot=value;notifyChanged();}
     private interface TransferProgress {void changed(long downloaded,long total);}
-
-    private void downloadOne(int surah,int completed,int total) throws Exception {
+    private void downloadOne(int surah,int completed,int total,long completedBytes,long totalBytes)throws Exception{
         QuranAudioStore.PackMeta meta=store.meta(surah);
         if(meta==null)throw new IOException("Surah pronunciation catalog missing");
         File partial=store.partialFile(surah);
-        downloadResumable(meta.url,partial,meta.bytes,(downloaded,totalBytes)->{
-            activeSurah=surah;
-            int value=(int)Math.max(0L,Math.min(100L,(downloaded*100L)/Math.max(1L,totalBytes)));
-            percent=value;
-            progress=total<=1
-                ?"Word audio · Surah "+surah+" · "+value+"%"
-                :"Word audio · "+completed+"/"+total+" saved · Surah "+surah+" · "+value+"%";
-            notifyChanged();
+        String title=total<=1?"Word audio · Surah "+surah:"All word audio · Surah "+surah;
+        publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,completedBytes,totalBytes,completed,total,
+                total<=1?"Surah":"Surahs",true,""));
+        downloadResumable(meta.url,partial,meta.bytes,(downloaded,expected)->{
+            activeSurah=surah;percent=(int)Math.max(0L,Math.min(99L,(downloaded*100L)/Math.max(1L,expected)));
+            publish(new DownloadProgress(cancel?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
+                    title,completedBytes+downloaded,totalBytes,completed,total,total<=1?"Surah":"Surahs",true,""));
         });
         if(cancel)throw new IOException("Download cancelled");
+        publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""));
         try{store.installDownloaded(surah,partial);}
         catch(Exception invalid){partial.delete();throw invalid;}
         if(!store.installedSurah(surah))throw new IOException("Installed Surah pronunciation verification failed");
+        // A pause during the atomic install keeps the newly verified pack. The next pack will stop.
+        publish(new DownloadProgress(cancel?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
+                title,completedBytes+meta.bytes,totalBytes,completed+1,total,total<=1?"Surah":"Surahs",true,""));
     }
-
-    private void downloadResumable(String address,File target,long expectedBytes,TransferProgress progressListener) throws IOException {
-        IOException last=null;
+    private void downloadResumable(String address,File target,long expectedBytes,TransferProgress listener)throws IOException{
         for(int attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
-            if(cancel)throw new IOException("Download cancelled");
-            try{downloadAttempt(address,target,expectedBytes,progressListener);return;}
+            checkCancelled();
+            try{downloadAttempt(address,target,expectedBytes,listener);return;}
             catch(IOException failure){
-                last=failure;
                 if(cancel)throw new IOException("Download cancelled",failure);
                 if(attempt==MAX_ATTEMPTS)throw failure;
-                try{Thread.sleep(RETRY_BASE_MS*attempt);}
-                catch(InterruptedException x){Thread.currentThread().interrupt();throw new IOException("Audio download interrupted",x);}
+                publish(snapshot.phase(DownloadProgress.Phase.RETRYING,"Reconnecting · attempt "+(attempt+1)+"/"+MAX_ATTEMPTS));
+                synchronized(retryLock){
+                    if(!cancel)try{retryLock.wait(RETRY_BASE_MS*attempt);}
+                    catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IOException("Audio download interrupted",interrupted);}
+                }
             }
         }
-        throw last==null?new IOException("Audio download did not complete"):last;
     }
-
-    private void downloadAttempt(String address,File target,long expectedBytes,TransferProgress progressListener) throws IOException {
+    private void checkCancelled()throws IOException{
+        if(cancel)throw new IOException("Download cancelled");
+        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Audio download interrupted");
+    }
+    private void downloadAttempt(String address,File target,long expectedBytes,TransferProgress listener)throws IOException{
         if(expectedBytes<64)throw new IOException("Invalid expected Surah pronunciation size");
         File parent=target.getParentFile();
         if(parent==null||(!parent.exists()&&!parent.mkdirs()))throw new IOException("Temporary audio storage is not available");
         long existing=target.isFile()?target.length():0L;
-        if(existing==expectedBytes){progressListener.changed(expectedBytes,expectedBytes);return;}
-        if(existing<0||existing>expectedBytes){if(target.exists()&&!target.delete())throw new IOException("Invalid partial audio could not be cleared");existing=0;}
-        progressListener.changed(existing,expectedBytes);
-
+        if(existing==expectedBytes){listener.changed(expectedBytes,expectedBytes);return;}
+        if(existing>expectedBytes){if(target.exists()&&!target.delete())throw new IOException("Invalid partial audio could not be cleared");existing=0;}
+        listener.changed(existing,expectedBytes);
         boolean restarted=false;
         while(true){
-            if(cancel)throw new IOException("Download cancelled");
-            HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
+            checkCancelled();
+            HttpURLConnection c=connections.open(new URL(address));
             c.setInstanceFollowRedirects(true);c.setConnectTimeout(CONNECT_TIMEOUT_MS);c.setReadTimeout(READ_TIMEOUT_MS);
-            c.setRequestProperty("Accept-Encoding","identity");c.setRequestProperty("User-Agent","Aaris-Quran/0.4 isolated-word-audio");
+            c.setRequestProperty("Accept-Encoding","identity");c.setRequestProperty("User-Agent","Aaris-Quran/0.5 isolated-word-audio");
             if(existing>0)c.setRequestProperty("Range","bytes="+existing+"-");
-            synchronized(connectionLock){
-                if(cancel){c.disconnect();throw new IOException("Download cancelled");}
-                activeConnection=c;
-            }
+            synchronized(connectionLock){if(cancel){c.disconnect();throw new IOException("Download cancelled");}activeConnection=c;}
             try{
                 int code=c.getResponseCode();
                 if(!"https".equalsIgnoreCase(c.getURL().getProtocol()))throw new IOException("Audio download redirected away from HTTPS");
                 if(existing>0&&code==416&&!restarted){
                     if(target.exists()&&!target.delete())throw new IOException("Stale partial audio could not be cleared");
-                    existing=0;progressListener.changed(0,expectedBytes);restarted=true;continue;
+                    existing=0;listener.changed(0,expectedBytes);restarted=true;continue;
                 }
                 if(code!=200&&code!=206)throw new IOException("Audio server HTTP "+code);
+                if(existing==0&&code==206)throw new IOException("Audio source returned an unsolicited partial response");
                 boolean append=existing>0&&code==206;
-                if(append){
-                    String range=c.getHeaderField("Content-Range"),prefix="bytes "+existing+"-";
-                    if(range==null||!range.startsWith(prefix)){
-                        if(target.exists()&&!target.delete())throw new IOException("Mismatched partial audio could not be cleared");
-                        existing=0;progressListener.changed(0,expectedBytes);restarted=true;continue;
-                    }
-                }else if(existing>0){existing=0;progressListener.changed(0,expectedBytes);}
-
                 long declared=c.getContentLengthLong();
+                AudioHttpRange.Range range=append?AudioHttpRange.parse(c.getHeaderField("Content-Range"),existing,expectedBytes,declared):null;
+                long responseLength=range==null?declared:range.length;
+                if(!append&&existing>0){existing=0;listener.changed(0,expectedBytes);}
                 long finalDeclared=declared<0?-1:(append?existing+declared:declared);
                 if(finalDeclared>expectedBytes)throw new IOException("Surah pronunciation is larger than the verified catalog size");
                 long needed=Math.max(0,expectedBytes-(append?existing:0))+STORAGE_HEADROOM_BYTES;
                 long usable=parent.getUsableSpace();
                 if(usable>0&&usable<needed)throw new IOException("Not enough phone storage for this audio download");
-
-                long received=0,lastProgressNanos=0L;
+                long received=0,lastProgressNanos=0;
                 try(InputStream in=new BufferedInputStream(c.getInputStream());FileOutputStream out=new FileOutputStream(target,append)){
-                    byte[] b=new byte[64*1024];int n;
-                    while((n=in.read(b))!=-1){
-                        if(cancel)throw new IOException("Download cancelled");
-                        received+=n;long total=(append?existing:0)+received;
-                        if(total>expectedBytes)throw new IOException("Downloaded pronunciation is larger than the verified catalog size");
-                        out.write(b,0,n);
-                        long now=System.nanoTime();
-                        if(total==expectedBytes||lastProgressNanos==0L||now-lastProgressNanos>=250_000_000L){
-                            lastProgressNanos=now;progressListener.changed(total,expectedBytes);
+                    byte[] buffer=new byte[64*1024];int n;
+                    while((n=in.read(buffer))!=-1){
+                        checkCancelled();received+=n;long count=(append?existing:0)+received;
+                        if((responseLength>=0&&received>responseLength)||count>expectedBytes){
+                            // A later read can reveal extra bytes after the file already reached
+                            // its catalog size. Keep only the prefix from before this response,
+                            // so retry cannot mistake a malformed response for a complete pack.
+                            out.getChannel().truncate(append?existing:0);out.getFD().sync();
+                            listener.changed(append?existing:0,expectedBytes);
+                            throw new IOException("Audio response exceeded its declared interval");
                         }
+                        out.write(buffer,0,n);
+                        long now=System.nanoTime();
+                        if(count==expectedBytes||lastProgressNanos==0||now-lastProgressNanos>=250_000_000L){lastProgressNanos=now;listener.changed(count,expectedBytes);}
                     }
                     out.getFD().sync();
                 }
-                if(declared>=0&&received!=declared)throw new IOException("Audio download was interrupted; retry will resume it");
+                if(responseLength>=0&&received!=responseLength)throw new IOException("Audio download was interrupted; retry will resume it");
                 if(target.length()!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");
-                progressListener.changed(expectedBytes,expectedBytes);return;
+                listener.changed(expectedBytes,expectedBytes);return;
             }finally{
-                synchronized(connectionLock){if(activeConnection==c)activeConnection=null;}
-                c.disconnect();
+                synchronized(connectionLock){if(activeConnection==c)activeConnection=null;}c.disconnect();
             }
         }
     }
-
     private void notifyChanged(){
         if(changed==null)return;
-        if(Looper.myLooper()==Looper.getMainLooper())changed.run();else main.post(changed);
+        if(Looper.myLooper()==Looper.getMainLooper())changed.run();
+        else if(notificationPending.compareAndSet(false,true))main.post(()->{notificationPending.set(false);changed.run();});
     }
-    private void postComplete(Listener l){if(l!=null)main.post(l::onComplete);}
-    private void postError(Listener l,int surah,String message){if(l!=null)main.post(()->l.onError(surah,message));}
-    private static String terminalProgress(String failure){
-        return "Download cancelled".equals(failure)?"Word audio paused · partial download kept":"Word audio stopped · "+failure;
-    }
-    private static String safeMessage(Exception e){String m=e.getMessage();return m==null||m.trim().isEmpty()?"Audio download did not complete":m;}
+    private void postComplete(Listener listener){if(listener!=null)main.post(listener::onComplete);}
+    private void postError(Listener listener,int surah,String message){if(listener!=null)main.post(()->listener.onError(surah,message));}
+    private static String safeMessage(Exception error){String message=error.getMessage();return message==null||message.trim().isEmpty()?"Audio download did not complete":message;}
 }

@@ -19,6 +19,7 @@ public final class VoiceChecks {
         persistentSilence();
         pendingFinalAndStaleEvents();
         retryAndLifecycle();
+        suspendedRetryDeadlines();
         transcriptRevisions();
         transcriptBoundaries();
         emptyCallbacksDoNotCaptureContext();
@@ -110,6 +111,31 @@ public final class VoiceChecks {
             require(limited.nextStartAt()-clock>=5000&&limited.nextStartAt()-clock<=30000,"Rate limits avoid a tight retry loop");
             clock=limited.nextStartAt();
         }
+    }
+
+    private static void suspendedRetryDeadlines() {
+        VoiceSessionPolicy policy=new VoiceSessionPolicy();policy.start(0);
+        long request=policy.begin(0),epoch=policy.epoch();
+        policy.finish(epoch,request,VoiceSessionPolicy.End.RATE_LIMIT,100);
+        require(policy.nextStartAt()==5100,"The first provider rate limit creates a five-second cooldown");
+        policy.setForeground(false,1000);policy.setForeground(true,2000);
+        require(policy.nextStartAt()==5100&&policy.begin(5099)==0,
+            "Background and foreground retain the existing provider cooldown");
+        request=policy.begin(5100);require(request!=0,"The retained cooldown eventually rearms one request");
+        require(!policy.accepts(epoch,request),"Foreground return still fences old provider callbacks");
+        policy.finish(policy.epoch(),request,VoiceSessionPolicy.End.RATE_LIMIT,5200);
+        policy.setForeground(false,5300);policy.setForeground(true,5400);
+        require(policy.nextStartAt()==15200&&policy.begin(15199)==0,
+            "Repeated rate limits keep their accumulated backoff across foreground changes");
+        request=policy.begin(15200);
+        policy.setForeground(false,15300);policy.setForeground(true,15400);
+        require(policy.begin(15400)!=0,"An interrupted active capture resumes without manufacturing a new cooldown");
+        policy.finish(policy.epoch(),policy.activeRequest(),VoiceSessionPolicy.End.TRANSIENT,15500);
+        long due=policy.nextStartAt();policy.setForeground(false,15600);policy.setForeground(true,due+1000);
+        require(policy.begin(due+1000)!=0,"An elapsed cooldown does not delay a later foreground return");
+        policy.finish(policy.epoch(),policy.activeRequest(),VoiceSessionPolicy.End.RATE_LIMIT,due+1100);
+        policy.stop();policy.start(due+1200);
+        require(policy.begin(due+1200)!=0,"An explicit new user start resets the old session's retry policy");
     }
 
     private static void transcriptRevisions() {

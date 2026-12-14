@@ -102,9 +102,15 @@ final class BackupValidator {
                     string(item,"edition",80,false);string(item,"version",80,false);string(item,"text",2000,false);timestamp(item,"at");
                     if(!string(item,"pack",64,false).matches("[a-f0-9]{64}"))fail("Invalid draft pack");
                 }break;
-            case "contrast":if(!value.equals("true")&&!value.equals("false"))fail("Invalid contrast setting");break;
+            case "fatiha_easy_hindi":
+            case "contrast":if(!value.equals("true")&&!value.equals("false"))fail("Invalid boolean setting");break;
+            case "voice_hadith_position":
+                // The Hadith pack is optional and loads independently. Preserve a bounded source
+                // coordinate without requiring that pack to be installed while restoring Quran
+                // learning history. This is only a position, never microphone consent or text.
+                if(value.length()>80||!value.matches("H:[A-Za-z0-9_-]+(?::[A-Za-z0-9_.-]+){2,}"))fail("Invalid Hadith reading position");break;
             case "arabic_size":
-                try{float n=Float.parseFloat(value);if(!Float.isFinite(n)||n<24||n>46)fail("Invalid text size");}
+                try{float n=Float.parseFloat(value);if(!Float.isFinite(n)||n<24||n>54)fail("Invalid text size");}
                 catch(NumberFormatException e){fail("Invalid text size");}break;
             case "position":if(content.ayah(value)==null)fail("Invalid reading position");break;
             case "reader_anchor":if(content.readingPosition(value)==null)fail("Invalid reading anchor");break;
