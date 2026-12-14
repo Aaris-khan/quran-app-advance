@@ -89,7 +89,7 @@ final class DownloadProgress {
             case VERIFYING:return "Verifying audio…";
             case RETRYING:return message.isEmpty()?"Reconnecting…":message;
             case PAUSING:return "Pausing…";
-            case PAUSED:return "Paused · saved progress is kept";
+            case PAUSED:return bytesDone>0||itemsDone>0?"Paused · saved progress is kept":"Paused · tap Resume";
             case FAILED:return message.isEmpty()?"Download stopped · tap Retry":message;
             case COMPLETE:return "Downloaded ✓ · ready offline";
             default:int value=percent();return value<0?"Downloading…":value+"%";

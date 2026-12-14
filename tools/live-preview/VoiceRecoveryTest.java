@@ -326,6 +326,27 @@ public final class VoiceRecoveryTest {
         assertEquals("الحمد لله",updates.get(0).displayText);
     }
 
+    @Test public void registeredListenerCannotPublishSpeechWhileCheckingModels() throws Exception {
+        voice.start("ar",false,false);pump(0);
+        SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        RecognitionListener callbacks=listener(engine);
+        callbacks.onReadyForSpeech(new Bundle());
+        callbacks.onBeginningOfSpeech();
+        callbacks.onPartialResults(words("early partial"));
+        callbacks.onEndOfSpeech();
+        callbacks.onSegmentResults(words("early segment"));
+        callbacks.onResults(words("early final"));
+        callbacks.onEndOfSegmentedSession();
+        assertTrue(updates.isEmpty());
+        assertEquals(PersistentVoiceController.State.STARTING,voice.state());
+        Shadows.shadowOf(engine).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        callbacks.onReadyForSpeech(new Bundle());
+        assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+        callbacks.onResults(words("real phrase"));
+        assertEquals(1,updates.size());assertEquals("real phrase",updates.get(0).displayText);
+    }
+
     @Test public void capabilityPermissionDenialStopsBeforeCaptureAndLateRepliesCannotRestartIt() throws Exception {
         voice.start("ar", false, false);pump(0);
         SpeechRecognizer denied=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
@@ -1304,6 +1325,66 @@ public final class VoiceRecoveryTest {
         assertTrue(voice.softVoiceUnavailable());
         assertEquals(3,input.closes);assertEquals(3,input.starts);
         assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void segmentAfterBoostEofCannotLeaveASilentPipeListeningForever() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);
+        RecognitionListener callbacks=listener(engine);
+        callbacks.onEndOfSpeech();pump(14_000);
+        callbacks.onSegmentResults(words("الحمد لله"));
+        assertEquals(1,updates.size());assertTrue(updates.get(0).isFinal);
+        assertEquals(1,input.closes);assertFalse(voice.usingSoftVoice());
+        assertEquals(PersistentVoiceController.State.PROCESSING,voice.state());
+        pump(999);assertFalse(Shadows.shadowOf(engine).isDestroyed());
+        pump(1);assertTrue(Shadows.shadowOf(engine).isDestroyed());
+        pump(300);
+        assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isOnDevice());
+        assertNotSame(engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        callbacks.onResults(words("late provider result"));assertEquals(1,updates.size());
+    }
+
+    @Test public void normalSegmentedBoostCanContinueAndRearmAfterARealTerminal() throws Exception {
+        List<TestInput> inputs=new ArrayList<>();
+        withInput(()->{TestInput next=new TestInput();inputs.add(next);return next;});
+        SpeechRecognizer engine=start(true);
+        RecognitionListener callbacks=listener(engine);
+        callbacks.onSegmentResults(words("الحمد لله"));pump(20_000);
+        assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+        assertTrue(voice.usingSoftVoice());assertEquals(0,inputs.get(0).closes);
+        callbacks.onEndOfSpeech();
+        callbacks.onSegmentResults(words("رب العالمين"));
+        callbacks.onEndOfSegmentedSession();pump(300);
+        assertEquals(2,updates.size());assertEquals(2,inputs.size());
+        assertEquals(1,inputs.get(0).closes);assertEquals(1,inputs.get(1).starts);
+        assertSame(engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        assertTrue(voice.usingSoftVoice());assertFalse(voice.softVoiceUnavailable());
+        listener(engine).onReadyForSpeech(new Bundle());pump(20_000);
+        assertTrue(voice.usingSoftVoice());
+    }
+
+    @Test public void optionalInputFactoryFailureDoesNotLoopOrChangeSpeechProvider() throws Exception {
+        AtomicInteger attempts=new AtomicInteger();
+        withInput(()->{attempts.incrementAndGet();throw new IllegalStateException("Pipe unavailable");});
+        voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+        SpeechRecognizer engine=start(true,true);
+        assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isOnDevice());
+        assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+        assertEquals(Collections.singletonList("الحمد لله"),Shadows.shadowOf(engine).getLastRecognizerIntent()
+                .getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+        listener(engine).onResults(words("الحمد لله"));pump(300);
+        assertEquals(1,attempts.get());assertTrue(voice.isOnDevice());assertEquals(1,updates.size());
+    }
+
+    @Test public void optionalInputFactoryPermissionFailureNeverFallsBack() {
+        withInput(()->{throw new SecurityException("Denied");});
+        voice.start("ar",true,false);pump(0);
+        SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        Shadows.shadowOf(engine).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(30_000);
+        assertFalse(voice.isEnabled());assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+        assertTrue(Shadows.shadowOf(engine).isDestroyed());
+        assertSame(engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
     }
 
     @Test public void timedOutBoostResultRetriesTheSameProviderWithStandardAudio() throws Exception {

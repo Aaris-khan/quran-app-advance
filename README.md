@@ -51,7 +51,17 @@ Use the microphone on the Search screen, or hold it in the reader and choose
 | `chapter two verse two hundred and fifty-five` | Quran 2:255 |
 | `افتح سورة البقرة آية ٢٥٥` | Quran 2:255 |
 | `مجھے سورہ ۲ آیت ۲۵۵ دکھائیں` | Quran 2:255 |
+| `मुझे सूरह दो की २५५वीं आयत दिखाओ` | Quran 2:255 |
+| `surah do ki do sau pachpan ayat` | Quran 2:255 |
 | `बुखारी हदीस नं. ५५६` | Bukhari 556 |
+| `बुखारी हदीस नंबर पाँच सौ छप्पन` | Bukhari 556 |
+| `bukhari ki hadees number paanch sau chhappan` | Bukhari 556 |
+| `صحیح بخاری حدیث نمبر پانچ سو چھپن` | Bukhari 556 |
+| `Bukhari hadith five hundred and fifty-six` | Bukhari 556 |
+
+For a Hadith number in words, include the collection name and the Hadith label.
+The preview keeps the spoken wording. Only an exact collection name or alias
+can start this kind of lookup. Verify the edition and record in the results.
 
 Tap Search to open a valid ayah. Speech alone keeps the preview open. After the
 provider finalizes a complete reference, you can say another one without waiting
@@ -183,6 +193,12 @@ Resuming excludes previously saved bytes from speed calculations. Progress
 reaches 100% after verification and installation. When the server sends only
 part of a requested range, the app validates the returned interval and asks
 for the next byte automatically.
+
+The reader shows a spinning ring around the current word pack percentage. Tap it
+for the audio panel. Pause stops the animation and interrupts any retry wait.
+An explicit download can retry temporary network failures twice. A server wait
+longer than 30 seconds leaves the download available for manual Retry. Saved
+recitation bytes require a matching source validator before the app appends to them.
 
 Quran word pronunciation uses on-demand **isolated word recordings** so the base APK stays small
 without cutting words out of one continuous recitation. The reviewed source lock pins

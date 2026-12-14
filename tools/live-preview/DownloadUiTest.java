@@ -109,6 +109,14 @@ public final class DownloadUiTest {
         TextView value=toolbar.findViewWithTag("word-download-percent");
         assertNotNull(value);
         assertEquals(app.audioDownloads.percent()+"%",value.getText().toString());
+        ProgressBar ring=toolbar.findViewWithTag("download-ring");
+        assertNotNull("The active reader download spins even with a known size",ring);
+        assertTrue(ring.isIndeterminate());assertTrue(ring.isShown());
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO,ring.getImportantForAccessibility());
+        assertTrue(toolbar.getContentDescription().toString().contains(value.getText()));
+        assertTrue(value.getWidth()<ring.getWidth());
+        invoke(activity,"refreshOperationUi");pumpFrames(100);
+        assertSame(ring,toolbar.findViewWithTag("download-ring"));
         assertTrue(toolbar.performClick());pump(200);
         assertSpinner(activity,"wordAudioSpinner",true);
         assertFalse(((View)field(activity,"wordSurahButton")).isEnabled());
@@ -120,6 +128,8 @@ public final class DownloadUiTest {
         assertTrue(((View)field(activity,"wordAllButton")).isEnabled());
         assertSpinner(activity,"operationSpinner",false);assertSpinner(activity,"wordAudioSpinner",false);
         assertNull(toolbar.findViewWithTag("word-download-percent"));
+        assertNull(toolbar.findViewWithTag("download-ring"));
+        assertTrue(toolbar.getContentDescription().toString().contains("Paused"));
         assertEquals(32_768,app.wordAudio.partialFile(1).length());
         assertTrue(action.performClick());await(()->app.audioDownloads.snapshot().phase==DownloadProgress.Phase.COMPLETE,15);pump(200);
         ProgressBar detail=(ProgressBar)field(activity,"wordAudioDownloadProgress");

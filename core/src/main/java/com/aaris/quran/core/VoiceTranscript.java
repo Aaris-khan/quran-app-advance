@@ -183,10 +183,12 @@ public final class VoiceTranscript {
             QuranReference coordinate = QuranReference.parse(combined);
             return coordinate.surah == completedSearchReference.quranReference.surah && coordinate.ayah > 0;
         }
-        // Only individual spaced digits can extend a whole Hadith number.
-        if (!next.matches("\\p{Nd}(?: \\p{Nd}){0,6}")) return false;
+        // A complete cardinal can still grow, e.g. "पाँच सौ" + "छप्पन".
+        // Require the full, unchanged book and its exact number grammar again.
+        if (combined.length() > QuranReference.MAX_CHARS) return false;
         HadithQuery hadith = HadithQuery.parse(combined);
         return hadith.isReference() && !hadith.corrected
+                && !hadith.number.equals(completedSearchReference.hadithQuery.number)
                 && completedSearchReference.hadithQuery.collectionId.equals(hadith.collectionId);
     }
 
