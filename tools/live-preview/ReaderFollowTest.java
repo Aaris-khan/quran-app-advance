@@ -327,7 +327,9 @@ public final class ReaderFollowTest {
             String before=text.getText().toString();int[] lines=lineStarts(text.getLayout());
             Bundle heard=new Bundle();heard.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,new java.util.ArrayList<>(alternatives));
             Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnResults(heard);pump(300);worker(activity);pump(30);
-            assertEquals("Source alignment must not rewrite the actual provider's primary transcript",alternatives.get(0),((List<?>)field(activity,"voiceHypotheses")).get(0));
+            List<?> hypotheses=(List<?>)field(activity,"voiceHypotheses");
+            assertFalse("The live recognizer dispatched the primary transcript for "+alternatives,hypotheses.isEmpty());
+            assertEquals("Source alignment must not rewrite the actual provider's primary transcript",alternatives.get(0),hypotheses.get(0));
             assertEquals(source.id,field(activity,"voiceAnchorId"));assertEquals(source.id,field(activity,"voiceCheckpointId"));
             assertEquals("The active paint begins at the actual ayah body",text.utf16OffsetForCodePoint(body.start),field(text,"voiceStart"));
             assertEquals(text.utf16OffsetForCodePoint(body.end),field(text,"voiceEnd"));
@@ -380,10 +382,19 @@ public final class ReaderFollowTest {
         Shadows.shadowOf(next.get()).setLastNonConfigurationInstance(retained);
         next.create(saved).start().resume().visible();pump(500);return next;
     }
-    private static void startMicrophone(MainActivity activity) throws Exception {invoke(activity,"voiceSearch");readyProvider();worker(activity);assertTrue(voice(activity).isEnabled());}
+    private static void startMicrophone(MainActivity activity) throws Exception {
+        invoke(activity,"voiceSearch");readyProvider();worker(activity);
+        assertTrue(voice(activity).isEnabled());
+        assertEquals(PersistentVoiceController.State.LISTENING,voice(activity).state());
+    }
     private static void readyProvider(){pump(0);SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotNull(recognizer);
-        Shadows.shadowOf(recognizer).triggerSupportResult(new RecognitionSupport.Builder().setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
-        Shadows.shadowOf(recognizer).triggerOnReadyForSpeech(new Bundle());pump(0);}
+        ShadowSpeechRecognizer provider=Shadows.shadowOf(recognizer);
+        provider.triggerSupportResult(new RecognitionSupport.Builder().setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        // With paused native frames a pending traversal can hold the handler that
+        // delivers the model reply. A real provider cannot hear speech until startListening.
+        for(int frame=0;frame<8&&provider.getLastRecognizerIntent()==null;frame++)pump(15);
+        assertNotNull("Reader started capture after the model reply",provider.getLastRecognizerIntent());
+        provider.triggerOnReadyForSpeech(new Bundle());pump(0);}
     private static void hearLocal(MainActivity activity,VoiceTranscript.Update update)throws Exception{
         VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
         ((PersistentVoiceController.Listener)field(voice(activity),"listener")).onTranscript(update);
