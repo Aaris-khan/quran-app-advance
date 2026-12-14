@@ -164,6 +164,24 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void typingBurstUsesOnlyTheLastEditAndInvalidSubmitFlushesImmediately() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText query=search(activity);
+            String words="mujhe surah do ki ayat do sau pachpan dikhao";
+            for(int i=1;i<=words.length();i++)query.setText(words.substring(0,i));
+            assertNull(field(activity,"searchCancellation"));
+            assertNotNull(field(activity,"debounce"));
+            query.setText("2:287");query.onEditorAction(EditorInfo.IME_ACTION_SEARCH);pump(0);
+            assertNull(field(activity,"debounce"));
+            assertTrue(((TextView)field(activity,"searchStatus")).getText().toString().contains("286"));
+            assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());
+            query.setText(words);query.setText("");pump(180);
+            assertNull(field(activity,"debounce"));
+            assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());
+            assertFalse(((View)field(activity,"searchProgress")).getVisibility()==View.VISIBLE);
+        }
+    }
+
     @Test public void invalidAndIncompleteReferencesNeverClampToAnotherAyah() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);
@@ -184,7 +202,8 @@ public final class SmartSearchUiTest {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();
             for(String value:new String[]{"(2:255)","Quran 2:255.","2:255!","मुझे कुरान में सूरह दो आयत दो सौ पचपन बताओ",
-                    "mujhe surah 2 ki ayat 255 dikhao","surah two verse two hundred and fifty-five"}){
+                    "mujhe surah 2 ki ayat 255 dikhao","surah two verse two hundred and fifty-five",
+                    "mujhe surah do ki ayat do sau pachpan dikhao","سورہ نمبر دو آیت دو سو پچپن"}){
                 EditText query=search(activity);query.setText(value);pump(180);
                 await(()->hasAyah(activity,"Q:2:255")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,15);
                 assertEquals("Reference cleanup is a retrieval shadow, not an input rewrite",value,query.getText().toString());

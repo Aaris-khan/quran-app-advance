@@ -25,6 +25,7 @@ final class VoiceDock extends LinearLayout {
     private final Glass.Icon icon;
     private final InputLevel level;
     private boolean highContrast,micEnabled,following,finalTranscript;
+    private int backgroundVersion=Glass.appearanceVersion();
     private String transcript="",anchor="",fullDetail="";
     private PersistentVoiceController.State state=PersistentVoiceController.State.OFF;
 
@@ -80,7 +81,11 @@ final class VoiceDock extends LinearLayout {
 
     /** The caller refreshes this when its appearance/high-contrast setting changes. */
     void setHighContrast(boolean value){
+        // A recognition state change should leave the existing ripple and
+        // panel in place, including while a finger is on the stop button.
+        if(highContrast==value&&backgroundVersion==Glass.appearanceVersion())return;
         highContrast=value;
+        backgroundVersion=Glass.appearanceVersion();
         statusPanel.setBackground(new Surface(getContext(),Surface.Kind.PANEL,value));
         button.setBackground(Glass.touch(getContext(),Surface.Kind.PRIMARY,value));
         refreshInk();
@@ -145,7 +150,9 @@ final class VoiceDock extends LinearLayout {
 
     /** Recognition text is a separately labelled preview, never inserted in scripture. */
     void transcript(String value,boolean isFinal,String sourceAnchor){
-        transcript=value==null?"":value;finalTranscript=isFinal;anchor=sourceAnchor==null?"":sourceAnchor;
+        String text=value==null?"":value,source=sourceAnchor==null?"":sourceAnchor;
+        if(finalTranscript==isFinal&&transcript.equals(text)&&anchor.equals(source))return;
+        transcript=text;finalTranscript=isFinal;anchor=source;
         renderTranscript();
     }
 
@@ -187,7 +194,7 @@ final class VoiceDock extends LinearLayout {
 
     void level(float value){level.offer(value);}
 
-    /** A bounded input meter, driven by provider RMS callbacks rather than invented audio. */
+    /** A bounded input meter driven by the active microphone path or the provider RMS callback. */
     private static final class InputLevel extends View {
         private static final float[] WEIGHTS={.45f,.75f,1f,.75f,.45f};
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);

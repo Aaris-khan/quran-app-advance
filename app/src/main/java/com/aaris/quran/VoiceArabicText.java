@@ -3,6 +3,8 @@ package com.aaris.quran;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.view.View;
+import com.aaris.quran.core.VoiceBiasHints;
+import java.util.List;
 import java.util.Objects;
 
 /** A source-preserving Hadith text view with an independent paint-only live-reading marker. */
@@ -34,6 +36,10 @@ final class VoiceArabicText extends ArabicText {
         voiceStart = from; voiceEnd = to; voiceInk = background;
         // No setText, metric span, typeface or text-size change during a speech update.
         invalidate();
+    }
+
+    List<String> voiceHints(int limit) {
+        return VoiceBiasHints.passagePhrases(original, voiceStart, limit);
     }
 
     void clearVoiceRange() {

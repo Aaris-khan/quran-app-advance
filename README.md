@@ -46,6 +46,8 @@ Use the microphone on the Search screen, or hold it in the reader and choose
 | --- | --- |
 | `कुरान में सूरह दो की आयत दो सौ पचपन दिखाओ` | Quran 2:255 |
 | `mujhe surah 2 ki ayat 255 dikhao` | Quran 2:255 |
+| `mujhe surah do ki ayat do sau pachpan dikhao` | Quran 2:255 |
+| `سورہ دو آیت دو سو پچپن` | Quran 2:255 |
 | `chapter two verse two hundred and fifty-five` | Quran 2:255 |
 | `افتح سورة البقرة آية ٢٥٥` | Quran 2:255 |
 | `مجھے سورہ ۲ آیت ۲۵۵ دکھائیں` | Quran 2:255 |
@@ -68,7 +70,9 @@ reduces low-frequency rumble, raises softer sounds and limits sudden peaks.
 It may also raise background noise. Live audio goes to your selected Android
 speech service, which may need a network connection. If that service cannot
 use the audio input, the app retries with the standard microphone. Choose
-**Use standard mic** in the same menu to switch the boost off.
+**Use standard mic** in the same menu to switch the boost off. With boost on,
+the meter shows the level of the actual audio sent to the service, including
+on phones whose speech service does not report a level.
 
 ## Finding and following an ayah
 
@@ -89,13 +93,19 @@ from 1:2 and continue forward. A distinctive partial can move the highlight
 back immediately. Longer, unique Arabic phrases can also locate another page.
 When the same words occur in several places, the reader favors the current
 reading sequence or waits for more words. Scrolling adapts to the pace of
-confirmed word changes and yields to manual scrolling.
+confirmed word changes and yields to manual scrolling. On Android 13 and
+later, a new listening request can give the speech service short phrases
+from the open passage starting near the highlighted word. The service can
+ignore these hints. Moving the highlight never restarts the microphone.
 
 A single recognition result can contain the end of one ayah and the beginning
 of the next. For instance, `الحمد لله رب العالمين الرحمن الرحيم` can take the
-reader directly to the final word of 1:3. This shortcut requires a unique run
-of at least five words, including at least two from each ayah in the same
-Surah. Conflicting recognized locations prevent the shortcut.
+reader directly to the final word of 1:3. If the same result continues with
+`مالك يوم الدين`, the highlight can reach 1:4. The app checks up to 24 words
+across consecutive ayahs in the same Surah. It needs a unique run of at
+least five words with at least two from the first and last ayahs. Every
+intervening word must be present. Conflicting recognized locations prevent
+the shortcut.
 
 You can turn back partway through an ayah without waiting for the speech
 service to end its sentence. For instance, recite `الحمد لله رب العالمين`,
@@ -170,7 +180,9 @@ transfer has a speed estimate, it also shows an approximate time remaining
 when the size is known. Reciter downloads estimate time for the current ayah.
 Word audio uses the remaining bytes for the selected Surah or the full batch.
 Resuming excludes previously saved bytes from speed calculations. Progress
-reaches 100% after verification and installation.
+reaches 100% after verification and installation. When the server sends only
+part of a requested range, the app validates the returned interval and asks
+for the next byte automatically.
 
 Quran word pronunciation uses on-demand **isolated word recordings** so the base APK stays small
 without cutting words out of one continuous recitation. The reviewed source lock pins

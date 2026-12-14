@@ -41,7 +41,7 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowSpeechRecognizer;
 import org.robolectric.shadows.ShadowSpeechRecognizerImpl;
 
-/** Actual controller scheduling/provider lifecycle tests; no microphone audio is simulated. */
+/** Controller lifecycle and provider tests, including synthetic PCM for external microphone input. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,application=Application.class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -928,20 +928,24 @@ public final class VoiceRecoveryTest {
     private static final class TestInput implements PersistentVoiceController.AudioInput {
         int starts, closes;
         Runnable unavailable, denied;
+        java.util.function.DoubleConsumer level;
         @Override public void attach(Intent intent) { intent.putExtra("test.input",true); }
-        @Override public void start(Runnable unavailable,Runnable denied) {
+        @Override public void start(Runnable unavailable,Runnable denied,java.util.function.DoubleConsumer level) {
             starts++;
+            this.level=level;
             this.unavailable=unavailable;
             this.denied=denied;
         }
         @Override public void close() { closes++; }
     }
 
+    private final List<Float> boostLevels=new ArrayList<>();
     private void withInput(PersistentVoiceController.InputFactory factory) {
         voice.close();
         voice = new PersistentVoiceController(app,new PersistentVoiceController.Listener(){
             @Override public void onStateChanged(PersistentVoiceController.State state,String detail) { }
             @Override public void onTranscript(VoiceTranscript.Update update) { updates.add(update); }
+            @Override public void onLevel(float value) { boostLevels.add(value); }
         },factory);
         voice.setSoftVoice(true);
     }
@@ -1026,8 +1030,10 @@ public final class VoiceRecoveryTest {
             Intent request=new Intent(); input.attach(request);
             android.os.ParcelFileDescriptor read=request.getParcelableExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE,android.os.ParcelFileDescriptor.class);
             assertNotNull(read);
-            input.start(()->{failures.incrementAndGet();sent.countDown();},()->{failures.incrementAndGet();sent.countDown();});
+            double[] meter={0};
+            input.start(()->{failures.incrementAndGet();sent.countDown();},()->{failures.incrementAndGet();sent.countDown();},v->meter[0]=v);
             assertTrue(sent.await(5,java.util.concurrent.TimeUnit.SECONDS));assertEquals(0,failures.get());
+            assertTrue("The provider does not have to send RMS for quiet input to be visible",meter[0]>0&&meter[0]<=1);
             try(java.io.InputStream audio=new android.os.ParcelFileDescriptor.AutoCloseInputStream(read)){
                 byte[] pcm=audio.readNBytes(640);
                 assertEquals(640,pcm.length);
@@ -1050,6 +1056,62 @@ public final class VoiceRecoveryTest {
         assertTrue(voice.isEnabled());assertTrue(voice.isOnDevice());
         assertEquals(3,input.starts);assertEquals(3,input.closes);
         assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void boostedLevelsCoalesceAndStopAtTheEndpointWithoutAffectingSpeech() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);
+        boostLevels.clear();
+        listener(engine).onRmsChanged(9f);
+        for(int i=0;i<100;i++)input.level.accept(i/100d);
+        pump(0);
+        assertEquals(Collections.singletonList(.99f),boostLevels);
+        assertTrue(updates.isEmpty());assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+        input.level.accept(.25);listener(engine).onEndOfSpeech();pump(0);
+        assertEquals(1,boostLevels.size());
+        assertEquals(PersistentVoiceController.State.PROCESSING,voice.state());
+    }
+
+    @Test public void anAudioErrorAfterTheEndpointStillFallsBackFromBoost() throws Exception {
+        TestInput input=new TestInput(); withInput(()->input);
+        SpeechRecognizer engine=start(true,true);
+        RecognitionListener previous=listener(engine);
+        previous.onEndOfSpeech();
+        assertEquals(1,input.closes);assertFalse(voice.usingSoftVoice());
+        // A stale capture error must not interrupt the pending result.
+        input.unavailable.run();pump(0);
+        assertEquals(PersistentVoiceController.State.PROCESSING,voice.state());
+        previous.onError(SpeechRecognizer.ERROR_AUDIO);pump(300);
+        assertTrue(voice.softVoiceUnavailable());
+        assertTrue(voice.isOnDevice());assertTrue(voice.isEnabled());
+        assertEquals(1,input.starts);assertEquals(1,input.closes);
+        SpeechRecognizer standard=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(engine,standard);
+        previous.onError(SpeechRecognizer.ERROR_CLIENT);
+        listener(standard).onResults(words("الحمد لله"));pump(300);
+        assertEquals(1,updates.size()); assertEquals(1,input.starts);
+    }
+
+    @Test public void rapidEmptyEndpointsDoNotReopenAnUnsupportedPipeForever() throws Exception {
+        TestInput input=new TestInput(); withInput(()->input);
+        SpeechRecognizer engine=start(true);
+        for(int i=0;i<3;i++){
+            listener(engine).onEndOfSpeech();
+            listener(engine).onResults(new Bundle());pump(300);
+            engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        }
+        assertTrue(voice.softVoiceUnavailable());
+        assertEquals(3,input.closes);assertEquals(3,input.starts);
+        assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void timedOutBoostResultRetriesTheSameProviderWithStandardAudio() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true,true);
+        listener(engine).onEndOfSpeech();pump(15300);
+        assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isOnDevice());
+        assertFalse(voice.usingSoftVoice());assertEquals(1,input.closes);
+        assertNotSame(engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
     }
 
     private SpeechRecognizer start(boolean ready) {

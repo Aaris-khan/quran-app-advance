@@ -45,12 +45,33 @@ public final class VoiceBiasHints {
      * An adjacent negative particle stays with the following word at a chunk boundary.
      */
     public static List<String> passagePhrases(String original, int limit) {
+        return passagePhrases(original, -1, limit);
+    }
+
+    /** Use only the open source. A paint offset points into the original UTF-16 text. */
+    public static List<String> passagePhrases(String original, int activeOffset, int limit) {
         if (original == null || original.isEmpty() || limit <= 0) return Collections.emptyList();
-        String bounded = original.length() > 4096 ? original.substring(0, 4096) : original;
-        if (bounded.length() < original.length()) {
-            int space = Math.max(bounded.lastIndexOf(' '), bounded.lastIndexOf('\n'));
-            bounded = space < 0 ? "" : bounded.substring(0, space);
+        int startOffset = 0;
+        if (activeOffset > 0 && activeOffset < original.length()) {
+            // Back up to a whole word. Keep its negation, even across a standalone pause mark.
+            int floor = Math.max(0, activeOffset - 256);
+            startOffset = activeOffset;
+            while (startOffset > floor && !separator(original.charAt(startOffset - 1))) startOffset--;
+            for (int cursor = startOffset; cursor > 0;) {
+                while (cursor > floor && separator(original.charAt(cursor - 1))) cursor--;
+                int end = cursor;
+                while (cursor > floor && !separator(original.charAt(cursor - 1))) cursor--;
+                if (cursor == floor && floor > 0) return Collections.emptyList();
+                String prior = original.substring(cursor, end);
+                if (!negative(prior) && !TextMatch.normalize(prior).isEmpty()) break;
+                startOffset = cursor;
+            }
         }
+        int stop = startOffset + Math.min(4096, original.length() - startOffset);
+        if (stop < original.length()) {
+            while (stop > startOffset && !separator(original.charAt(stop))) stop--;
+        }
+        String bounded = original.substring(startOffset, stop);
         String[] words = bounded.trim().split("[\\s\\p{Z}]+");
         ArrayList<String> phrases = new ArrayList<>();
         int maximum = Math.min(limit, MAX_HINTS);
@@ -68,6 +89,10 @@ public final class VoiceBiasHints {
             start = end;
         }
         return sanitize(phrases);
+    }
+
+    private static boolean separator(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private static boolean negative(String token) {

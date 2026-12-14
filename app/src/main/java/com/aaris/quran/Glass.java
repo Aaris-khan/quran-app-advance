@@ -18,7 +18,10 @@ final class Glass {
         GOLD=0xFFCDBFA3,MINT=0xFFB7CCB8,ARABIC_INK=0xFFD8D8C9,HIGH_INK=0xFFE8E8DB,
         WORD_HIGHLIGHT=0x40587B63;
     static Appearance appearance=new Appearance();
-    static void apply(Appearance a){appearance=a;BACKGROUND=a.background;INK=a.appInk();MUTED=a.muted();
+    // The appearance editor can reapply the same mutable instance.
+    private static int appearanceVersion;
+    static int appearanceVersion(){return appearanceVersion;}
+    static void apply(Appearance a){appearanceVersion++;appearance=a;BACKGROUND=a.background;INK=a.appInk();MUTED=a.muted();
         GOLD=Appearance.readable(a.accent,a.effectiveSurface());MINT=GOLD;ARABIC_INK=a.arabicInk();HIGH_INK=INK;
         WORD_HIGHLIGHT=(a.accent&0xffffff)|0x45000000;}
     static int dp(Context c,float value){return (int)(c.getResources().getDisplayMetrics().density*value+0.5f);}

@@ -325,10 +325,11 @@ public final class SearchEngine {
 
     static final class RecitationLocation {
         final Ayah ayah;
-        final int wordsInLastAyah;
-        RecitationLocation(Ayah ayah, int wordsInLastAyah) {
+        final int wordsInFirstAyah, wordsInLastAyah;
+        RecitationLocation(Ayah ayah, int first, int last) {
             this.ayah = ayah;
-            this.wordsInLastAyah = wordsInLastAyah;
+            wordsInFirstAyah = first;
+            wordsInLastAyah = last;
         }
     }
 
@@ -344,50 +345,67 @@ public final class SearchEngine {
     }
 
     /**
-     * A provider can deliver the end of one ayah and the start of the next in
-     * one partial. Anchor on the rarest word, then verify every position in
-     * its ayah and the adjacent predecessor. This also detects ties between
-     * a single-ayah phrase and a phrase spanning a boundary, before ranking.
+     * A single partial can contain several short ayahs. For each occurrence
+     * of the rarest spoken word there is only one possible starting position.
+     * Walk back by its query offset, then check the whole run in source order.
+     * A second location, including another position in the same ayah, is a tie.
      */
     RecitationLocation recitationLocation(List<String> words) {
         if (words.size() < 3 || words.size() > VoiceTranscript.SEARCH_TOKENS) return null;
-        int fewest = Integer.MAX_VALUE;
-        String anchor = null;
-        for (String word : words) {
+        int fewest = Integer.MAX_VALUE, pivot = 0;
+        for (int i = 0; i < words.size(); i++) {
             cancelled();
+            String word = words.get(i);
             if (!Arabic.hasArabic(word)) return null;
             int count = arabic.terms.getOrDefault(word, Collections.emptyList()).size()
                     + alifDocs.getOrDefault(word, Collections.emptyList()).size();
             if (count == 0) return null;
-            if (count < fewest) { fewest = count; anchor = word; }
+            if (count < fewest) { fewest = count; pivot = i; }
         }
+        String anchor = words.get(pivot);
         BitSet containing = wordDocuments(arabic, anchor);
-        BitSet starts = (BitSet) containing.clone();
-        for (int d = containing.nextSetBit(1); d >= 0; d = containing.nextSetBit(d + 1))
-            if (consecutive(d - 1)) starts.set(d - 1);
         RecitationLocation found = null;
-        for (int d = starts.nextSetBit(0); d >= 0; d = starts.nextSetBit(d + 1)) {
+        for (int d = containing.nextSetBit(0); d >= 0; d = containing.nextSetBit(d + 1)) {
             cancelled();
-            int length = arabic.tokens.get(d).size();
-            boolean next = consecutive(d);
-            int available = length + (next ? arabic.tokens.get(d + 1).size() : 0);
-            for (int start = 0; start < length && start + words.size() <= available; start++) {
-                int i = 0, expanded = 0;
-                for (; i < words.size(); i++) {
-                    int position = start + i, doc = d;
-                    if (position >= length) { doc++; position -= length; }
-                    String word = words.get(i);
-                    if (word.equals(arabic.tokens.get(doc).get(position))) continue;
-                    if (++expanded > 1 || !ordinaryAlif(doc, position, word)) break;
-                }
-                if (i != words.size()) continue;
+            List<String> tokens = arabic.tokens.get(d);
+            for (int at = 0; at < tokens.size(); at++) {
+                if (!anchor.equals(tokens.get(at)) && !ordinaryAlif(d, at, anchor)) continue;
+                RecitationLocation match = recitationRun(words, d, at - pivot);
+                if (match == null) continue;
                 if (found != null) return null;
-                int across = start + i - length;
-                found = across > 0 ? new RecitationLocation(docs.get(d + 1).ayah, across)
-                        : new RecitationLocation(docs.get(d).ayah, i);
+                found = match;
             }
         }
         return found;
+    }
+
+    private RecitationLocation recitationRun(List<String> words, int doc, int start) {
+        while (start < 0) {
+            if (!consecutive(doc - 1)) return null;
+            int previous = arabic.tokens.get(--doc).size();
+            if (previous == 0) return null;
+            start += previous;
+        }
+        List<String> tokens = arabic.tokens.get(doc);
+        int first = Math.min(words.size(), tokens.size() - start);
+        int position = start, last = 0, expanded = 0, expansionDoc = -1;
+        for (String word : words) {
+            if (position == tokens.size()) {
+                if (!consecutive(doc)) return null;
+                tokens = arabic.tokens.get(++doc);
+                if (tokens.isEmpty()) return null;
+                position = last = 0;
+            }
+            if (!word.equals(tokens.get(position))) {
+                // At most one printed small alif per ayah, two in the whole
+                // phrase. Never infer a letter from spelling similarity.
+                if (expansionDoc == doc || ++expanded > 2 || !ordinaryAlif(doc, position, word)) return null;
+                expansionDoc = doc;
+            }
+            position++;
+            last++;
+        }
+        return new RecitationLocation(docs.get(doc).ayah, first, last);
     }
 
     /** Exact coordinate results can be prepared without building or waiting for a text index. */

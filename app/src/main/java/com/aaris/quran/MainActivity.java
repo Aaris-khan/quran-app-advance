@@ -2974,6 +2974,7 @@ public final class MainActivity extends Activity {
     }
     private void initializeVoice(){
         voiceController=new PersistentVoiceController(this,new PersistentVoiceController.Listener(){
+            public void onPrepareHints(){refreshVoiceBiasHints();}
             public void onStateChanged(PersistentVoiceController.State state,String detail){
                 voiceState=state;voiceDetail=detail;
                 if(state==PersistentVoiceController.State.OFF||state==PersistentVoiceController.State.UNAVAILABLE)cancelVoiceFollow();
@@ -3113,7 +3114,6 @@ public final class MainActivity extends Activity {
         if(root!=null)root.setKeepScreenOn(enabled&&resumed);
         if(readerGlide!=null){readerGlide.setEnabled(followingNow&&voiceHadithRecord==null);updateVoiceTail(readerVoiceTail,readerGlide);}
         if(hadithGlide!=null){hadithGlide.setEnabled(followingNow);updateVoiceTail(hadithVoiceTail,hadithGlide);}
-        refreshVoiceBiasHints();
     }
     private void refreshVoiceFeedback(){
         String anchor=voiceAnchorId.startsWith("Q:")?voiceAnchorId.substring(2)
@@ -3128,14 +3128,16 @@ public final class MainActivity extends Activity {
         boolean arabic=voiceLanguage.startsWith("ar")||automatic;
         if(voiceFollowMode&&voiceReaderVisible()){
             if(voiceHadithRecord!=null){
-                if(arabic)hints.addAll(VoiceBiasHints.passagePhrases(voiceHadithRecord.arabic,12));
+                if(arabic&&hadithVoiceText instanceof VoiceArabicText)hints.addAll(((VoiceArabicText)hadithVoiceText).voiceHints(12));
             }else{
                 ContentStore.Surah current=content.surah(readerSurah);hints.add(current.name);if(arabic)hints.add(current.arabic);
                 if(arabic){
                     // Existing displayed source text only; no database read or previous search winner.
                     Rect visible=new Rect();
-                    for(QuranText verse:readerVerses.values())if(verse.getGlobalVisibleRect(visible)){
-                        hints.addAll(VoiceBiasHints.passagePhrases(verse.getText().toString(),2));
+                    QuranText focus=readerVerses.get(voiceAnchorId);
+                    if(focus!=null&&focus.getGlobalVisibleRect(visible))hints.addAll(focus.voiceHints(3));
+                    for(QuranText verse:readerVerses.values())if(verse!=focus&&verse.getGlobalVisibleRect(visible)){
+                        hints.addAll(verse.voiceHints(2));
                         if(hints.size()>=16)break;
                     }
                 }
@@ -3350,7 +3352,6 @@ public final class MainActivity extends Activity {
         SharedPreferences preferences=getSharedPreferences("voice_session",0);
         voiceController.setForeground(resumed);
         int provider=preferences.getInt("provider_policy",1);
-        refreshVoiceBiasHints();
         voiceController.start(voiceLanguage,provider==2||provider==3,
                 !voiceFollowMode&&preferences.getBoolean("auto_language",false),provider==3,retryState);
         refreshVoiceUi();scheduleVoiceDockPosition();
@@ -3533,12 +3534,8 @@ public final class MainActivity extends Activity {
             }
             if(!voiceCheckpointId.equals(target.id)){voiceCheckpointId=target.id;app.io.execute(()->learning.set("voice_hadith_position",target.id));}
         }
-        boolean newPassage=!voiceAnchorId.equals(target.id);
         voiceAnchorId=target.id;
         refreshVoiceFeedback();
-        // Hints are used only on the next recognition request. Avoid scanning
-        // and normalizing every visible card on each word of the same verse.
-        if(newPassage)refreshVoiceBiasHints();
     }
     private int voiceHighlightColor(){return Appearance.mix(appearance.effectiveSurface(),appearance.accent,.24f);}
     private void attachReaderGlide(LinearLayout page){
@@ -3921,7 +3918,6 @@ public final class MainActivity extends Activity {
             final int scope=i;TextView chip=button(scopes[i],()->{
                 if(!ownsSearchField(query)||searchScope==scope)return;
                 searchScope=scope;
-                if(voiceEnabled())refreshVoiceBiasHints();
                 query.setHint(searchScope==UnifiedQuery.HADITH?(app.hadith==null?"Hadith words, a topic or reference":app.hadith.searchHint()):"Words, a topic, or 25, 32");
                 searchHelp.setText(searchScope==UnifiedQuery.HADITH?"Any word order · e.g. Bukhari 1":"Any word order · 25, 32 opens an ayah");
                 for(int j=0;j<scopeChips.length;j++)if(scopeChips[j]!=null){
@@ -3950,17 +3946,13 @@ public final class MainActivity extends Activity {
             searchQuery=nextQuery;hadithQuery=nextQuery;
             // Keep the old visual snapshot while loading, but never export it under the new query.
             quranHits.clear();hadithHits.clear();hadithTotal=0;
-            int generation=searchGeneration.incrementAndGet();cancelSearchWork();if(debounce!=null)ui.removeCallbacks(debounce);
+            int generation=searchGeneration.incrementAndGet();cancelSearchWork();
+            if(debounce!=null){ui.removeCallbacks(debounce);debounce=null;}
             final long voiceTicket=dispatchingVoiceTicket;voiceSearchTicket=voiceTicket;
             String q=searchQuery.trim();status.setOnClickListener(null);status.setClickable(false);status.setFocusable(false);status.setContentDescription(null);
             if(q.isEmpty()){
                 quranHits.clear();hadithHits.clear();hadithTotal=0;evidenceControls.clear();list.removeAllViews();
                 setSearchBusy(false);status.setText("Search offline, with or without Arabic vowel marks.");voiceSearchTicket=0;completeVoiceDispatch(voiceTicket);return;
-            }
-            UnifiedQuery intent=UnifiedQuery.parse(q,searchScope);
-            if(intent.quran&&intent.quranReference.isReference()&&!intent.quranReference.isValid()){
-                evidenceControls.clear();list.removeAllViews();setSearchBusy(false);
-                status.setText(referenceHelp(intent.quranReference));voiceSearchTicket=0;completeVoiceDispatch(voiceTicket);return;
             }
             setSearchBusy(true);status.setText(list.getChildCount()>0?"Updating matches…":"Searching offline…");
             List<String> alternatives=!voiceHypotheses.isEmpty()&&q.equals(voiceHypotheses.get(0))?voiceHypotheses:Collections.emptyList();
@@ -3968,6 +3960,13 @@ public final class MainActivity extends Activity {
             debounce=()->{
                 if(searchGeneration.get()!=generation||isDestroyed()||!searching){completeVoiceDispatch(voiceTicket,false);return;}
                 debounce=null;
+                // Cancel stale work as soon as the field changes. Parse only
+                // the edit that survived the debounce, including its scope.
+                UnifiedQuery intent=UnifiedQuery.parse(q,selectedScope);
+                if(intent.quran&&intent.quranReference.isReference()&&!intent.quranReference.isValid()){
+                    evidenceControls.clear();list.removeAllViews();setSearchBusy(false);
+                    status.setText(referenceHelp(intent.quranReference));voiceSearchTicket=0;completeVoiceDispatch(voiceTicket);return;
+                }
                 if(intent.quran&&!intent.quranReference.isReference()&&nextQuery.contentEquals(query.getText())){
                     QuranReference suggestion=QuranReference.suggestNamedAyah(nextQuery);
                     if(suggestion.isValid()){
@@ -3983,7 +3982,9 @@ public final class MainActivity extends Activity {
                         correction.addView(choice,new LinearLayout.LayoutParams(-1,-2));gap(correction,12);
                     }
                 }
-                FederatedSearch.Plan plan=new FederatedSearch.Plan(FederatedSearch.queries(q,alternatives),selectedScope,intent);
+                // The voice list is used only when its first item already equals q.
+                FederatedSearch.Plan plan=new FederatedSearch.Plan(alternatives.isEmpty()
+                        ?Collections.singletonList(q):alternatives,selectedScope,intent);
                 beginUnifiedSearch(new SearchRound(generation,q,plan,selectedScope,liveVoice,list,status,query,beginSearch(generation,status),scope->scopeChips[scope].performClick()));
             };
             // VoiceDispatchQueue has already settled/coalesced speech; do not debounce it twice.
@@ -3999,7 +4000,13 @@ public final class MainActivity extends Activity {
                 searchQuery=hadithQuery=text;open(reference.surah,reference.ayah);return;
             }
             hideKeyboard();
-            if(intent.quran&&reference.isReference()){run.run();return;}
+            if(intent.quran&&reference.isReference()){
+                // Explicit submit must show invalid/incomplete input immediately,
+                // even before the user's last edit has settled.
+                if(debounce==null)run.run();
+                if(debounce!=null){Runnable pending=debounce;ui.removeCallbacks(pending);debounce=null;pending.run();}
+                return;
+            }
             if(status.isClickable()){status.performClick();return;}
             if(debounce!=null){Runnable pending=debounce;ui.removeCallbacks(pending);debounce=null;pending.run();}
             else if(!currentSearchResults()&&searchCancellation==null)run.run();

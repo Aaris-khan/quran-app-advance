@@ -40,6 +40,16 @@ public final class VoiceBiasChecks {
         require(VoiceBiasHints.sanitize(Arrays.asList(unicode, "𐐀".repeat(81))).equals(Collections.singletonList(unicode)),
             "Supplementary code points are accepted whole or rejected whole");
         require(VoiceBiasHints.passagePhrases("", 20).isEmpty(), "Empty source creates no invented vocabulary");
+        String longSource = "first " + "word ".repeat(900) + "𐐀 فَلَا تَخَفْ مِنْهُمْ";
+        int middle = longSource.indexOf("تَخَفْ") + 2;
+        require(VoiceBiasHints.passagePhrases(longSource, middle, 2).equals(Collections.singletonList("فَلَا تَخَفْ مِنْهُمْ")),
+            "A late highlight keeps the preceding negative and complete original glyphs");
+        require(VoiceBiasHints.passagePhrases(longSource, -1, 1).get(0).startsWith("first "),
+            "Clearing the marker restores opening context");
+        require(VoiceBiasHints.passagePhrases("word ".repeat(20) + "a".repeat(800), 600, 2).isEmpty(),
+            "A pathological word never becomes a clipped provider hint");
+        require(VoiceBiasHints.passagePhrases("one two not go home", 12, 2).get(0).equals("not go home"),
+            "Unicode whitespace preserves negative context");
         canonicalCliticBoundaries();
         return checks;
     }

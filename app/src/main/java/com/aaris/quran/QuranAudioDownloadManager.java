@@ -186,6 +186,7 @@ final class QuranAudioDownloadManager {
         if(existing>expectedBytes){if(target.exists()&&!target.delete())throw new IOException("Invalid partial audio could not be cleared");existing=0;}
         listener.changed(existing,expectedBytes);
         boolean restarted=false;
+        int followUps=0;
         while(true){
             checkCancelled();
             HttpURLConnection c=connections.open(new URL(address));
@@ -232,7 +233,13 @@ final class QuranAudioDownloadManager {
                     out.getFD().sync();
                 }
                 if(responseLength>=0&&received!=responseLength)throw new IOException("Audio download was interrupted; retry will resume it");
-                if(target.length()!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");
+                long saved=target.length();
+                if(range!=null&&range.continuesAt(saved)&&followUps++<AudioHttpRange.MAX_FOLLOW_UPS){
+                    existing=saved;
+                    listener.changed(saved,expectedBytes);
+                    continue;
+                }
+                if(saved!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");
                 listener.changed(expectedBytes,expectedBytes);return;
             }finally{
                 synchronized(connectionLock){if(activeConnection==c)activeConnection=null;}c.disconnect();
