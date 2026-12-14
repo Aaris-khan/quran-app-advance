@@ -716,6 +716,118 @@
         }
       ]
     },
+    "docs/easy-hindi-reviews/juz-05-focused-audit-2026-12-05/meaning-cases.json": {
+      "sha256": "37da56e6c7e5fa561eb6c1ca2943afda4ecb13794662d5dcf79b65c5cf109bc0",
+      "caseCount": 71,
+      "changes": [
+        {
+          "index": 10,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 edition explicitly labels the contextual qualification as an interpretation and retains the literal base. Preserve numeric surah/ayah/word identity, exact visible context, both explanatory-note assertions and the unchanged forbidden-note array. This migrates a published expectation without changing the translation.",
+          "before": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "gloss": "और उन्हें मारो",
+            "noteContains": [
+              "हदीस में सख़्त मार से रोका गया है।",
+              "अगली आयत का मेल कराने वाला रास्ता भी पढ़ो।"
+            ],
+            "noteNotContains": []
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "gloss": "और उन्हें हल्के से मारो",
+            "noteContains": [
+              "यहाँ “मारो” का मतलब जान लेना नहीं है। “हल्के से” व्याख्या है। सहीह इंटरनेशनल के नोट 185 में सख़्ती और चोट पहुँचाने की मनाही है।",
+              "अगली आयत में सुलह का रास्ता है।"
+            ],
+            "noteNotContains": []
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-05-focused-audit-2026-12-05/literal-cases.json": {
+      "sha256": "f9785cdbd06c6e7c0885a89047539c6f4476b3440d276786378c30b322e3dd8b",
+      "caseCount": 113,
+      "changes": [
+        {
+          "index": 8,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 paragraph includes the contextual qualification within the same canonical word selection. Retain the single exact literal piece and all-and-only selected-character equality.",
+          "before": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "pieces": [
+              {
+                "anchor": "और उन्हें मारो",
+                "text": "और उन्हें मारो"
+              }
+            ]
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "pieces": [
+              {
+                "anchor": "और उन्हें हल्के से मारो",
+                "text": "और उन्हें हल्के से मारो"
+              }
+            ]
+          }
+        },
+        {
+          "index": 105,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 paragraph marks the reported speech with quotation boundaries. Only the surrounding first anchor changes; the question fragment, both negative fragments, all three literal pieces and the canonical owner remain unchanged.",
+          "before": {
+            "surah": 4,
+            "ayah": 141,
+            "word": 19,
+            "pieces": [
+              {
+                "anchor": "कहते हैं, क्या हम तुम पर क़ाबू",
+                "text": "क्या"
+              },
+              {
+                "anchor": "क़ाबू नहीं रखते थे",
+                "text": "नहीं"
+              },
+              {
+                "anchor": "से नहीं बचाते थे",
+                "text": "नहीं"
+              }
+            ]
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 141,
+            "word": 19,
+            "pieces": [
+              {
+                "anchor": "कहते हैं, “क्या हम तुम पर क़ाबू",
+                "text": "क्या"
+              },
+              {
+                "anchor": "क़ाबू नहीं रखते थे",
+                "text": "नहीं"
+              },
+              {
+                "anchor": "से नहीं बचाते थे",
+                "text": "नहीं"
+              }
+            ]
+          }
+        }
+      ]
+    },
     "docs/easy-hindi-reviews/juz-05-10-rereview-2026-12-07/literal-cases.json": {
       "sha256": "9150d358c0d53b0b55b84dd69cda29f6a3657575796a5c768e7ce996ef8eb0ed",
       "caseCount": 145,

@@ -553,6 +553,21 @@ Quran and Hindi source content are unchanged; the active expectations now expres
 the published wording. The explicit 6:164 native assertion follows the same
 published wording change while retaining Arabic word 11.
 
+The next full run passed those seven cases and reached 55 passes out of 56
+executed methods. It exposed a separate Para 5 fixture loader whose numeric
+surah/ayah schema bypassed the shared adapter. Its 4:34 word 29 popup expectation
+predated the same accepted 1.3.99 publication. That loader now runs the strict
+migration after its existing transition contract, retaining the numeric source
+identity, literal base meaning and all note assertions. The bounded review of
+that loader also migrates the full 4:34 literal selection and the 4:141 quotation
+anchor while preserving selected-piece counts and negative words.
+
+The final record contains 61 exact successors across 32 sealed fixture files,
+retaining all 6,381 effective cases in those files. Seventeen successors reproduce
+the existing offline contract; the other 44 follow the accepted publication
+deltas and their source-owned fields. These are static migration checks, separate
+from the full native suite below.
+
 All 337 reader methods and their widths remain enabled. The successor fixture
 also has an explicit workflow path trigger. The PR's `reader-taps` gate runs the
 complete native suite and the separate Para 1 review; its Actions result is the

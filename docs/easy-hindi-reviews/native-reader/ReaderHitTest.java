@@ -2434,6 +2434,7 @@ public class ReaderHitTest {
         Path path = REPO.resolve("docs/easy-hindi-reviews/juz-05-focused-audit-2026-12-05/" + name);
         JSONArray cases = new JSONArray(Files.readString(path));
         cases = applyParaFiveFixtureTransitions(REPO.relativize(path), Files.readAllBytes(path), cases);
+        cases = applyClarityCases(REPO.relativize(path), Files.readAllBytes(path), cases);
         assertTrue("Independent Para 5 cases must not be empty: " + name, cases.length() > 0);
         for (int i = 0; i < cases.length(); i++) {
             JSONObject value = cases.getJSONObject(i);
@@ -9376,14 +9377,14 @@ public class ReaderHitTest {
 
     private static JSONArray applyEarlierClarityCases(Path relative, byte[] bytes,
             JSONArray rows) throws Exception {
-        // Seventeen successors port the existing offline contract; forty-one
+        // Seventeen successors port the existing offline contract; forty-four
         // more native successors follow the exact published 1.3.99/1.3.100
         // content deltas. Retain the old files, canonical word identities and
         // every native assertion, including the full shared possessive in 24:24.
         byte[] record = Files.readAllBytes(REPO.resolve(
                 "docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json"));
         assertEquals("Known published 1.3.99/1.3.100 native expectation migrations",
-                "c969b816a94d4733287bcac1cb5f4b6d34c71183dc95e33d96a7b38896bc3231",
+                "7138d5cf0dead813235ca119c239ac1db73e99c9cb873ce223c6fc158f7f4708",
                 ReadingAlignment.sha256(record));
         JSONObject overlay = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(1, overlay.getInt("schema"));
@@ -9398,12 +9399,12 @@ public class ReaderHitTest {
                     java.nio.charset.StandardCharsets.UTF_8)).getString("edition"));
         }
         JSONObject files = overlay.getJSONObject("files");
-        assertEquals("Only thirty historical fixture files have native successors", 30, files.length());
+        assertEquals("Only thirty-two historical fixture files have native successors", 32, files.length());
         int changedCases = 0;
         for (java.util.Iterator<String> names = files.keys(); names.hasNext();) {
             changedCases += files.getJSONObject(names.next()).getJSONArray("changes").length();
         }
-        assertEquals("Seventeen existing offline and forty-one native wording successors remain exact", 58, changedCases);
+        assertEquals("Seventeen existing offline and forty-four native wording successors remain exact", 61, changedCases);
         JSONObject fixture = files.optJSONObject(relative.toString());
         if (fixture == null) return rows;
         assertEquals("Sealed historical fixture bytes are unchanged: " + relative,
@@ -9426,7 +9427,18 @@ public class ReaderHitTest {
             assertTrue("Exact inherited predecessor " + relative + " #" + index,
                     sameReviewedJson(before, rows.getJSONObject(index)));
             assertFalse("Only an actual accepted wording change may replace a case", sameReviewedJson(before, after));
-            assertEquals("The original ayah identity is retained", before.getString("ref"), after.getString("ref"));
+            boolean hasRef = before.has("ref");
+            assertEquals("The existing reference schema is retained", hasRef, after.has("ref"));
+            if (hasRef) {
+                assertFalse("Explicit refs do not mix numeric identity fields", before.has("surah") || before.has("ayah")
+                        || after.has("surah") || after.has("ayah"));
+                assertEquals("The original ayah identity is retained", before.getString("ref"), after.getString("ref"));
+            } else {
+                assertTrue("The other existing schema requires both numeric coordinates",
+                        before.has("surah") && before.has("ayah") && after.has("surah") && after.has("ayah"));
+                assertEquals("The original numeric surah is retained", before.getInt("surah"), after.getInt("surah"));
+                assertEquals("The original numeric ayah is retained", before.getInt("ayah"), after.getInt("ayah"));
+            }
             assertEquals("The original Arabic word identity is retained", before.optInt("word", -1), after.optInt("word", -1));
             Set<String> oldKeys = new HashSet<>(), newKeys = new HashSet<>();
             before.keys().forEachRemaining(oldKeys::add);
