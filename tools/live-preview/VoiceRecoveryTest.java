@@ -1051,6 +1051,208 @@ public final class VoiceRecoveryTest {
         assertTrue("A separate system provider is available in this fixture",SpeechRecognizer.isRecognitionAvailable(app));
     }
 
+    private static final class TestInput implements PersistentVoiceController.AudioInput {
+        int starts, closes;
+        Runnable unavailable, denied;
+        @Override public void attach(Intent intent) { intent.putExtra("test.input",true); }
+        @Override public void start(Runnable unavailable,Runnable denied) {
+            starts++;
+            this.unavailable=unavailable;
+            this.denied=denied;
+        }
+        @Override public void close() { closes++; }
+    }
+
+    private void withInput(PersistentVoiceController.InputFactory factory) {
+        voice.close();
+        voice = new PersistentVoiceController(app,new PersistentVoiceController.Listener(){
+            @Override public void onStateChanged(PersistentVoiceController.State state,String detail) { }
+            @Override public void onTranscript(VoiceTranscript.Update update) { updates.add(update); }
+        },factory);
+        voice.setSoftVoice(true);
+    }
+
+    @Test public void boostOwnsOneLiveInputAndNeverRunsDuringDiscoveryOrInBackground() throws Exception {
+        List<TestInput> inputs=new ArrayList<>();
+        withInput(()->{TestInput input=new TestInput();inputs.add(input);return input;});
+        voice.start("ar",false,false);pump(0);
+        assertTrue(inputs.isEmpty());
+        SpeechRecognizer provider=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        Shadows.shadowOf(provider).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        assertEquals(1,inputs.get(0).starts);
+        assertTrue(Shadows.shadowOf(provider).getLastRecognizerIntent().getBooleanExtra("test.input",false));
+        listener(provider).onEndOfSpeech();
+        assertEquals(1,inputs.get(0).closes);
+        listener(provider).onResults(words("الحمد لله"));pump(300);
+        assertEquals(2,inputs.size());
+        assertEquals(1,inputs.get(0).closes);
+        inputs.get(0).unavailable.run();inputs.get(0).denied.run();pump(0);
+        assertTrue(voice.usingSoftVoice());assertTrue(voice.isEnabled());
+        voice.setForeground(false);assertEquals(1,inputs.get(1).closes);
+        pump(10000);assertEquals(2,inputs.size());assertFalse(voice.usingSoftVoice());
+        voice.setForeground(true);pump(0);assertEquals(3,inputs.size());
+        voice.stop();assertEquals(1,inputs.get(2).closes);
+    }
+
+    @Test public void providerRejectingExternalAudioFallsBackOnceWithoutLosingHintsOrConsent() throws Exception {
+        TestInput input=new TestInput();
+        withInput(()->input);
+        voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+        SpeechRecognizer provider=start(true);
+        listener(provider).onError(SpeechRecognizer.ERROR_CLIENT);
+        assertEquals(1,input.closes);pump(300);
+        SpeechRecognizer next=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(provider,next);
+        Intent intent=Shadows.shadowOf(next).getLastRecognizerIntent();
+        assertFalse(intent.hasExtra("test.input"));
+        assertEquals(Collections.singletonList("الحمد لله"),intent.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+        assertTrue(voice.isOnDevice());assertTrue(voice.softVoiceUnavailable());
+        listener(next).onResults(words("رب العالمين"));pump(300);
+        assertEquals(1,input.starts);assertEquals("رب العالمين",updates.get(0).displayText);
+    }
+
+    @Test public void stalledPipeAndPermissionDenialHaveDifferentOutcomes() {
+        TestInput first=new TestInput();withInput(()->first);start(true);
+        first.unavailable.run();pump(0);pump(300);
+        assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isOnDevice());assertEquals(1,first.closes);
+        TestInput second=new TestInput();withInput(()->second);start(true,true);
+        second.denied.run();pump(0);
+        assertFalse(voice.isEnabled());assertEquals(1,second.closes);
+        assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+    }
+
+    @Test public void realBoostIntentDescribesMonoPcmAndReleasesItsDescriptor() throws Exception {
+        SoftVoiceInput input=new SoftVoiceInput();
+        Intent request=new Intent();
+        try {
+            input.attach(request);
+            assertEquals(16000,request.getIntExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE,0));
+            assertEquals(1,request.getIntExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT,0));
+            assertEquals(android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    request.getIntExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING,0));
+            assertNotNull(request.getParcelableExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE,android.os.ParcelFileDescriptor.class));
+        } finally { input.close(); }
+    }
+
+    @Test public void softCapturePassesOneConditionedFrameToTheProviderPipe() throws Exception {
+        java.util.concurrent.CountDownLatch sent=new java.util.concurrent.CountDownLatch(1);
+        AtomicInteger attempts=new AtomicInteger(),failures=new AtomicInteger();
+        org.robolectric.shadows.ShadowAudioRecord.setSource(new org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource(){
+            @Override public int readInShortArray(short[] data,int offset,int size,boolean blocking) {
+                int call=attempts.incrementAndGet();
+                if(call>2){sent.countDown();return 0;}
+                int count=Math.min(160,size);
+                for(int i=0;i<count;i++)data[offset+i]=(short)(i%2==0?180:-180);
+                return count;
+            }
+        });
+        SoftVoiceInput input=new SoftVoiceInput();
+        try {
+            Intent request=new Intent(); input.attach(request);
+            android.os.ParcelFileDescriptor read=request.getParcelableExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE,android.os.ParcelFileDescriptor.class);
+            assertNotNull(read);
+            input.start(()->{failures.incrementAndGet();sent.countDown();},()->{failures.incrementAndGet();sent.countDown();});
+            assertTrue(sent.await(5,java.util.concurrent.TimeUnit.SECONDS));assertEquals(0,failures.get());
+            try(java.io.InputStream audio=new android.os.ParcelFileDescriptor.AutoCloseInputStream(read)){
+                byte[] pcm=audio.readNBytes(640);
+                assertEquals(640,pcm.length);
+                java.nio.ByteBuffer samples=java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                assertTrue(samples.getShort(636)>180);assertTrue(samples.getShort(638)<-180);
+            }
+        } finally {
+            input.close();
+            org.robolectric.shadows.ShadowAudioRecord.clearSource();
+        }
+    }
+
+    @Test public void repeatedImmediateEmptyBoostResponsesRetryOnTheStandardMic() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);
+        for(int i=0;i<3;i++){
+            listener(engine).onError(SpeechRecognizer.ERROR_NO_MATCH);pump(300);
+            engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        }
+        assertTrue(voice.isEnabled());assertTrue(voice.isOnDevice());
+        assertEquals(3,input.starts);assertEquals(3,input.closes);
+        assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void boostErrorsAfterSpeechEndKeepHintsAndRetryOnlyTheCapturePath() throws Exception {
+        for(int error:new int[]{SpeechRecognizer.ERROR_CLIENT,SpeechRecognizer.ERROR_AUDIO,
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY}) {
+            TestInput input=new TestInput();withInput(()->input);
+            voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+            SpeechRecognizer original=start(true);
+            listener(original).onEndOfSpeech();
+            assertEquals("The endpoint releases capture before final recognition",1,input.closes);
+            assertFalse(voice.usingSoftVoice());
+            listener(original).onError(error);pump(300);
+            SpeechRecognizer replacement=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            assertNotSame("An external-input error gets a fresh standard capture request",original,replacement);
+            Intent request=Shadows.shadowOf(replacement).getLastRecognizerIntent();assertNotNull(request);
+            assertFalse(request.hasExtra("test.input"));
+            assertEquals("Retrying the input must preserve source hints",Collections.singletonList("الحمد لله"),
+                request.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+            assertTrue("The capture fallback retains offline-only consent",voice.isOnDevice());
+            assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isEnabled());
+            assertEquals(1,input.starts);assertEquals(1,input.closes);
+        }
+    }
+
+    @Test public void repeatedEmptyBoostEndpointsRememberTheirClosedCapturePath() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);
+        for(int i=0;i<3;i++) {
+            listener(engine).onEndOfSpeech();
+            assertFalse("Only recognition remains after the speech endpoint",voice.usingSoftVoice());
+            listener(engine).onError(SpeechRecognizer.ERROR_NO_MATCH);pump(300);
+            engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        }
+        assertTrue("Repeated immediate empty boost requests fall back to standard input",voice.softVoiceUnavailable());
+        assertTrue(voice.isOnDevice());assertTrue(voice.isEnabled());
+        assertEquals(3,input.starts);assertEquals(3,input.closes);
+        assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void closedBoostPipeCallbacksCannotDiscardAnAwaitedFinalResult() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);RecognitionListener callbacks=listener(engine);
+        callbacks.onBeginningOfSpeech();callbacks.onEndOfSpeech();
+        input.unavailable.run();input.denied.run();pump(0);
+        assertEquals("Capture shutdown cannot supersede a valid pending final",PersistentVoiceController.State.PROCESSING,voice.state());
+        assertTrue(voice.isEnabled());assertFalse(Shadows.shadowOf(engine).isDestroyed());
+        callbacks.onResults(words("الحمد لله"));
+        assertEquals(1,updates.size());assertEquals("الحمد لله",updates.get(0).displayText);
+        assertEquals(1,input.closes);
+    }
+
+    @Test public void liveMuteClosesBoostAndRevokesBothInputAndProviderCallbacks() throws Exception {
+        List<TestInput> inputs=new ArrayList<>();
+        withInput(()->{TestInput input=new TestInput();inputs.add(input);return input;});
+        SpeechRecognizer original=start(true);RecognitionListener callbacks=listener(original);
+        assertEquals(1,muteMonitorCount());assertTrue(voice.usingSoftVoice());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse(voice.isEnabled());assertFalse(voice.usingSoftVoice());
+            assertEquals(1,inputs.get(0).closes);assertEquals(0,muteMonitorCount());
+            assertTrue(Shadows.shadowOf(original).isDestroyed());
+            inputs.get(0).unavailable.run();inputs.get(0).denied.run();
+            callbacks.onResults(words("obsolete boosted speech"));pump(0);
+            assertTrue(updates.isEmpty());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(30000);
+            assertFalse("Unmute grants no new boosted or standard capture",voice.isEnabled());
+            assertEquals(1,inputs.size());assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            SpeechRecognizer replacement=start(true);
+            assertNotSame(original,replacement);assertEquals(2,inputs.size());
+            assertTrue(voice.usingSoftVoice());assertEquals(1,muteMonitorCount());
+            assertEquals(1,inputs.get(1).starts);
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
     private SpeechRecognizer start(boolean ready) {
         return start(ready,false);
     }

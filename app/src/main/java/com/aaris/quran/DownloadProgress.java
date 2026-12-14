@@ -8,7 +8,7 @@ final class DownloadProgress {
     static final DownloadProgress IDLE=new DownloadProgress(Phase.IDLE,"",0,-1,0,0,"",true,"");
     final Phase phase;
     final String title,message,itemName;
-    final long bytesDone,bytesTotal;
+    final long bytesDone,bytesTotal,bytesPerSecond;
     final int itemsDone,itemsTotal;
     // Word packs have a pinned total byte size. A reciter's batch total is known only in ayahs;
     // its byte counters describe the current ayah, never an invented size for the entire batch.
@@ -16,6 +16,11 @@ final class DownloadProgress {
 
     DownloadProgress(Phase phase,String title,long bytesDone,long bytesTotal,int itemsDone,int itemsTotal,
                      String itemName,boolean byteBased,String message){
+        this(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,byteBased,message,0);
+    }
+    private DownloadProgress(Phase phase,String title,long bytesDone,long bytesTotal,int itemsDone,int itemsTotal,
+                             String itemName,boolean byteBased,String message,long speed){
+        bytesPerSecond=phase==Phase.DOWNLOADING?Math.max(0,speed):0;
         this.phase=phase;this.title=title==null?"":title;this.message=message==null?"":message;
         this.bytesTotal=bytesTotal>0?bytesTotal:-1;
         this.bytesDone=Math.max(0,bytesDone);
@@ -26,6 +31,35 @@ final class DownloadProgress {
     DownloadProgress phase(Phase phase,String message){
         return new DownloadProgress(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,byteBased,message);
     }
+    // Measure new network bytes only. A saved Range prefix, cached ayahs
+    // and disk verification must never inflate the displayed transfer rate.
+    static final class TransferRate {
+        private long base,started;
+        private boolean sampling;
+        void reset(){sampling=false;}
+        DownloadProgress sample(DownloadProgress progress,long nowNanos){
+            if(progress.phase!=Phase.DOWNLOADING){reset();return progress;}
+            long bytes=progress.bytesDone;
+            if(!sampling||bytes<base||nowNanos<started){
+                base=bytes;started=nowNanos;sampling=true;return progress;
+            }
+            long elapsed=nowNanos-started;
+            if(elapsed<750_000_000L||bytes<=base||bytes==progress.bytesTotal)return progress;
+            long speed=Math.round((bytes-base)*1_000_000_000d/elapsed);
+            return new DownloadProgress(progress.phase,progress.title,bytes,progress.bytesTotal,progress.itemsDone,
+                    progress.itemsTotal,progress.itemName,progress.byteBased,progress.message,speed);
+        }
+    }
+
+    private String transferDetail(){
+        if(bytesPerSecond==0)return "";
+        String speed=" · "+formatBytes(bytesPerSecond)+"/s";
+        if(bytesTotal<=bytesDone)return speed;
+        long seconds=(long)Math.ceil((bytesTotal-bytesDone)/(double)bytesPerSecond);
+        String time=seconds<60?seconds+"s":seconds<3600?(seconds+59)/60+" min":(seconds+3599)/3600+" h";
+        return speed+" · ~"+time+(byteBased?" left":" for this ayah");
+    }
+
     int percent(){
         if(phase==Phase.COMPLETE)return 100;
         double value;
@@ -67,6 +101,7 @@ final class DownloadProgress {
         else if(bytesDone>0)bytes=formatBytes(bytesDone)+" downloaded";
         String count=itemsTotal>0?itemsDone+"/"+itemsTotal+" "+itemName+" saved":"";
         if(!byteBased&&!bytes.isEmpty())bytes="Current ayah: "+bytes;
+        bytes+=transferDetail();
         return bytes.isEmpty()?count:count.isEmpty()?bytes:bytes+" · "+count;
     }
     String text(){

@@ -62,6 +62,14 @@ depends on the speech service and installed models. The language button shows
 the active fallback when automatic recognition is unavailable. Arabic recitation
 following remains a separate mode. The app keeps no audio recordings.
 
+On Android 13 or later, long-press the microphone and choose **Soft voice boost**
+then **Enable boost** to try it with quiet or uneven speech. This optional mode
+reduces low-frequency rumble, raises softer sounds and limits sudden peaks.
+It may also raise background noise. Live audio goes to your selected Android
+speech service, which may need a network connection. If that service cannot
+use the audio input, the app retries with the standard microphone. Choose
+**Use standard mic** in the same menu to switch the boost off.
+
 ## Finding and following an ayah
 
 Quran search can use the neighboring words to recover a typo, or shorten a
@@ -82,6 +90,12 @@ back immediately. Longer, unique Arabic phrases can also locate another page.
 When the same words occur in several places, the reader favors the current
 reading sequence or waits for more words. Scrolling adapts to the pace of
 confirmed word changes and yields to manual scrolling.
+
+A single recognition result can contain the end of one ayah and the beginning
+of the next. For instance, `الحمد لله رب العالمين الرحمن الرحيم` can take the
+reader directly to the final word of 1:3. This shortcut requires a unique run
+of at least five words, including at least two from each ayah in the same
+Surah. Conflicting recognized locations prevent the shortcut.
 
 You can turn back partway through an ayah without waiting for the speech
 service to end its sentence. For instance, recite `الحمد لله رب العالمين`,
@@ -150,6 +164,13 @@ Earlier native/offline verification is recorded in [the fix report](docs/SEARCH_
 [vocalized source report](docs/HADITH_VOCALIZATION_2026_09.md). The wider Sunnah catalog remains
 separate unfinished content work; Arabic HadeethEnc evidence is a distinct source collection
 and never silently replaces or annotates the Open-Hadith-Data core-nine records.
+
+The audio panel shows downloaded bytes, progress and saved items. Once the
+transfer has a speed estimate, it also shows an approximate time remaining
+when the size is known. Reciter downloads estimate time for the current ayah.
+Word audio uses the remaining bytes for the selected Surah or the full batch.
+Resuming excludes previously saved bytes from speed calculations. Progress
+reaches 100% after verification and installation.
 
 Quran word pronunciation uses on-demand **isolated word recordings** so the base APK stays small
 without cutting words out of one continuous recitation. The reviewed source lock pins

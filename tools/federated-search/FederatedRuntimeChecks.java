@@ -288,6 +288,13 @@ public final class FederatedRuntimeChecks {
         check(repeated.responses.size()==1&&repeated.entries.size()==typed.entries.size(),
             "Direct callers also receive bounded, duplicate-free query processing");
 
+        UnifiedQuery primary=UnifiedQuery.parse("2:255",UnifiedQuery.ALL);
+        FederatedSearch.Plan routed=new FederatedSearch.Plan(Arrays.asList("2:255","2:255","Bukhari 556"),UnifiedQuery.ALL,primary);
+        check(routed.intents.size()==2&&routed.intents.get(0)==primary&&routed.quran&&routed.hadith&&routed.referencesOnly
+                &&routed.canPreview,"One shared interpretation per distinct voice alternative");
+        FederatedSearch.Plan changedScope=new FederatedSearch.Plan(routed.inputs,UnifiedQuery.HADITH,null);
+        check(!changedScope.quran&&changedScope.hadith&&!changedScope.canPreview,"A new scope owns a separate plan");
+
         CancellationSignal canceled=new CancellationSignal();canceled.cancel();
         boolean stopped=false;
         try { FederatedSearch.quran(many,Collections.emptyList(),UnifiedQuery.ALL,false,canceled); }

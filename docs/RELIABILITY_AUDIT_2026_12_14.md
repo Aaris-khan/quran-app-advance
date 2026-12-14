@@ -230,6 +230,37 @@ close one and verify the other's paused/resumable state and transport. A Hadith
 readiness regression also verifies that two different pending reference searches
 refresh independently with their exact original queries and source coordinates.
 
+## Integrate the concurrent main update
+
+While this follow-up's checks were running, PR 228 advanced main to
+`1e9ca63c6e1f0b7bffebc10d7dccb9fb3f3c546f`. The integration preserves that update's
+optional soft-voice input, cross-ayah following, shared search planning, measured
+transfer progress and reader controls together with the fixes described above.
+All tests from both branches are retained. Source text and protected historical
+evidence remain unchanged.
+
+The combined voice review identified an endpoint-order problem in the optional
+input path. `onEndOfSpeech` correctly closes the capture pipe while waiting for
+the final provider callback. However, checking only whether that pipe was still
+open lost the fact that the pending request had used optional input. A subsequent
+client/audio/busy error could therefore use generic provider recovery and lose
+the request's bias hints. Repeated immediate empty endpoints could also miss the
+intended fallback to standard input.
+
+The controller now retains that request fact until the request finishes or a new
+request begins. Closing audio promptly is independent from remembering how its
+pending recognition request was configured. Late callbacks from an already closed
+input instance cannot restart capture or discard an awaited final result. The
+existing provider choice, offline-only consent, hints and retry limits remain.
+
+Two focused regressions failed at their intended assertions on the minimally
+merged implementation and passed after this correction. Two additional controls
+cover late closed-input callbacks and live mute during boosted capture, including
+teardown, rejected stale provider/input callbacks and the required fresh user tap.
+The complete 57-method controller suite also passes. The earlier complete hour
+and half-hour runs remain explicitly attached to their earlier `0b885fa` source;
+the pull request records separate validation of the final integrated revision.
+
 ## Verification paths
 
 The targeted changes are exercised by the existing CI families:

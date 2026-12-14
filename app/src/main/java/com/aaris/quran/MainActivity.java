@@ -140,6 +140,7 @@ public final class MainActivity extends Activity {
     private final Map<Integer,FrameLayout> recitationRowIcons=new HashMap<>();
     private int spinningRecitationSurah;
     private TextView recitationCurrentDownloadStatus,recitationCurrentDownloadButton;
+    private TextView reciterAllButton,wordSurahButton,wordAllButton;
     private LinearLayout recitationSurahDownloadList;
     private String recitationPanelReciter;
     private int recitationPanelSurah,recitationPanelAyahCount;
@@ -2031,7 +2032,27 @@ public final class MainActivity extends Activity {
             Glass.Icon icon=(Glass.Icon)first;icon.setType(installed?"check":"download");
             icon.color=(installed||active)?Appearance.readable(appearance.accent,appearance.buttonSurface()):appearance.buttonInk();icon.invalidate();
             QuranAudioDownloadManager words=app==null?null:app.audioDownloads;
-            showDownloadRing(target,words!=null&&words.busy()&&words.activeSurah()==readerSurah&&words.snapshot().inProgress());
+            boolean current=words!=null&&words.busy()&&words.activeSurah()==readerSurah;
+            DownloadProgress state=current?words.snapshot():DownloadProgress.IDLE;
+            int percent=state.phase==DownloadProgress.Phase.DOWNLOADING?words.percent():-1;
+            showDownloadRing(target,state.inProgress()&&percent<0);
+            TextView value=target.findViewWithTag("word-download-percent");
+            if(percent>=0){
+                if(value==null){
+                    value=new TextView(this);
+                    value.setTag("word-download-percent");
+                    value.setGravity(Gravity.CENTER);
+                    value.setMaxLines(1);
+                    value.setTypeface(Typeface.DEFAULT_BOLD);
+                    value.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                    value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    target.addView(value,new FrameLayout.LayoutParams(-1,-1));
+                }
+                value.setTextColor(icon.color);
+                String progress=percent+"%";
+                if(!TextUtils.equals(value.getText(),progress))value.setText(progress);
+                icon.setVisibility(View.INVISIBLE);
+            }else if(value!=null)target.removeView(value);
         }
     }
     private void verifyWordAudioReaderState(int surah,FrameLayout target){
@@ -2123,6 +2144,11 @@ public final class MainActivity extends Activity {
         bar.setContentDescription(progress.text());
         if(Build.VERSION.SDK_INT>=30)bar.setStateDescription(progress.summary());
     }
+    private static void enableDownload(View action,boolean enabled){
+        if(action==null)return;
+        action.setEnabled(enabled);
+        action.setAlpha(enabled?1f:.55f);
+    }
     private void bindDownloadAction(TextView action,DownloadProgress progress,boolean busy,String subject){
         // These are the currently owned panel controls, including its first pre-attachment
         // binding. Dismissal clears the fields; asynchronous captured views stay guarded.
@@ -2192,6 +2218,20 @@ public final class MainActivity extends Activity {
         }
         bindDownloadProgress(wordAudioDownloadProgress,wordProgress);
         bindDownloadAction(wordAudioPauseButton,wordProgress,wordBusy,"word-audio download");
+        enableDownload(reciterAllButton,!reciterBusy);
+        boolean wordsReady=words!=null&&!wordBusy&&!wordAudioSummaryPending;
+        enableDownload(wordSurahButton,wordsReady);
+        enableDownload(wordAllButton,wordsReady);
+        if(wordSurahButton!=null&&words!=null){
+            boolean currentWordPack=wordBusy&&words.activeSurah()==recitationPanelSurah;
+            boolean batch=wordBusy&&words.lastRequestedSurah()==0;
+            String progress=batch&&wordProgress.phase==DownloadProgress.Phase.DOWNLOADING
+                    ?words.percent()+"%":wordProgress.summary();
+            String label=currentWordPack?"Word audio · "+progress:"Word audio · This Surah";
+            if(!TextUtils.equals(label,wordSurahButton.getText()))wordSurahButton.setText(label);
+            String all=batch?"All word audio · "+wordProgress.summary():"Word audio · Download All";
+            if(wordAllButton!=null&&!TextUtils.equals(all,wordAllButton.getText()))wordAllButton.setText(all);
+        }
         // The batch may have moved on to another Surah while the reader stays put.
         if(wordAudioReaderButton!=null&&wordAudioReaderButton.isAttachedToWindow())
             updateWordAudioReaderButton(wordAudioReaderButton,wordAudioReaderLabel(readerSurah));
@@ -2319,6 +2359,7 @@ public final class MainActivity extends Activity {
                 recitationPanelReciter=null;recitationPanelProgress=null;recitationDownloadCompletion=null;
                 recitationDownloadStatus=null;recitationDownloadProgress=null;recitationPauseButton=null;
                 wordAudioDownloadStatus=null;wordAudioDownloadProgress=null;wordAudioPauseButton=null;
+                reciterAllButton=null;wordSurahButton=null;wordAllButton=null;
             }
             if(activeDialog==dialog){activeDialog=null;if(tab==1&&reading&&!isFinishing()&&!isDestroyed())show();}
         });
@@ -2381,24 +2422,26 @@ public final class MainActivity extends Activity {
                 if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
             });
         });
-        if(offlineState<0){currentDownload[0].setEnabled(false);currentDownload[0].setAlpha(.62f);}
+        enableDownload(currentDownload[0],offlineState==0&&!app.recitationDownloads.busy);
         page.addView(currentDownload[0]);gap(page,8);
         recitationCurrentDownloadStatus=currentRecitationStatus;recitationCurrentDownloadButton=currentDownload[0];
         recitationSurahDownloadList=surahDownloads;recitationPanelReciter=selected;recitationPanelSurah=a.surah;
         recitationPanelAyahCount=currentAyahCount;recitationPanelProgress=app.recitationDownloads.snapshot();
         if(offlineState<0)verifyCurrentRecitationState(selected,a.surah,currentAyahCount,dialog,currentRecitationStatus,currentDownload[0]);
 
-        page.addView(button("Download all Surahs · "+RecitationDownloads.NAMES[RecitationDownloads.index(selected)],()->{
+        reciterAllButton=button("Download all Surahs · "+RecitationDownloads.NAMES[RecitationDownloads.index(selected)],()->{
             new AlertDialog.Builder(this).setTitle("Download this reciter?").setMessage("All 114 Surahs will use significant data and storage. Completed ayahs are kept if you pause or reconnect.").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->downloadRecitation(selected,1,114,()->{
                 boolean completed=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount)>0;
                 updateCurrentRecitationStatus(currentRecitationStatus,currentDownload[0],completed);
                 if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
-            })).show();}));gap(page,12);
+            })).show();});
+        page.addView(reciterAllButton);gap(page,12);
 
         // Keep both sets of Pause/Resume controls ahead of the long Surah list.
         page.addView(label("WORD AUDIO"));gap(page,6);
-        page.addView(button("Word audio · This Surah",()->audioSurahPrompt(a.surah)));gap(page,8);
-        page.addView(button("Word audio · Download All",this::downloadAllAudio));
+        wordSurahButton=button("Word audio · This Surah",()->audioSurahPrompt(a.surah));
+        wordAllButton=button("Word audio · Download All",this::downloadAllAudio);
+        page.addView(wordSurahButton);gap(page,8);page.addView(wordAllButton);
         gap(page,8);wordAudioDownloadStatus=text(this,"",13,MUTED);
         wordAudioSpinner=addDownloadStatus(page,wordAudioDownloadStatus);
         wordAudioDownloadProgress=downloadProgressBar();addDownloadProgress(page,wordAudioDownloadProgress);
@@ -2411,7 +2454,15 @@ public final class MainActivity extends Activity {
     }
     private void updateCurrentRecitationStatus(TextView status,TextView download,boolean offline){
         if(status!=null&&status.isAttachedToWindow())status.setText(offline?"✓ This Surah is downloaded for the selected reciter":"Play needs internet for ayahs not yet downloaded. Saved ayahs play offline.");
-        if(download!=null&&download.isAttachedToWindow()){download.setText(offline?"Downloaded ✓":"Download this Surah");download.setEnabled(true);download.setAlpha(1f);}
+        if(download!=null&&download.isAttachedToWindow()){
+            RecitationDownloads downloads=app.recitationDownloads;
+            RecitationDownloads.Request request=downloads.lastRequest();
+            boolean current=downloads.busy&&request!=null&&request.reciter.equals(recitationPanelReciter)
+                    &&downloads.activeSurah()==recitationPanelSurah;
+            String label=offline?"Downloaded ✓":current?"Downloading this Surah…":"Download this Surah";
+            if(!TextUtils.equals(label,download.getText()))download.setText(label);
+            enableDownload(download,!downloads.busy&&!offline);
+        }
     }
     private void verifyCurrentRecitationState(String reciter,int surah,int ayahCount,Dialog dialog,TextView status,TextView download){
         final RecitationDownloads downloads=app==null?null:app.recitationDownloads;
@@ -2672,7 +2723,7 @@ public final class MainActivity extends Activity {
 
     private void audioSurahPrompt(int surah){
         if(app.wordAudio==null||app.audioDownloads==null){toast(app.wordAudioLoadError==null?"Audio storage is not ready yet":app.wordAudioLoadError);return;}
-        if(app.audioDownloads.busy()){toast(app.audioDownloads.progress());return;}
+        if(app.audioDownloads.busy()){openOperationStatus();return;}
         int state=app.wordAudio.installedState(surah);
         if(state>=0){showAudioSurahPrompt(surah,state>0);return;}
         final QuranAudioStore store=app.wordAudio;
@@ -2699,7 +2750,7 @@ public final class MainActivity extends Activity {
             return;
         }
         QuranAudioStore.PackMeta meta=app.wordAudio.meta(surah);
-        String packSize=meta==null?"":String.format(Locale.ROOT," · %.1f MB",meta.bytes/(1024d*1024d));
+        String packSize=meta==null?"":" · "+DownloadProgress.formatBytes(meta.bytes);
         new AlertDialog.Builder(this)
             .setTitle(s.name+" audio download?")
             .setMessage("Word-by-word pronunciation for this Surah will be downloaded"+packSize+". Playback stays local after the download.")
@@ -2735,10 +2786,10 @@ public final class MainActivity extends Activity {
                     if(app.audioDownloads.busy()){toast("A word-audio download is already running");return;}
                     int installed=result.installed;
                     if(installed>=114){toast("All Quran audio is already installed offline ✓");return;}
-                    double remainingMb=Math.max(0,store.totalBytes()-result.installedBytes)/(1024d*1024d);
+                    String remaining=DownloadProgress.formatBytes(store.totalBytes()-result.installedBytes);
                     new AlertDialog.Builder(this)
                         .setTitle("Download all Quran audio?")
-                        .setMessage(String.format(Locale.ROOT,"Downloads word-by-word pronunciation for all 114 Surahs. About %.0f MB remains. Audio stays in private app storage. Wi‑Fi recommended.",remainingMb))
+                        .setMessage(String.format(Locale.ROOT,"Downloads word-by-word pronunciation for all 114 Surahs. Up to %s remains. Audio stays in private app storage. Wi‑Fi recommended.",remaining))
                         .setNegativeButton("Not now",null)
                         .setPositiveButton("Download All",(d,w)->{
                             if(app.audioDownloads.busy()){toast("A word-audio download is already running");return;}
@@ -2960,6 +3011,7 @@ public final class MainActivity extends Activity {
             }
             public void onLevel(float level){if(voiceDock!=null)voiceDock.level(level);if(hadithVoiceDock!=null)hadithVoiceDock.level(level);}
         });
+        voiceController.setSoftVoice(getSharedPreferences("voice_session",0).getBoolean("soft_voice",false));
         voiceController.setForeground(resumed);
         voiceDock=new VoiceDock(this,this::voiceSearch,this::voiceOptions);
         // A dedicated LTR dock host keeps the requested right corner while the reader remains RTL-aware.
@@ -3079,7 +3131,8 @@ public final class MainActivity extends Activity {
     private void refreshVoiceBiasHints(){
         if(voiceController==null||content==null)return;
         ArrayList<String> hints=new ArrayList<>();
-        boolean arabic=voiceLanguage.startsWith("ar")||getSharedPreferences("voice_session",0).getBoolean("auto_language",false);
+        boolean automatic=!voiceFollowMode&&getSharedPreferences("voice_session",0).getBoolean("auto_language",false);
+        boolean arabic=voiceLanguage.startsWith("ar")||automatic;
         if(voiceFollowMode&&voiceReaderVisible()){
             if(voiceHadithRecord!=null){
                 if(arabic)hints.addAll(VoiceBiasHints.passagePhrases(voiceHadithRecord.arabic,12));
@@ -3095,9 +3148,19 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        if(app.hadith!=null)for(HadithStore.CollectionInfo book:app.hadith.collections()){
-            hints.add(book.nameEn);if(arabic)hints.add(book.nameAr);
-            if(hints.size()>=VoiceBiasHints.MAX_HINTS)break;
+        // Avoid biasing Quran recitation toward unrelated collection names.
+        if(!voiceFollowMode && searchScope!=UnifiedQuery.HADITH){
+            if(arabic)Collections.addAll(hints,"سورة","آية","القرآن");
+            if(automatic||voiceLanguage.startsWith("hi"))
+                Collections.addAll(hints,"सूरह","आयत","कुरान");
+            if(automatic||voiceLanguage.startsWith("ur"))Collections.addAll(hints,"سورہ","آیت","قرآن");
+            if(automatic||voiceLanguage.startsWith("en"))Collections.addAll(hints,"Surah","Ayah","Quran");
+        }
+        if(app.hadith!=null&&(voiceFollowMode?voiceHadithRecord!=null:searchScope!=UnifiedQuery.QURAN)){
+            for(HadithStore.CollectionInfo book:app.hadith.collections()){
+                hints.add(book.nameEn);if(arabic)hints.add(book.nameAr);
+                if(hints.size()>=VoiceBiasHints.MAX_HINTS)break;
+            }
         }
         voiceController.setBiasingPhrases(hints);
     }
@@ -3165,7 +3228,13 @@ public final class MainActivity extends Activity {
             optionsHeader.addView(heard);
         }
         boolean recover=voiceState==PersistentVoiceController.State.UNAVAILABLE;
-        String[] choices={"Search Quran & Hadith","Follow Arabic recitation","Voice search language","Speech service","Stop microphone"};
+        SharedPreferences preferences=getSharedPreferences("voice_session",0);
+        boolean boost=preferences.getBoolean("soft_voice",false);
+        List<String> actions=new ArrayList<>(Arrays.asList("Search Quran & Hadith","Follow Arabic recitation",
+                "Voice search language","Speech service","Stop microphone"));
+        if(Build.VERSION.SDK_INT>=33)actions.add("Soft voice boost · "+(voiceController.softVoiceUnavailable()
+                ?"Standard mic in use":boost?"On":"Off"));
+        String[] choices=actions.toArray(new String[0]);
         new AlertDialog.Builder(this).setCustomTitle(optionsHeader).setItems(choices,(dialog,index)->{
             if(index==0){
                 boolean newPhrase=voiceEnabled()&&voiceFollowMode;
@@ -3181,8 +3250,20 @@ public final class MainActivity extends Activity {
                 beginFollowingVisiblePassage();
             }else if(index==2)chooseVoiceLanguage(recover&&searching);
             else if(index==3)chooseVoiceProvider(recover);
+            else if(index==5)chooseSoftVoice(preferences,boost);
             else stopVoice();
         }).show();
+    }
+    private void chooseSoftVoice(SharedPreferences preferences,boolean enabled){
+        new AlertDialog.Builder(this).setTitle("Soft voice boost")
+            .setMessage("For quiet or uneven speech, Aaris can reduce rumble and lift soft sounds before passing live audio to your selected speech service. No recording is saved. Background noise may also get louder. Unsupported services use the standard mic.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton(enabled?"Use standard mic":"Enable boost",(dialog,which)->{
+                preferences.edit().putBoolean("soft_voice",!enabled).apply();
+                if(voiceEnabled())resetVoiceFollowPosition();
+                voiceController.setSoftVoice(!enabled);
+                refreshVoiceUi();
+            }).show();
     }
     private void requestVoicePermission(){
         pendingVoiceStart=true;
@@ -3345,7 +3426,12 @@ public final class MainActivity extends Activity {
                 int ordinal=currentAyah==null?-1:currentAyah.ordinal;
                 LinkedHashMap<String,VoiceFollowTracker.Candidate> candidates=new LinkedHashMap<>();
                 LinkedHashMap<String,HadithStore.Record> records=new LinkedHashMap<>();
-                if(currentHadith!=null){records.put(currentHadith.id,currentHadith);addVoiceCandidate(candidates,currentHadith.id,-1,currentHadith.arabic,phrases);}
+                VoiceFollowTracker.Retrieval retrieval=null;
+                if(currentHadith!=null){
+                    records.put(currentHadith.id,currentHadith);
+                    retrieval=voiceTracker.new Retrieval(phrases);
+                    retrieval.consider(candidates,currentHadith.id,-1,currentHadith.arabic);
+                }
                 int from=currentAyah==null?start:Math.max(1,currentAyah.number-VoiceFollowTracker.REVISIT_RADIUS);
                 int currentSurah=currentAyah==null?surah:currentAyah.surah;
                 List<Ayah> nearby=new ArrayList<>(content.page(currentSurah,from,14));
@@ -3360,6 +3446,7 @@ public final class MainActivity extends Activity {
                 if(hadithAnchor!=null&&hadithAnchor.match.exact>=2&&hadithAnchor.match.tailTokens>=2
                         &&hadithAnchor.match.coverage>=.75&&hadithAnchor.match.tailMatched)anchored=true;
                 if(!anchored){
+                    if(retrieval==null)retrieval=voiceTracker.new Retrieval(phrases);
                     for(String phrase:phrases){
                         if(Thread.currentThread().isInterrupted())return;
                         // A distant one-word guess cannot pass the follow evidence gate.
@@ -3373,10 +3460,10 @@ public final class MainActivity extends Activity {
                             if(located!=null){candidates.put(located.id,located);break;}
                         }
                         SearchEngine.Response quran=index.searchRecitation(phrase,16);
-                        for(SearchEngine.Result result:quran.results)addVoiceCandidate(candidates,result.ayah.id,result.ayah.ordinal,result.ayah.arabic,phrases);
+                        for(SearchEngine.Result result:quran.results)retrieval.consider(candidates,result.ayah.id,result.ayah.ordinal,result.ayah.arabic);
                         if(app.hadith!=null){
                             HadithStore.SearchPage hadith=app.hadith.searchPage(phrase,16,0,voiceSignal);
-                            for(HadithStore.Hit hit:hadith.hits)if(!hit.topic){records.put(hit.record.id,hit.record);addVoiceCandidate(candidates,hit.record.id,-1,hit.record.arabic,phrases);}
+                            for(HadithStore.Hit hit:hadith.hits)if(!hit.topic){records.put(hit.record.id,hit.record);retrieval.consider(candidates,hit.record.id,-1,hit.record.arabic);}
                         }
                     }
                 }
@@ -3396,22 +3483,6 @@ public final class MainActivity extends Activity {
                 if(newest!=null&&voiceEnabled()&&voiceFollowMode&&resumed)followRecognizedSpeech(newest);
             });}
         });
-    }
-    private void addVoiceCandidate(Map<String,VoiceFollowTracker.Candidate> candidates,String id,int ordinal,String original,List<String> phrases){
-        if(Thread.currentThread().isInterrupted()||candidates.size()>=64&&!candidates.containsKey(id))return;
-        for(String phrase:phrases){
-            VoiceFollowTracker.Match match=VoiceFollowTracker.sourceMatch(original,phrase,voiceTracker.preferredCodePointFor(id));
-            if(match==null)continue;
-            VoiceFollowTracker.Candidate previous=candidates.get(id);
-            if(previous==null||betterVoiceMatch(match,previous.match))
-                candidates.put(id,new VoiceFollowTracker.Candidate(id,ordinal,match));
-        }
-    }
-    private static boolean betterVoiceMatch(VoiceFollowTracker.Match a,VoiceFollowTracker.Match b){
-        if(a.tailTokens!=b.tailTokens)return a.tailTokens>b.tailTokens;
-        if(a.matched!=b.matched)return a.matched>b.matched;
-        if(a.exact!=b.exact)return a.exact>b.exact;
-        return a.score>b.score;
     }
     private void markManualVoiceNavigation(){
         if(automaticVoiceNavigation||!voiceEnabled())return;
@@ -3857,6 +3928,7 @@ public final class MainActivity extends Activity {
             final int scope=i;TextView chip=button(scopes[i],()->{
                 if(!ownsSearchField(query)||searchScope==scope)return;
                 searchScope=scope;
+                if(voiceEnabled())refreshVoiceBiasHints();
                 query.setHint(searchScope==UnifiedQuery.HADITH?(app.hadith==null?"Hadith words, a topic or reference":app.hadith.searchHint()):"Words, a topic, or 25, 32");
                 searchHelp.setText(searchScope==UnifiedQuery.HADITH?"Any word order · e.g. Bukhari 1":"Any word order · 25, 32 opens an ayah");
                 for(int j=0;j<scopeChips.length;j++)if(scopeChips[j]!=null){
@@ -3899,7 +3971,6 @@ public final class MainActivity extends Activity {
             }
             setSearchBusy(true);status.setText(list.getChildCount()>0?"Updating matches…":"Searching offline…");
             List<String> alternatives=!voiceHypotheses.isEmpty()&&q.equals(voiceHypotheses.get(0))?voiceHypotheses:Collections.emptyList();
-            List<String> phrases=FederatedSearch.queries(q,alternatives);
             final int selectedScope=searchScope;final boolean liveVoice=voiceEnabled();
             debounce=()->{
                 if(searchGeneration.get()!=generation||isDestroyed()||!searching){completeVoiceDispatch(voiceTicket,false);return;}
@@ -3919,7 +3990,8 @@ public final class MainActivity extends Activity {
                         correction.addView(choice,new LinearLayout.LayoutParams(-1,-2));gap(correction,12);
                     }
                 }
-                beginUnifiedSearch(new SearchRound(generation,q,phrases,selectedScope,liveVoice,list,status,query,beginSearch(generation,status),scope->scopeChips[scope].performClick()));
+                FederatedSearch.Plan plan=new FederatedSearch.Plan(FederatedSearch.queries(q,alternatives),selectedScope,intent);
+                beginUnifiedSearch(new SearchRound(generation,q,plan,selectedScope,liveVoice,list,status,query,beginSearch(generation,status),scope->scopeChips[scope].performClick()));
             };
             // VoiceDispatchQueue has already settled/coalesced speech; do not debounce it twice.
             ui.postDelayed(debounce,voiceTicket!=0?0:120);
@@ -3995,7 +4067,7 @@ public final class MainActivity extends Activity {
         searchStatus.setText(currentSearchResults()?renderedSearchSummary:provisional);
     }
     private static final class SearchRound {
-        final int generation,scope;final String query;final List<String> phrases;
+        final int generation,scope;final String query;final FederatedSearch.Plan plan;
         final boolean liveVoice;final LinearLayout list;final TextView status;final EditText field;final CancellationSignal signal;
         final java.util.function.IntConsumer selectScope;
         FederatedSearch.QuranLane quran;FederatedSearch.HadithLane hadith;
@@ -4003,8 +4075,8 @@ public final class MainActivity extends Activity {
         int waiting,visibleStart,shown,renderVersion;
         boolean rendering,renderAgain,hasRendered,quranPending,hadithPending,awaitingIndex,quranPreviewPending,indexFailed;
         String quranError="",hadithError="",detailsError="";
-        SearchRound(int generation,String query,List<String> phrases,int scope,boolean liveVoice,LinearLayout list,TextView status,EditText field,CancellationSignal signal,java.util.function.IntConsumer selectScope){
-            this.generation=generation;this.query=query;this.phrases=phrases;this.scope=scope;this.liveVoice=liveVoice;this.list=list;this.status=status;this.field=field;this.signal=signal;
+        SearchRound(int generation,String query,FederatedSearch.Plan plan,int scope,boolean liveVoice,LinearLayout list,TextView status,EditText field,CancellationSignal signal,java.util.function.IntConsumer selectScope){
+            this.generation=generation;this.query=query;this.plan=plan;this.scope=scope;this.liveVoice=liveVoice;this.list=list;this.status=status;this.field=field;this.signal=signal;
             this.selectScope=selectScope;
         }
     }
@@ -4012,23 +4084,23 @@ public final class MainActivity extends Activity {
         return !isDestroyed()&&!isFinishing()&&searching&&searchGeneration.get()==round.generation&&!round.signal.isCanceled();
     }
     private void beginUnifiedSearch(SearchRound round){
-        round.quranPending=FederatedSearch.needsQuran(round.phrases,round.scope);
-        round.hadithPending=FederatedSearch.needsHadith(round.phrases,round.scope);
+        round.quranPending=round.plan.quran;
+        round.hadithPending=round.plan.hadith;
         round.waiting=(round.quranPending?1:0)+(round.hadithPending?1:0);
         pendingCorpora=pendingSearchJobs=round.waiting;
         if(round.quranPending){
-            if(FederatedSearch.referencesOnly(round.phrases,round.scope)||app.readySearchIndex()!=null)startFullQuranSearch(round);
+            if(round.plan.referencesOnly||app.readySearchIndex()!=null)startFullQuranSearch(round);
             else{
                 round.awaitingIndex=true;
                 app.requestSearchIndex();
-                if(FederatedSearch.canPreviewQuranSources(round.phrases,round.scope))startQuranSourcePreview(round);
+                if(round.plan.canPreview)startQuranSourcePreview(round);
                 awaitFullSearchIndex(round);
             }
         }
         if(round.hadithPending){
         searchTask=app.searchWorker.submit(()->{
             try{
-                FederatedSearch.HadithLane lane=FederatedSearch.hadith(app.hadith,round.phrases,round.scope,round.signal);
+                FederatedSearch.HadithLane lane=FederatedSearch.hadith(app.hadith,round.plan,round.signal);
                 ui.post(()->{if(liveSearchRound(round)){round.hadith=lane;round.hadithPending=false;
                     if(app.hadith==null&&round.scope!=UnifiedQuery.QURAN)round.hadithError=app.hadithLoading?"Hadith library is opening. Results will refresh automatically.":"The local Hadith pack is unavailable.";
                     unifiedLaneFinished(round);}});
@@ -4045,11 +4117,11 @@ public final class MainActivity extends Activity {
         round.quranPreviewPending=false;
         if(quranPreviewTask!=null)quranPreviewTask.cancel(true);quranPreviewTask=null;
         armUnifiedTimeout(round);setSearchBusy(true);
-        ExecutorService worker=FederatedSearch.referencesOnly(round.phrases,round.scope)?app.searchDetailsWorker:app.quranSearchWorker;
+        ExecutorService worker=round.plan.referencesOnly?app.searchDetailsWorker:app.quranSearchWorker;
         quranSearchTask=worker.submit(()->{
             try{
                 // A cold full index is prepared by the Application, never by this cancellable query.
-                FederatedSearch.QuranLane lane=FederatedSearch.quran(content,app::readySearchIndex,round.phrases,round.scope,round.liveVoice,round.signal);
+                FederatedSearch.QuranLane lane=FederatedSearch.quran(content,app::readySearchIndex,round.plan,round.liveVoice,round.signal,false);
                 ui.post(()->{if(liveSearchRound(round)){round.quran=lane;round.quranPending=false;unifiedLaneFinished(round);}});
             }catch(CancellationException|OperationCanceledException ignored){}
             catch(Exception error){android.util.Log.w("AarisSearch","Quran search failed",error);ui.post(()->{
@@ -4061,7 +4133,7 @@ public final class MainActivity extends Activity {
         round.quranPreviewPending=true;
         quranPreviewTask=app.quranSearchWorker.submit(()->{
             FederatedSearch.QuranLane found=null;
-            try{found=FederatedSearch.quranSourcePreview(content,app::recitationSearchIndex,round.phrases,round.scope,round.liveVoice,round.signal);}
+            try{found=FederatedSearch.quran(content,app::recitationSearchIndex,round.plan,round.liveVoice,round.signal,true);}
             catch(CancellationException|OperationCanceledException ignored){return;}
             catch(Exception error){android.util.Log.w("AarisSearch","Quran source preview unavailable",error);}
             final FederatedSearch.QuranLane lane=found;
