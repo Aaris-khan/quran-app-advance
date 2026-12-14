@@ -1482,7 +1482,9 @@ public class ReaderHitTest {
                 }
             }
             assertEquals(5101,count);
-            assertEquals("27 negations and one explicit after-what source phrase",28,spans.size());
+            // Edition 1.3.99 (e3e3aff) adds sixteen reviewed phrase scopes to
+            // the existing twenty-seven; the joined source key at 2:181 is unchanged.
+            assertEquals("43 reviewed Hindi source phrases and the joined 2:181 phrase",44,spans.size());
             ContentStore.Word negative = content.word("Q:2:190:W:11");
             ContentStore.Word verb = content.word("Q:2:190:W:12");
             assertEquals("नहीं",negative.gloss("hi"));
@@ -1505,7 +1507,7 @@ public class ReaderHitTest {
                 assertTrue("A missing individual English gloss must not crash related-context lookup",content.related(member).isEmpty());
             }
             assertEquals("उसने उसे सुना",content.word("Q:2:181:W:5").gloss("hi"));
-            System.out.println("Verified 5,101 authored Hindi word meanings, 28 explicitly scoped Hindi source phrases, source typo preservation, and 2:181 details without shifted identities.");
+            System.out.println("Verified 5,101 authored Hindi word meanings, 44 explicitly scoped Hindi source phrases, source typo preservation, and 2:181 details without shifted identities.");
         }
     }
 

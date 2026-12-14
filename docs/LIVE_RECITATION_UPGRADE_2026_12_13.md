@@ -645,6 +645,20 @@ The twenty hardcoded note oracles in a later, unexecuted method also match their
 current composed source notes. These static checks do not substitute for native
 execution of the remaining methods.
 
+A bounded audit of the remaining unexecuted methods identified a separate fixed
+source-phrase count in the details/Recall check. Replaying the actual historical
+builder helpers at `25e5311` yields 27 declared Hindi phrases and one automatic
+joined phrase at 2:181: 28 total. The accepted 1.3.99 publication `e3e3aff` adds
+exactly sixteen declared phrases, retaining every original row and the same
+automatic phrase: 43 + 1 = 44. Current builder rows match that accepted set and
+the database whose hash matches the committed content manifest. Repeating the
+actual `ContentStore.sourceGlossSpans()` query for all 5,101 eligible words, with
+the test's exact ayah/first-word/last-word deduplication, also produces those 44
+identities. The test retains a fixed expected integer, now 44, and all per-word
+source, range, nonempty-text, authored-meaning and negative assertions. The other
+four scoped nonliteral methods match their current source fields. These are
+static source checks, not native test results; all methods still run in CI.
+
 The final record contains 69 exact successors across 35 sealed fixture files,
 retaining all 6,777 effective cases in those files. Seventeen successors reproduce
 the existing offline contract; the other 52 follow the accepted publication
