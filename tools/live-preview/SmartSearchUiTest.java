@@ -119,6 +119,27 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void misspelledNameNeedsAnExplicitFreshPreviewTap() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText query=search(activity);
+            View root=activity.getWindow().getDecorView();
+            String typed="surah al baqraa ayah 255";
+            String action="Preview "+app.content.surah(2).name+" 2:255";
+            query.setText(typed);pump(180);
+            View stale=findDescription(root,action);assertNotNull(stale);
+            assertEquals(typed,query.getText().toString());
+            query.setText("surah al baqraa ayah 287");pump(180);
+            assertNull(findDescription(root,action));stale.performClick();
+            assertEquals("surah al baqraa ayah 287",query.getText().toString());
+            query.setText(typed);pump(180);View choice=findDescription(root,action);assertNotNull(choice);
+            assertTrue(choice.performClick());pump(180);
+            assertEquals("2:255",query.getText().toString());
+            assertTrue("A correction previews without navigating",(Boolean)field(activity,"searching"));
+            await(()->hasAyah(activity,"Q:2:255"),15);
+            assertNull(findDescription(root,action));
+        }
+    }
+
     @Test public void invalidAndIncompleteReferencesNeverClampToAnotherAyah() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);

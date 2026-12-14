@@ -55,6 +55,16 @@ public final class SmartQuranRuntimeChecks {
             }
             Ayah longAyah=content.ayah("Q:2:282");List<String> words=Arabic.tokens(Arabic.tolerant(longAyah.arabic));
             check(words.indexOf("عليم")-words.indexOf("تداينتم")>80,"Distant-word fixture no longer spans the long source");
+            for(String[] sample:new String[][]{
+                    {"يغم الدين","Q:1:4"},{"الحمددددد لله","Q:1:2"},{"اهسفا الصرط","Q:1:6"},
+                    {"असीम दझा","Q:1:3"},{"مہربان نہغفت","Q:1:3"},{"alx praise","Q:1:2"}}){
+                SearchEngine.Response result=engine.search(sample[0],10);
+                check(rank(result,sample[1])==1,"Anchored typo lost its actual source: "+sample[0]);
+                SearchEngine.Result first=result.results.get(0);
+                check(result.query.equals(sample[0])&&!first.match.phrase&&!first.reference&&first.match.exact<first.match.total,
+                    "Typed repairs cannot be called exact quotations or references");
+                check(first.ayah.arabic.equals(content.ayah(sample[1]).arabic),"Repair changed the displayed source");
+            }
             for(String query:Arrays.asList("تداينتم عليم","عليم تداينتم")){
                 SearchEngine.Response response=engine.search(query,10);int position=rank(response,longAyah.id);
                 check(position>0,"Source words separated by over80 positions were truncated: "+query);

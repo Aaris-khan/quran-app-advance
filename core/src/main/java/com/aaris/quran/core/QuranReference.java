@@ -299,6 +299,66 @@ public final class QuranReference {
         return direct;
     }
 
+    /**
+     * Optional UI hint, separate from the exact parser and from spoken navigation.
+     * Never repair numbers, labels, malformed coordinates or remembered prose.
+     * Ambiguity is checked before range validation so a number cannot break a tie.
+     */
+    public static QuranReference suggestNamedAyah(String raw) {
+        if (raw == null || raw.length() > MAX_CHARS || raw.isEmpty()) return NONE;
+        String text = normalize(raw);
+        Matcher prefix = PREFIX.matcher(text);
+        if (prefix.find()) text = text.substring(prefix.end()).trim();
+        Matcher match = NAMED_FORWARD.matcher(text);
+        boolean reverse = !match.matches();
+        if (reverse) {
+            match = NAMED_REVERSE.matcher(text);
+            if (!match.matches()) return NONE;
+        }
+        String name = match.group(reverse ? 2 : 1);
+        String key = nameKey(name);
+        if (NAMED_SURAHS.containsKey(key)) return NONE;
+        for (String word : TextMatch.tokens(name)) if (TextMatch.negative(word)) return NONE;
+        // Use the app's existing Hindi transliteration only for a suggestion.
+        // Do not drop a mixed-script qualifier while building the comparison key.
+        if (key.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.DEVANAGARI))
+            key = nameKey(MeaningSearch.romanizeHindi(name)).replace("ph", "f");
+        if (key.length() < 4 || key.length() > 24) return NONE;
+        int closest = 0, best = Integer.MAX_VALUE;
+        int budget = key.length() >= 9 ? 2 : key.length() >= 5 ? 1 : 0;
+        for (Map.Entry<String,Integer> entry : SuggestionNames.ALL.entrySet()) {
+            String candidate = entry.getKey();
+            if (Math.abs(candidate.length() - key.length()) > budget
+                    || Character.UnicodeScript.of(candidate.codePointAt(0)) != Character.UnicodeScript.of(key.codePointAt(0))) continue;
+            int edits = TextMatch.distance(key, candidate, budget);
+            if (edits > budget) continue;
+            if (edits < best) { best = edits; closest = entry.getValue(); }
+            else if (edits == best && closest != entry.getValue()) closest = 0;
+        }
+        int verse = number(match.group(reverse ? 1 : 2));
+        return closest > 0 && verse > 0 && verse <= ayahCount(closest) ? coordinate(closest, verse) : NONE;
+    }
+
+    private static final class SuggestionNames {
+        static final Map<String,Integer> ALL = build();
+        private static Map<String,Integer> build() {
+            Map<String,Integer> entries = new LinkedHashMap<>(NAMED_SURAHS);
+            for (int i = 0; i < SURAH_NAMES.length; i++) {
+                for (String name : SURAH_NAMES[i].split("\\|")) {
+                    // A missing definite article can suggest the displayed title.
+                    String shortName = name.replaceFirst("^(?:ال|A(?:l|n|r|s|sh|t|th|d|dh|z)-)", "");
+                    String key = nameKey(shortName);
+                    if (key.length() >= 4) {
+                        entries.merge(key, i + 1, (a,b) -> a.equals(b) ? a : 0);
+                        String simple = key.replace("ee", "i").replace("aa", "a").replace("oo", "u");
+                        if (simple.length() >= 4) entries.merge(simple, i + 1, (a,b) -> a.equals(b) ? a : 0);
+                    }
+                }
+            }
+            return Collections.unmodifiableMap(entries);
+        }
+    }
+
     private static QuranReference parseRequest(String text) {
         QuranReference direct = parseReference(text);
         if (direct.isReference()) return direct;

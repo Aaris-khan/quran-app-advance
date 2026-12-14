@@ -143,6 +143,11 @@ public final class VoiceDockLayoutTest {
             dock.transcript(original,false,"1:2");
             assertEquals("The stop icon stays fully readable during level changes",1f,button.getAlpha(),.001f);
             assertTrue("The compact heard preview stays within the reader width",rect(heard)[0]>=8);
+            String preview=heard.getLayout().getText().toString();
+            assertTrue("Even at 2x size the latest recognized word stays visible",preview.contains("العالمين"));
+            assertTrue("The source location remains distinct from recognized speech",preview.contains("1:2"));
+            assertEquals("The new word is not hidden by a second end ellipsis",0,
+                    heard.getLayout().getEllipsisCount(heard.getLayout().getLineCount()-1));
             snapshot(activity,"font2-rtl-live-recitation.png");
             dock.transcript(original,true,"1:2");pump(30);
             assertTrue(heard.getText().toString().contains("Heard: "+original));

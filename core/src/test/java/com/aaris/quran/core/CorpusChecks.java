@@ -18,6 +18,17 @@ public final class CorpusChecks {
         for(int i=0;i<documents.size();i++)if(RecitationAddress.globalNumber(documents.get(i).ayah)!=i+1)
             throw new AssertionError("Audio address drift at "+documents.get(i).ayah.id);
         System.out.println("Whole-ayah audio coordinates: all 6,236 one-based addresses verified");
+        Ayah unique=documents.get(4).ayah;
+        if(engine.uniqueRecitation(TextMatch.tokens(unique.arabic))!=unique
+                ||engine.uniqueRecitation(TextMatch.tokens(documents.get(0).ayah.arabic))!=null)
+            throw new AssertionError("Fast recitation lookup must distinguish 1:5 from the repeated Bismillah");
+        VoiceTranscript.Update recited=new VoiceTranscript().accept(1,Collections.singletonList(unique.arabic),false,0);
+        VoiceFollowTracker tracker=new VoiceFollowTracker();
+        Ayah distant=documents.get(5100).ayah;
+        VoiceFollowTracker.Candidate located=tracker.locateRecitation(engine,recited,distant.id,distant.ordinal);
+        if(located==null||!located.id.equals(unique.id)||!located.isReposition())
+            throw new AssertionError("Distinctive distant primary did not locate 1:5 across the complete Quran");
+        System.out.println("Global recitation lookup: unique location and repeated preface verified");
         String[][] cases={
             {"2:255","Q:2:255"},{"٢:٢٥٥","Q:2:255"},{"۲:۲۵۵","Q:2:255"},
             {"قل هو الله أحد","Q:112:1"},{"قل هو الله احد","Q:112:1"},

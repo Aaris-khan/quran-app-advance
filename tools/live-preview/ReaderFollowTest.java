@@ -22,6 +22,7 @@ import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.ReadingPosition;
 import com.aaris.quran.core.SourceText;
 import com.aaris.quran.core.VoiceTranscript;
+import com.aaris.quran.core.VoiceDispatchQueue;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
@@ -132,6 +133,33 @@ public final class ReaderFollowTest {
             LinkedAyahTranslation next=(LinkedAyahTranslation)field(activity,"activeLinkedTranslation");
             assertTrue(next.hasSelection());
             activity.onBackPressed();assertFalse(next.hasSelection());
+        }
+    }
+
+    @Test public void earlierAyahReplacesActiveWordOnFirstDistinctivePartial() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,1,3);startMicrophone(activity);
+            VoiceTranscript speech=new VoiceTranscript();
+            Ayah third=app.content.ayah("Q:1:3"),second=app.content.ayah("Q:1:2");
+            hearLocal(activity,speech.accept(1,Collections.singletonList(third.arabic),true,1000));pump(1500);
+            assertEquals(third.id,field(activity,"voiceAnchorId"));
+            int before=((ScrollView)field(activity,"readerScroll")).getScrollY();
+            hearLocal(activity,speech.accept(2,Collections.singletonList("الحمد لله"),false,2500));
+            assertEquals("A backward repeat needs no second callback",second.id,field(activity,"voiceAnchorId"));
+            assertEquals(second.id,field(activity,"voiceCheckpointId"));
+            assertEquals(-1,field(verse(activity,third.id),"voiceStart"));
+            QuranText active=verse(activity,second.id);
+            assertEquals(second.arabic,active.getText().toString());
+            ContentStore.Word word=app.content.words(second.id).get(1);
+            assertEquals(word.arabic,second.arabic.substring((int)field(active,"voiceStart"),(int)field(active,"voiceEnd")));
+            pump(800);
+            assertTrue("A repeat reverses the actual viewport",((ScrollView)field(activity,"readerScroll")).getScrollY()<before);
+            hearLocal(activity,speech.accept(2,Collections.singletonList("الحمد لله رب العالمين"),true,3300));
+            word=app.content.words(second.id).get(3);
+            assertEquals("Ordinary alif stays aligned with the original small alif",word.arabic,
+                    second.arabic.substring((int)field(active,"voiceStart"),(int)field(active,"voiceEnd")));
+            hearLocal(activity,speech.accept(3,Collections.singletonList(third.arabic),true,3700));
+            assertEquals("Continuous speech can move forward again",third.id,field(activity,"voiceAnchorId"));
         }
     }
 
@@ -299,6 +327,14 @@ public final class ReaderFollowTest {
     private static void readyProvider(){pump(0);SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotNull(recognizer);
         Shadows.shadowOf(recognizer).triggerSupportResult(new RecognitionSupport.Builder().setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
         Shadows.shadowOf(recognizer).triggerOnReadyForSpeech(new Bundle());pump(0);}
+    private static void hearLocal(MainActivity activity,VoiceTranscript.Update update)throws Exception{
+        VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+        ((PersistentVoiceController.Listener)field(voice(activity),"listener")).onTranscript(update);
+        // A worker barrier alone may run before the UI has dispatched its ticket.
+        // Drain both owners on the simulated frame clock, with no extra speech.
+        for(int i=0;i<8&&(queue.hasPending()||queue.isBusy());i++){pump(15);worker(activity);}
+        assertFalse("The local update settled on the reader clock",queue.hasPending()||queue.isBusy());
+    }
     private static void hear(MainActivity activity,VoiceTranscript.Update update) throws Exception {
         ((PersistentVoiceController.Listener)field(voice(activity),"listener")).onTranscript(update);pump(1);worker(activity);pump(30);
     }

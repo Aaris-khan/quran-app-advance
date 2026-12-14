@@ -13,6 +13,9 @@ public final class VoiceDispatchQueue {
     public static final long PARTIAL_SETTLE_MS = 120;
     public static final long MAX_PARTIAL_WAIT_MS = 350;
     public static final long MIN_PARTIAL_INTERVAL_MS = 200;
+    // Reader partials need to keep up with speech. A separate interval leaves
+    // ordinary multilingual search and its more expensive dispatch budget unchanged.
+    public static final long FOLLOW_SETTLE_MS = 45, FOLLOW_MAX_WAIT_MS = 120, FOLLOW_INTERVAL_MS = 100;
     public static final int MAX_PENDING_FOLLOW_FINALS = 3;
 
     public static final class Ticket {
@@ -38,6 +41,7 @@ public final class VoiceDispatchQueue {
     private String pendingKey = "", latestKey = "", lastIssuedKey = "";
     private long sequence, newestRevision = -1, firstPendingAt, lastChangedAt;
     private long lastIssuedAt = Long.MIN_VALUE;
+    private boolean lastWasPartial;
 
     public VoiceDispatchQueue() { this(3); }
     public VoiceDispatchQueue(int maxHypotheses) {
@@ -120,7 +124,7 @@ public final class VoiceDispatchQueue {
             active = new Ticket(++sequence, pending, pendingKey);
             clearPending();
         }
-        lastIssuedKey = active.key; lastIssuedAt = now;
+        lastIssuedKey = active.key; lastIssuedAt = now; lastWasPartial = !active.update.isFinal;
         return active;
     }
 
@@ -149,8 +153,13 @@ public final class VoiceDispatchQueue {
         if (!followFinals.isEmpty()) return 0;
         if (pending == null) return Long.MAX_VALUE;
         if (pending.isFinal) return 0;
-        long due = Math.min(deadline(lastChangedAt, PARTIAL_SETTLE_MS), deadline(firstPendingAt, MAX_PARTIAL_WAIT_MS));
-        if (lastIssuedAt != Long.MIN_VALUE) due = Math.max(due, deadline(lastIssuedAt, MIN_PARTIAL_INTERVAL_MS));
+        boolean following = pendingKey.startsWith("F");
+        long due = Math.min(deadline(lastChangedAt, following ? FOLLOW_SETTLE_MS : PARTIAL_SETTLE_MS),
+                deadline(firstPendingAt, following ? FOLLOW_MAX_WAIT_MS : MAX_PARTIAL_WAIT_MS));
+        // Keep the existing gap after draining buffered finals. Consecutive
+        // partials within active speech can be served at most ten times a second.
+        if (lastIssuedAt != Long.MIN_VALUE) due = Math.max(due, deadline(lastIssuedAt,
+                following && lastWasPartial ? FOLLOW_INTERVAL_MS : MIN_PARTIAL_INTERVAL_MS));
         return due <= now ? 0 : due - now;
     }
 
