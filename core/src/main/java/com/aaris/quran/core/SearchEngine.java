@@ -323,36 +323,68 @@ public final class SearchEngine {
         return forms != null && word.equals(forms[position]);
     }
 
-    /**
-     * A fast reader lookup for an uninterrupted primary phrase. Intersect postings
-     * across the entire Arabic corpus before ranking or pagination. A second copy
-     * anywhere (including in the same ayah) makes the location ambiguous.
-     */
+    static final class RecitationLocation {
+        final Ayah ayah;
+        final int wordsInLastAyah;
+        RecitationLocation(Ayah ayah, int wordsInLastAyah) {
+            this.ayah = ayah;
+            this.wordsInLastAyah = wordsInLastAyah;
+        }
+    }
+
     Ayah uniqueRecitation(List<String> words) {
+        RecitationLocation location = recitationLocation(words);
+        return location == null ? null : location.ayah;
+    }
+
+    private boolean consecutive(int first) {
+        if (first < 0 || first + 1 >= docs.size()) return false;
+        Ayah a = docs.get(first).ayah, b = docs.get(first + 1).ayah;
+        return a.surah == b.surah && a.number + 1 == b.number && a.ordinal + 1 == b.ordinal;
+    }
+
+    /**
+     * A provider can deliver the end of one ayah and the start of the next in
+     * one partial. Anchor on the rarest word, then verify every position in
+     * its ayah and the adjacent predecessor. This also detects ties between
+     * a single-ayah phrase and a phrase spanning a boundary, before ranking.
+     */
+    RecitationLocation recitationLocation(List<String> words) {
         if (words.size() < 3 || words.size() > VoiceTranscript.SEARCH_TOKENS) return null;
-        BitSet candidates = null;
+        int fewest = Integer.MAX_VALUE;
+        String anchor = null;
         for (String word : words) {
             cancelled();
             if (!Arabic.hasArabic(word)) return null;
-            BitSet hits = wordDocuments(arabic, word);
-            if (candidates == null) candidates = hits;
-            else candidates.and(hits);
-            if (candidates.isEmpty()) return null;
+            int count = arabic.terms.getOrDefault(word, Collections.emptyList()).size()
+                    + alifDocs.getOrDefault(word, Collections.emptyList()).size();
+            if (count == 0) return null;
+            if (count < fewest) { fewest = count; anchor = word; }
         }
-        Ayah found = null;
-        for (int d = candidates.nextSetBit(0); d >= 0; d = candidates.nextSetBit(d + 1)) {
+        BitSet containing = wordDocuments(arabic, anchor);
+        BitSet starts = (BitSet) containing.clone();
+        for (int d = containing.nextSetBit(1); d >= 0; d = containing.nextSetBit(d + 1))
+            if (consecutive(d - 1)) starts.set(d - 1);
+        RecitationLocation found = null;
+        for (int d = starts.nextSetBit(0); d >= 0; d = starts.nextSetBit(d + 1)) {
             cancelled();
-            List<String> source = arabic.tokens.get(d);
-            for (int start = 0; start + words.size() <= source.size(); start++) {
+            int length = arabic.tokens.get(d).size();
+            boolean next = consecutive(d);
+            int available = length + (next ? arabic.tokens.get(d + 1).size() : 0);
+            for (int start = 0; start < length && start + words.size() <= available; start++) {
                 int i = 0, expanded = 0;
                 for (; i < words.size(); i++) {
+                    int position = start + i, doc = d;
+                    if (position >= length) { doc++; position -= length; }
                     String word = words.get(i);
-                    if (word.equals(source.get(start + i))) continue;
-                    if (++expanded > 1 || !ordinaryAlif(d, start + i, word)) break;
+                    if (word.equals(arabic.tokens.get(doc).get(position))) continue;
+                    if (++expanded > 1 || !ordinaryAlif(doc, position, word)) break;
                 }
                 if (i != words.size()) continue;
                 if (found != null) return null;
-                found = docs.get(d).ayah;
+                int across = start + i - length;
+                found = across > 0 ? new RecitationLocation(docs.get(d + 1).ayah, across)
+                        : new RecitationLocation(docs.get(d).ayah, i);
             }
         }
         return found;

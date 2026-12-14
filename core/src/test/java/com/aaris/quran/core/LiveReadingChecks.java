@@ -49,6 +49,9 @@ public final class LiveReadingChecks {
         sharedOpenings();
         sharedEnding();
         uniqueSourcePosition();
+        crossBoundaryLocation();
+        alternateRetrieval();
+        softVoiceFrames();
         dispatchAndPace();
         return checks;
     }
@@ -243,6 +246,78 @@ public final class LiveReadingChecks {
         VoiceTranscript.Update three = new VoiceTranscript().accept(1,Collections.singletonList(sixth.arabic),false,0);
         check(tracker.locateRecitation(SearchEngine.forRecitation(Collections.singletonList(sixth)),three,OPENING.id,0)!=null,
                 "Three sufficiently long, unique literal words can identify a distant ayah");
+    }
+
+    private static void alternateRetrieval() {
+        VoiceFollowTracker tracker = new VoiceFollowTracker();
+        Map<String,VoiceFollowTracker.Candidate> sources = new LinkedHashMap<>();
+        VoiceFollowTracker.Retrieval pass = tracker.new Retrieval(Arrays.asList("الحمد لله", SECOND.arabic, THIRD.arabic));
+        pass.consider(sources, SECOND.id, SECOND.ordinal, SECOND.arabic);
+        VoiceFollowTracker.Candidate best = sources.get(SECOND.id);
+        check(best != null && best.match.exact == 4, "All provider alternatives compete for the same source");
+        pass.consider(sources, SECOND.id, SECOND.ordinal, SECOND.arabic);
+        pass.consider(sources, "H:book:1", -1, SECOND.arabic);
+        check(sources.size() == 2 && sources.get(SECOND.id) == best, "Deduplicate by source identity only");
+    }
+
+    private static void crossBoundaryLocation() {
+        String phrase = "الحمد لله رب العالمين الرحمن الرحيم";
+        VoiceTranscript.Update recited = new VoiceTranscript().accept(1, Collections.singletonList(phrase), false, 0);
+        VoiceFollowTracker tracker = new VoiceFollowTracker();
+        SearchEngine index = SearchEngine.forRecitation(PAGE);
+        VoiceFollowTracker.Candidate location = tracker.locateRecitation(index, recited, FIFTH.id, FIFTH.ordinal);
+        check(location != null && location.id.equals(THIRD.id) && location.match.exact == 2
+                && location.match.activeText(THIRD.arabic).equals("ٱلرَّحِيمِ"), "One partial across 1:2–3 ends in the original 1:3");
+        check(tracker.update(Collections.singletonList(location),recited,VoiceFollowTracker.evidenceKey(recited.hypotheses),
+                FIFTH.id,FIFTH.ordinal,0) == location, "A full cross-boundary witness needs no second endpoint");
+        tracker.reset();
+        Map<String,VoiceFollowTracker.Candidate> local = new LinkedHashMap<>();
+        check(!tracker.addLocalCandidates(local, Collections.singletonList(OPENING), recited.hypotheses,
+                recited, OPENING.id, OPENING.ordinal) && local.containsKey(OPENING.id),
+                "An embedded ending cannot short-circuit a distant primary");
+        local.put(location.id, location);
+        check(tracker.update(new ArrayList<>(local.values()), recited, VoiceFollowTracker.evidenceKey(recited.hypotheses),
+                OPENING.id, OPENING.ordinal, 0) == location, "The entire pair outranks its repeated ending");
+        tracker.reset();
+        check(index.uniqueRecitation(TextMatch.tokens("لا " + phrase)) == null, "Every word including negation must match");
+        check(tracker.locateRecitation(index,new VoiceTranscript().accept(1,Collections.singletonList(
+                "الحمد لله رب العالمين الرحمن"),true,0),FIFTH.id,FIFTH.ordinal) == null, "One final word cannot move to another ayah");
+        check(tracker.locateRecitation(index,new VoiceTranscript().accept(1,Arrays.asList(phrase,FIFTH.arabic),true,0),
+                FIFTH.id,FIFTH.ordinal) == null, "A competing provider location vetoes a jump");
+        List<Ayah> tied = new ArrayList<>(PAGE);tied.add(first(6,phrase));
+        check(SearchEngine.forRecitation(tied).uniqueRecitation(TextMatch.tokens(phrase)) == null,
+                "An in-ayah copy competes with an adjacent pair");
+        for (Ayah other : Arrays.asList(first(4,THIRD.arabic),new Ayah(2,1,THIRD.arabic,"fixture",2),
+                new Ayah(1,3,THIRD.arabic,"fixture",42))) {
+            check(SearchEngine.forRecitation(Arrays.asList(SECOND,other)).uniqueRecitation(TextMatch.tokens(phrase)) == null,
+                    "Coordinate, Surah and ordinal gaps cannot join arbitrary sources");
+        }
+    }
+
+    private static void softVoiceFrames() {
+        VoiceGain filter = new VoiceGain();
+        short[] frame = new short[VoiceGain.FRAME_SAMPLES];
+        filter.process(frame);
+        check(Arrays.equals(frame,new short[frame.length]),"Silence stays silent");
+        for (int i=0;i<frame.length;i++) frame[i]=(short)(i%2==0?7:-7);
+        filter.process(frame);
+        int noisePeak = 0;
+        for (short value : frame) noisePeak = Math.max(noisePeak, Math.abs(value));
+        check(noisePeak <= 8, "Very low background must not be boosted");
+        for (int n=0;n<30;n++) {
+            for(int i=0;i<frame.length;i++) frame[i]=(short)(110*Math.sin(i*Math.PI/40)+45*Math.sin(i*Math.PI/10));
+            filter.process(frame);
+        }
+        long energy=0;
+        for(short value:frame) energy+=(long)value*value;
+        check(Math.sqrt((double)energy/frame.length)>400,"Quiet, uneven voice-band signal receives gain");
+        for(int i=0;i<frame.length;i++) frame[i]=(short)(i%2==0?Short.MIN_VALUE:Short.MAX_VALUE);
+        filter.process(frame);
+        boolean peaksSafe = true;
+        for(int i=0;i<frame.length;i++) peaksSafe &= Math.abs((int)frame[i])<=30000 && (i%2==0)==(frame[i]<0);
+        check(peaksSafe, "Sudden peaks retain sign and never wrap");
+        for(int n=0;n<10;n++){Arrays.fill(frame,(short)500);filter.process(frame);}
+        check(frame[frame.length-1]==0,"DC offset is removed");
     }
 
     private static void dispatchAndPace() {

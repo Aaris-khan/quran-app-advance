@@ -112,14 +112,17 @@ final class VoiceResultCandidates {
             if (result == null) return;
             List<android.speech.AlternativeSpan> spans = result.getSpans();
             Map<String,Integer> originalNegatives = negatives(original);
-            for (int i = 0; i < Math.min(spans.size(), MAX_SPANS); i++) {
-                android.speech.AlternativeSpan span = spans.get(i);
-                if (span == null) continue;
-                int from = span.getStartPosition(), to = span.getEndPosition();
-                if (from < 0 || to <= from || to > original.length()
-                        || !textBoundary(original, from) || !textBoundary(original, to)) continue;
-                List<?> alternatives = span.getAlternatives();
-                for (int j = 0; j < Math.min(alternatives.size(), MAX_SPAN_ALTERNATIVES); j++) {
+            // Give each uncertain word its best provider alternative before
+            // using the rest of the budget on lower-ranked variants of one word.
+            for (int j = 0; j < MAX_SPAN_ALTERNATIVES; j++) {
+                for (int i = 0; i < Math.min(spans.size(), MAX_SPANS); i++) {
+                    android.speech.AlternativeSpan span = spans.get(i);
+                    if (span == null) continue;
+                    List<?> alternatives = span.getAlternatives();
+                    if (j >= alternatives.size()) continue;
+                    int from = span.getStartPosition(), to = span.getEndPosition();
+                    if (from < 0 || to <= from || to > original.length()
+                            || !textBoundary(original, from) || !textBoundary(original, to)) continue;
                     Object value = alternatives.get(j);
                     if (!(value instanceof String)) continue;
                     String replacement = (String) value;
