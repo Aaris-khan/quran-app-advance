@@ -1,0 +1,44 @@
+name: Voice integration endurance after recorder repair
+
+on:
+  push:
+    branches:
+      - 'soak/mic-voice-recorder-20261214'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mic-voice-recorder-endurance
+  cancel-in-progress: true
+
+jobs:
+  endurance:
+    name: voice endurance
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise real Activity voice behavior for three hours
+        run: |
+          set -euo pipefail
+          python3 tools/live_preview.py \
+            --state-dir "$RUNNER_TEMP/voice-recorder-soak" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
+            --voice-soak-seconds 10800
+      - name: Preserve elapsed time, source identities and resource evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-recorder-endurance-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/voice-recorder-soak/generations/*/inputs.json
+            ${{ runner.temp }}/voice-recorder-soak/generations/*/compile.log
+            ${{ runner.temp }}/voice-recorder-soak/generations/*/native-*.log
+            ${{ runner.temp }}/voice-recorder-soak/cache/resources/*/ready.json
+          if-no-files-found: warn
+          retention-days: 14
