@@ -196,6 +196,8 @@ public final class CoreChecks {
         checks+=QuranReferenceChecks.run();
         checks+=QuranSmartSearchChecks.run();
         checks+=SearchNoiseChecks.run();
+        checks+=RecitationSearchChecks.run();
+        checks+=SearchIndexChecks.run();
         checks+=NegationChecks.run();
         checks+=ExportChecks.run();
         checks+=AmbientChecks.run();

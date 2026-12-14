@@ -1,16 +1,19 @@
 package com.aaris.quran.core;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Main-thread-owned, clock-driven backpressure for recognized text. This class creates no
- * thread/timer and never changes a transcript. One active retrieval and one newest pending
- * update keep provider bursts from creating an unbounded queue or cancelling every search.
+ * thread/timer and never changes a transcript. Search keeps one active retrieval and one
+ * newest pending update. Following also retains three pending finalized endpoints, in order,
+ * so a brief worker delay does not discard the source proof needed by the next endpoint.
  */
 public final class VoiceDispatchQueue {
     public static final long PARTIAL_SETTLE_MS = 120;
     public static final long MAX_PARTIAL_WAIT_MS = 350;
     public static final long MIN_PARTIAL_INTERVAL_MS = 200;
+    public static final int MAX_PENDING_FOLLOW_FINALS = 3;
 
     public static final class Ticket {
         /** Unique for this queue owner, including after reset. */
@@ -22,7 +25,14 @@ public final class VoiceDispatchQueue {
         }
     }
 
+    private static final class PendingFinal {
+        final VoiceTranscript.Update update;
+        final String key;
+        PendingFinal(VoiceTranscript.Update update, String key) { this.update = update; this.key = key; }
+    }
+
     private final int maxHypotheses;
+    private final List<PendingFinal> followFinals = new ArrayList<>(MAX_PENDING_FOLLOW_FINALS);
     private VoiceTranscript.Update pending;
     private Ticket active;
     private String pendingKey = "", latestKey = "", lastIssuedKey = "";
@@ -44,30 +54,73 @@ public final class VoiceDispatchQueue {
         return offer(update, now, false);
     }
 
-    /** Key the evidence the consumer actually uses; reader mode excludes historical alternatives. */
+    /** Key the evidence the consumer actually uses; reader mode includes endpoint provenance. */
     public boolean offer(VoiceTranscript.Update update, long now, boolean primaryContextOnly) {
-        if (update == null || update.revision <= newestRevision) return pending != null;
+        if (update == null || update.revision <= newestRevision) return hasPending();
         List<String> selected = primaryContextOnly ? update.primaryContextHypotheses : update.hypotheses;
-        if (selected.isEmpty()) return pending != null;
+        if (selected.isEmpty()) return hasPending();
         newestRevision = update.revision;
-        String key = (primaryContextOnly ? "F" : "S") + key(selected);
+        String key = primaryContextOnly ? followKey(update) : "S" + key(selected);
         latestKey = key;
+        if (primaryContextOnly) return offerFollow(update, key, now);
+        // Mode changes normally reset the owner. Search still has newest-only semantics
+        // even if a caller switches consumers without first clearing pending follow work.
+        followFinals.clear();
         if (active != null && active.key.equals(key) || active == null && lastIssuedKey.equals(key)) {
             clearPending();
             return false;
         }
+        setPending(update, key, now);
+        return true;
+    }
+
+    private boolean offerFollow(VoiceTranscript.Update update, String key, long now) {
+        int queued = -1;
+        for (int index = 0; index < followFinals.size(); index++)
+            if (followFinals.get(index).update.utteranceId == update.utteranceId) { queued = index; break; }
+        if (active != null && active.key.equals(key) || active == null && lastIssuedKey.equals(key)) {
+            if (pending != null && pending.utteranceId == update.utteranceId) clearPending();
+            if (queued >= 0) followFinals.remove(queued);
+            // Deduplicating this endpoint must never erase a different committed endpoint.
+            return hasPending();
+        }
+        if (queued >= 0) {
+            // Same-endpoint corrections replace its evidence, without moving it behind
+            // successors. Actual-primary and monotonic-revision proof remains the tracker’s job.
+            followFinals.set(queued, new PendingFinal(update, key));
+            if (pending != null && pending.utteranceId == update.utteranceId) clearPending();
+            return true;
+        }
+        if (update.isFinal) {
+            // A final supersedes the current provisional endpoint, not earlier finals.
+            if (pending != null && pending.utteranceId <= update.utteranceId) clearPending();
+            if (followFinals.size() == MAX_PENDING_FOLLOW_FINALS) followFinals.remove(0);
+            followFinals.add(new PendingFinal(update, key));
+            // Overflow drops old evidence; it never invents consumed words or rewrites the
+            // next endpoint's previous-final identity. Missing proof still causes abstention.
+            return true;
+        }
+        setPending(update, key, now);
+        return true;
+    }
+
+    private void setPending(VoiceTranscript.Update update, String key, long now) {
         if (pending == null) firstPendingAt = now;
         if (!key.equals(pendingKey)) lastChangedAt = now;
         pending = update; pendingKey = key;
-        return true;
     }
 
     /** Start at most one due job. Final text is eligible immediately once the active job ends. */
     public Ticket poll(long now) {
         if (nextDelayMs(now) != 0) return null;
-        active = new Ticket(++sequence, pending, pendingKey);
-        lastIssuedKey = pendingKey; lastIssuedAt = now;
-        clearPending();
+        if (!followFinals.isEmpty()) {
+            PendingFinal next = followFinals.remove(0);
+            active = new Ticket(++sequence, next.update, next.key);
+        } else {
+            active = new Ticket(++sequence, pending, pendingKey);
+            clearPending();
+        }
+        lastIssuedKey = active.key; lastIssuedAt = now;
         return active;
     }
 
@@ -87,12 +140,14 @@ public final class VoiceDispatchQueue {
     public boolean isActive(long ticketId) { return active != null && active.id == ticketId; }
     /** Useful for UI provenance; completion must still be reported even when newer text exists. */
     public boolean isLatest(long ticketId) { return isActive(ticketId) && active.key.equals(latestKey); }
-    public boolean hasPending() { return pending != null; }
+    public boolean hasPending() { return pending != null || !followFinals.isEmpty(); }
     public boolean isBusy() { return active != null; }
 
     /** Long.MAX_VALUE means no timer is needed: wait for new input or the current completion. */
     public long nextDelayMs(long now) {
-        if (active != null || pending == null) return Long.MAX_VALUE;
+        if (active != null) return Long.MAX_VALUE;
+        if (!followFinals.isEmpty()) return 0;
+        if (pending == null) return Long.MAX_VALUE;
         if (pending.isFinal) return 0;
         long due = Math.min(deadline(lastChangedAt, PARTIAL_SETTLE_MS), deadline(firstPendingAt, MAX_PARTIAL_WAIT_MS));
         if (lastIssuedAt != Long.MIN_VALUE) due = Math.max(due, deadline(lastIssuedAt, MIN_PARTIAL_INTERVAL_MS));
@@ -101,7 +156,7 @@ public final class VoiceDispatchQueue {
 
     /** Stop, background, mode/manual navigation or owner replacement discards all queued work. */
     public void reset() {
-        active = null; clearPending(); latestKey = lastIssuedKey = "";
+        active = null; clearPending(); followFinals.clear(); latestKey = lastIssuedKey = "";
         newestRevision = -1; lastIssuedAt = Long.MIN_VALUE;
         // Never reset sequence: a late completion from before reset must not match a new ticket.
     }
@@ -115,6 +170,29 @@ public final class VoiceDispatchQueue {
             key.append(text.length()).append(':').append(text);
         }
         return key.toString();
+    }
+
+    private String followKey(VoiceTranscript.Update update) {
+        StringBuilder key = new StringBuilder("F");
+        // Equal rolling tails can come from different speech endpoints, or from a
+        // correction whose negative words were clipped. Continuity proof consumes
+        // this provenance as well as the text, so it must receive those changes.
+        field(key, Long.toString(update.utteranceId));
+        field(key, Long.toString(update.previousUtteranceId));
+        field(key, update.previousPrimaryText);
+        key.append(update.primaryTextTruncated ? '1' : '0')
+            .append(update.previousPrimaryTextTruncated ? '1' : '0')
+            .append(update.primaryContextTruncated ? '1' : '0');
+        field(key, key(update.primaryContextHypotheses));
+        field(key, key(update.utteranceHypotheses));
+        // Finality and revision are intentionally absent: the same evidence in
+        // partial/final callbacks still needs only one retrieval. Its next endpoint
+        // carries the provider's actual previous final if that evidence changed.
+        return key.toString();
+    }
+
+    private static void field(StringBuilder key, String value) {
+        key.append(value.length()).append(':').append(value);
     }
     private void clearPending() { pending = null; pendingKey = ""; firstPendingAt = lastChangedAt = 0; }
     private static long deadline(long now, long delay) { return now > Long.MAX_VALUE - delay ? Long.MAX_VALUE : now + delay; }

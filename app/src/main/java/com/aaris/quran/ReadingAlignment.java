@@ -5,6 +5,7 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -90,6 +91,7 @@ final class ReadingAlignment {
         this.verses = verses;
         this.texts = new HashMap<>();
         for (Map.Entry<Integer, List<Clause>> row : verses.entrySet()) {
+            cancelled();
             StringBuilder text = new StringBuilder();
             for (Clause clause : row.getValue()) {
                 if (text.length() > 0) text.append(' ');
@@ -130,20 +132,22 @@ final class ReadingAlignment {
     }
 
     static ReadingAlignment loadSurah(Context context, int surah, int expectedCount, String expectedHash) {
+        cancelled();
         if (surah == 1) return loadFatiha(context);
         String path = String.format(java.util.Locale.ROOT, "easy-hindi/%03d.json", surah);
         try (InputStream stream = context.getAssets().open(path)) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] chunk = new byte[8192];
-            for (int read; (read = stream.read(chunk)) != -1; ) bytes.write(chunk, 0, read);
+            for (int read; (read = stream.read(chunk)) != -1; ) { cancelled(); bytes.write(chunk, 0, read); }
             byte[] raw = bytes.toByteArray();
             if (!sha256(raw).equals(expectedHash)) throw new IOException("Easy Hindi checksum mismatch");
-            JSONObject data = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+            JSONObject data = new JSONObject(new InterruptibleJsonTokener(new String(raw, StandardCharsets.UTF_8)));
             if (data.getInt("format") != 2 || data.getInt("surah") != surah) throw new JSONException("Invalid easy Hindi identity");
             JSONObject rows = data.getJSONObject("verses");
             if (rows.length() != expectedCount) throw new JSONException("Incomplete easy Hindi surah");
             Map<Integer, List<Clause>> verses = new HashMap<>();
             for (int number = 1; number <= expectedCount; number++) {
+                cancelled();
                 JSONObject row = rows.getJSONObject(Integer.toString(number));
                 JSONArray passages = row.getJSONArray("clauses");
                 List<Clause> clauses = new ArrayList<>();
@@ -165,7 +169,7 @@ final class ReadingAlignment {
                 }
                 verses.put(number, Collections.unmodifiableList(clauses));
             }
-            return new ReadingAlignment(verses);
+            cancelled();return new ReadingAlignment(verses);
         } catch (IOException | JSONException | java.security.NoSuchAlgorithmException error) {
             Log.e("ReadingAlignment", "Could not load offline easy Hindi surah " + surah, error);
             return new ReadingAlignment(Collections.emptyMap());
@@ -173,15 +177,17 @@ final class ReadingAlignment {
     }
 
     static ReadingAlignment loadFatiha(Context context) {
+        cancelled();
         try (InputStream stream = context.getAssets().open("fatiha-hindi.json")) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] chunk = new byte[4096];
-            for (int read; (read = stream.read(chunk)) != -1; ) bytes.write(chunk, 0, read);
-            JSONObject data = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+            for (int read; (read = stream.read(chunk)) != -1; ) { cancelled(); bytes.write(chunk, 0, read); }
+            JSONObject data = new JSONObject(new InterruptibleJsonTokener(new String(bytes.toByteArray(), StandardCharsets.UTF_8)));
             if (data.getInt("format") != 1) throw new JSONException("Unsupported Fatiha alignment format");
             JSONObject rows = data.getJSONObject("verses");
             Map<Integer, List<Clause>> verses = new HashMap<>();
             for (int number = 1; number <= 7; number++) {
+                cancelled();
                 JSONArray passages = rows.getJSONArray(Integer.toString(number));
                 List<Clause> clauses = new ArrayList<>();
                 int nextWord = 1;
@@ -196,7 +202,7 @@ final class ReadingAlignment {
                 if (clauses.isEmpty()) throw new JSONException("Missing Fatiha clauses");
                 verses.put(number, Collections.unmodifiableList(clauses));
             }
-            return new ReadingAlignment(verses);
+            cancelled();return new ReadingAlignment(verses);
         } catch (IOException | JSONException error) {
             Log.e("ReadingAlignment", "Could not load offline Fatiha notes", error);
             return new ReadingAlignment(Collections.emptyMap());
@@ -204,12 +210,14 @@ final class ReadingAlignment {
     }
 
     private static Clause readClause(JSONObject row) throws JSONException {
+        cancelled();
         JSONArray sources = row.getJSONArray("links");
         List<Link> links = new ArrayList<>();
         Map<Integer, Link> byFirstWord = new HashMap<>();
         JSONObject meanings = row.optJSONObject("wordMeanings");
         Map<Integer, WordMeaning> wordMeanings = new HashMap<>();
         for (int i = 0; i < sources.length(); i++) {
+            if ((i & 127) == 0) cancelled();
             JSONArray source = sources.getJSONArray(i);
             Link link = new Link(source.getInt(0), source.getInt(1), source.getString(2),
                     source.optString(4, source.getString(2)), source.optString(3, ""));
@@ -230,6 +238,7 @@ final class ReadingAlignment {
         List<Segment> hindi = new ArrayList<>();
         List<Link> referenced = new ArrayList<>();
         for (int i = 0; i < targets.length(); i++) {
+            if ((i & 127) == 0) cancelled();
             JSONArray target = targets.getJSONArray(i);
             if (target.length() != 2 && target.length() != 3) throw new JSONException("Invalid Hindi span shape");
             int start = target.getInt(0);
@@ -264,5 +273,17 @@ final class ReadingAlignment {
         if (links.isEmpty() || !referenced.containsAll(links)) throw new JSONException("Incomplete clause alignment");
         String connector = row.isNull("connector") ? "" : row.optString("connector", "");
         return new Clause(links, hindi, row.getString("note"), connector, wordMeanings);
+    }
+
+    /** Keep Android's JSON parser, including its validation, but interrupt between nested values. */
+    static class InterruptibleJsonTokener extends JSONTokener {
+        InterruptibleJsonTokener(String source) { super(source); }
+        @Override public Object nextValue() throws JSONException {
+            cancelled();return super.nextValue();
+        }
+    }
+
+    private static void cancelled() {
+        if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
     }
 }

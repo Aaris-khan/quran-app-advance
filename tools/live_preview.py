@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
@@ -29,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / 'tools/live-preview'
 GOOGLE = 'https://dl.google.com/dl/android/maven2/'
 CENTRAL = 'https://repo.maven.apache.org/maven2/'
+CENTRAL_MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
 ARTIFACTS = {
     'aapt2-linux.jar': (GOOGLE + 'com/android/tools/build/aapt2/8.8.2-12006047/aapt2-8.8.2-12006047-linux.jar',
                         'be548b5ec223fc866ac8025bc782635531ded6f26f3681e2fec91c68e95608ba'),
@@ -41,6 +43,17 @@ ARTIFACTS = {
     'android-all-instrumented-15-robolectric-14663667-2-i7.jar': (
         CENTRAL + 'org/robolectric/android-all-instrumented/15-robolectric-14663667-2-i7/android-all-instrumented-15-robolectric-14663667-2-i7.jar',
         '725bfeef52877008fda3ee2ab764577f50d4195ac8954ee54b937f1266bf48bb'),
+}
+# Only the Android 13 voice compatibility check needs these. Its host classpath
+# must also use API33, otherwise Robolectric can fall back to newer framework types.
+LEGACY_VOICE_HOST_JAR = 'android-all-13-robolectric-9030017.jar'
+LEGACY_VOICE_ARTIFACTS = {
+    LEGACY_VOICE_HOST_JAR: (
+        CENTRAL + 'org/robolectric/android-all/13-robolectric-9030017/' + LEGACY_VOICE_HOST_JAR,
+        '6e67dca81d30295e31ee6a28cfb601b6b66aaeaee51a92386ed099a64cea5996'),
+    'android-all-instrumented-13-robolectric-9030017-i7.jar': (
+        CENTRAL + 'org/robolectric/android-all-instrumented/13-robolectric-9030017-i7/android-all-instrumented-13-robolectric-9030017-i7.jar',
+        '1c3fd182c03d47626686ca3b39c4ec5bdb0898b1056f4eb8f96f32c6209a5c04'),
 }
 JAVA_ARGS = [
     '-Xmx2g', '-Dfile.encoding=UTF-8',
@@ -246,20 +259,41 @@ def choose_java(requested):
                        'Ubuntu prerequisite: sudo apt-get install openjdk-21-jdk')
 
 
-def ensure_libraries(state, repo):
+def download_pinned(url, target, expected):
+    """Publish only verified bytes; one fixed mirror may recover Central throttling."""
+    partial = target.with_suffix(target.suffix + '.part')
+    try:
+        try:
+            response = urllib.request.urlopen(url, timeout=60)
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 503) or not url.startswith(CENTRAL):
+                raise
+            error.close()
+            say(f'Maven Central returned HTTP {error.code}; trying the fixed mirror once.')
+            response = urllib.request.urlopen(CENTRAL_MIRROR + url[len(CENTRAL):], timeout=60)
+        with response, partial.open('wb') as output:
+            shutil.copyfileobj(response, output, 1024 * 1024)
+        if digest(partial) != expected:
+            raise PreviewError(f'Checksum mismatch: {target}. Download was not published.')
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def ensure_libraries(state, repo, legacy_voice=False):
     libs = state / 'cache/libs'
     libs.mkdir(parents=True, exist_ok=True)
     old = repo / 'build/live-ui-simulator/libs'
-    for name, (url, expected) in ARTIFACTS.items():
+    artifacts = dict(ARTIFACTS)
+    if legacy_voice:
+        artifacts.update(LEGACY_VOICE_ARTIFACTS)
+    for name, (url, expected) in artifacts.items():
         target = libs / name
         if not target.exists() and (old / name).is_file():
             shutil.copy2(old / name, target)
         if not target.exists():
             say('Downloading pinned standalone dependency: ' + name)
-            partial = target.with_suffix(target.suffix + '.part')
-            with urllib.request.urlopen(url, timeout=60) as response, partial.open('wb') as output:
-                shutil.copyfileobj(response, output, 1024 * 1024)
-            partial.replace(target)
+            download_pinned(url, target, expected)
         if digest(target) != expected:
             raise PreviewError(f'Checksum mismatch: {target}. Remove that cache file and retry.')
     for name in ('monitor', 'idling'):
@@ -551,15 +585,18 @@ def main():
     parser.add_argument('--check-storage', action='store_true', help='Run backup round-trip, validation and restore cancellation regressions.')
     parser.add_argument('--check-startup-state', action='store_true', help='Run cold startup, repeated Activity recreation and pending picker/navigation state regressions.')
     parser.add_argument('--search-soak-seconds', type=int, help='Run the actual search UI continuously for 0–14400 real seconds; 0 runs one complete scenario matrix. No desktop is opened.')
+    parser.add_argument('--voice-soak-seconds', type=int, help='Exercise the actual voice controller, reader and search for 0–14400 real seconds; 0 runs one matrix. Speech-provider callbacks are simulated, not microphone audio.')
     args = parser.parse_args()
     if args.search_soak_seconds is not None and not 0 <= args.search_soak_seconds <= 14400:
         parser.error('--search-soak-seconds must be between 0 and 14400')
+    if args.voice_soak_seconds is not None and not 0 <= args.voice_soak_seconds <= 14400:
+        parser.error('--voice-soak-seconds must be between 0 and 14400')
     if not re.fullmatch(r'\d{2,4}x\d{2,4}', args.geometry):
         parser.error('--geometry must be WIDTHxHEIGHT, such as 520x1000')
     check_mode = any((args.check_layout, args.check_input, args.check_lifecycle,
                       args.check_voice_recovery, args.check_snippets, args.check_search,
                       args.check_downloads, args.check_audio, args.check_storage, args.check_startup_state,
-                      args.search_soak_seconds is not None))
+                      args.search_soak_seconds is not None, args.voice_soak_seconds is not None))
     repo = args.repo.resolve()
     state = (args.state_dir or repo / 'build/live-preview').resolve()
     state.mkdir(parents=True, exist_ok=True)
@@ -580,7 +617,7 @@ def main():
             say(f'Interactive runtime: JDK {version}; Java source compilation: release 17.')
             if not check_mode:
                 ensure_desktop(state, processes, args.display, args.port, args.geometry)
-            libs = ensure_libraries(state, repo)
+            libs = ensure_libraries(state, repo, legacy_voice=args.check_voice_recovery)
             ensure_content(repo, state, processes, env)
             extra = []
             if args.maven_settings:
@@ -599,6 +636,9 @@ def main():
                     checks.append('com.aaris.quran.VoiceLifecycleTest')
                     checks.append('com.aaris.quran.ReaderFollowTest')
                 if args.check_voice_recovery:
+                    checks.append('com.aaris.quran.VoiceLegacyCompatibilityTest')
+                    checks.append('com.aaris.quran.ColdRecitationIndexTest')
+                    checks.append('com.aaris.quran.VoiceResultCandidatesTest')
                     checks.append('com.aaris.quran.VoiceRecoveryTest')
                     checks.append('com.aaris.quran.VoiceDispatchTest')
                 if args.check_snippets:
@@ -618,16 +658,29 @@ def main():
                     checks.append('com.aaris.quran.StartupStateTest')
                 if args.check_search or args.search_soak_seconds is not None:
                     checks.append('com.aaris.quran.SearchSoakTest')
+                if args.voice_soak_seconds is not None:
+                    checks.append('com.aaris.quran.VoiceSoakTest')
                 # Each class gets a fresh JVM: Android native resources and temporary copied
                 # source packs from one test family must not accumulate across the whole suite.
                 summary = []
                 for check in checks:
                     name = check.rsplit('.', 1)[-1]
                     soak = ['-Daaris.search.soak.seconds=' + str(args.search_soak_seconds or 0)] if name == 'SearchSoakTest' else []
+                    if name == 'VoiceSoakTest':
+                        soak = ['-Daaris.voice.soak.seconds=' + str(args.voice_soak_seconds or 0)]
                     command = launch.command[:-1] + soak + ['org.junit.runner.JUnitCore', check]
+                    if name == 'VoiceLegacyCompatibilityTest':
+                        # Keep the actual API33 framework on both sides of the sandbox.
+                        # The test asserts newer optional speech classes are truly absent.
+                        at = command.index('-cp') + 1
+                        command[at] = os.pathsep.join(str(libs / LEGACY_VOICE_HOST_JAR)
+                            if Path(part).name == 'android-all.jar' else part
+                            for part in command[at].split(os.pathsep))
+                        command = ['-Xmx384m' if part.startswith('-Xmx') else part for part in command]
                     log = launch.cwd / ('native-' + name + '.log')
                     processes.run(command, cwd=launch.cwd, env=launch.env, log=log,
-                                  stream=name == 'SearchSoakTest' and bool(args.search_soak_seconds))
+                                  stream=(name == 'SearchSoakTest' and bool(args.search_soak_seconds))
+                                      or (name == 'VoiceSoakTest' and bool(args.voice_soak_seconds)))
                     summary.append(name + '\n' + tail(log))
                     say(name + ' passed.\n' + tail(log))
                 (launch.cwd / 'native-check.log').write_text('\n\n'.join(summary) + '\n')

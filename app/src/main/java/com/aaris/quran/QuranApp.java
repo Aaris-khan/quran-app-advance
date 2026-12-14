@@ -29,6 +29,8 @@ public final class QuranApp extends Application {
     final ExecutorService searchWorker=worker("hadith-search");
     final ExecutorService hadithBrowseWorker=worker("hadith-browse");
     final ExecutorService quranSearchWorker=worker("quran-search");
+    // Preparing the shared multilingual index outlives any individual query.
+    final ExecutorService searchIndexWorker=worker("quran-index");
     // Metadata and exact references must remain available while either full-text index is busy.
     final ExecutorService searchDetailsWorker=worker("search-details");
     final ExecutorService recitationWorker=worker("recitation");
@@ -72,6 +74,13 @@ public final class QuranApp extends Application {
     private final CountDownLatch ready=new CountDownLatch(1);
     // A cold index must not hold the Application monitor used by Activity result delivery.
     private final Object searchIndexLock=new Object();
+    // Scheduling/status never acquire the lock held by the actual index constructor.
+    private final Object searchPreparationLock=new Object();
+    private volatile boolean searchPreparationPending;
+    private volatile String searchPreparationError;
+    // Reader following must not queue behind multilingual translations being indexed.
+    private final Object recitationSearchIndexLock=new Object();
+    private volatile SearchEngine recitationSearch;
 
     static final class ResearchPdfResult {
         final Uri uri;final String prompt,error;
@@ -205,23 +214,70 @@ public final class QuranApp extends Application {
     }
     private boolean lowRamDevice(){android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);return manager!=null&&manager.isLowRamDevice();}
     private void scheduleSearchWarmup(){
-        if(ready.getCount()!=0||loadError!=null||search!=null||searchWarmPending||lowRamDevice()||!activityVisible)return;
+        if(ready.getCount()!=0||loadError!=null||search!=null||searchWarmPending||lowRamDevice()||!activityVisible
+                ||searchIndexPreparing()||searchIndexError()!=null)return;
         searchWarmPending=true;
         main.postDelayed(()->{
             searchWarmPending=false;
-            if(ready.getCount()==0&&loadError==null&&search==null&&activityVisible)quranSearchWorker.execute(this::warmSearchIndex);
+            if(ready.getCount()==0&&loadError==null&&search==null&&activityVisible
+                    &&!searchIndexPreparing()&&searchIndexError()==null)requestSearchIndex();
         },1200L);
     }
+    /** A nonblocking snapshot; reading it never starts or retries preparation. */
+    SearchEngine readySearchIndex(){return search;}
+    String searchIndexError(){return search==null?searchPreparationError:null;}
+    boolean searchIndexPreparing(){return search==null&&searchPreparationPending;}
+    /** One explicit new search/retry may request one shared attempt; no Activity is retained. */
+    void requestSearchIndex(){
+        synchronized(searchPreparationLock){
+            if(search!=null||searchPreparationPending)return;
+            if(ready.getCount()!=0||content==null||loadError!=null){
+                searchPreparationError="Quran content is not ready. Try again.";return;
+            }
+            searchPreparationPending=true;searchPreparationError=null;
+            try{searchIndexWorker.execute(this::prepareSearchIndex);}
+            catch(RejectedExecutionException rejected){
+                searchPreparationPending=false;
+                searchPreparationError="Quran search preparation is unavailable. Try again.";
+            }
+        }
+    }
+    private void prepareSearchIndex(){
+        String failure="Quran search could not be prepared. Try again.";
+        try{searchIndex();failure=null;}
+        catch(CancellationException cancelled){failure="Quran search preparation stopped. Try again.";}
+        catch(Exception error){android.util.Log.w("AarisSearch","Quran search preparation failed",error);}
+        finally{
+            synchronized(searchPreparationLock){
+                // A concurrent synchronous caller may have published a usable index.
+                searchPreparationError=search==null?failure:null;
+                searchPreparationPending=false;
+            }
+        }
+    }
+    /** Synchronous compatibility: an interrupted caller still owns its own cold build. */
     SearchEngine searchIndex(){
         SearchEngine current=search;if(current!=null)return current;
         synchronized(searchIndexLock){
             current=search;
-            if(current==null){current=content.buildSearch(translations);search=current;}
+            if(current==null){current=content.buildSearch(translations);search=current;recitationSearch=null;}
             return current;
         }
     }
-    private void warmSearchIndex(){
-        try{searchIndex();}catch(CancellationException ignored){}catch(Exception e){android.util.Log.w("AarisSearch","Quran search warm-up failed",e);}
+    SearchEngine recitationSearchIndex(){
+        SearchEngine complete=search;if(complete!=null)return complete;
+        SearchEngine current=recitationSearch;if(current!=null)return current;
+        synchronized(recitationSearchIndexLock){
+            complete=search;if(complete!=null)return complete;
+            current=recitationSearch;
+            if(current==null){
+                current=content.buildRecitationSearch();recitationSearch=current;
+                // Publish before checking the full index: whichever builder finishes last
+                // releases the temporary source-only cache, without taking the other's lock.
+                complete=search;if(complete!=null){recitationSearch=null;return complete;}
+            }
+            return current;
+        }
     }
     long recitationPlaybackGeneration(){return recitationPlaybackGeneration.get();}
     void cancelPendingRecitationPlayback(){recitationPlaybackGeneration.incrementAndGet();}

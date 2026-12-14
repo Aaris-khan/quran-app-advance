@@ -20,6 +20,8 @@ public final class VoiceChecks {
         pendingFinalAndStaleEvents();
         retryAndLifecycle();
         suspendedRetryDeadlines();
+        phraseRestartKeepsProviderBackoff();
+        explicitPhraseBoundary();
         transcriptRevisions();
         transcriptBoundaries();
         emptyCallbacksDoNotCaptureContext();
@@ -136,6 +138,94 @@ public final class VoiceChecks {
         policy.finish(policy.epoch(),policy.activeRequest(),VoiceSessionPolicy.End.RATE_LIMIT,due+1100);
         policy.stop();policy.start(due+1200);
         require(policy.begin(due+1200)!=0,"An explicit new user start resets the old session's retry policy");
+    }
+
+    private static void phraseRestartKeepsProviderBackoff() {
+        VoiceSessionPolicy policy = new VoiceSessionPolicy();
+        policy.start(0);
+        long oldEpoch = policy.epoch(), oldRequest = policy.begin(0);
+        require(policy.finish(oldEpoch, oldRequest, VoiceSessionPolicy.End.RATE_LIMIT, 0),
+                "The provider creates a real pending rate-limit retry");
+        policy.restart(100);
+        require(policy.isEnabled() && policy.epoch() != oldEpoch && policy.activeRequest() == 0,
+                "A new phrase fences callbacks while retaining microphone intent");
+        require(policy.nextStartAt() == 5000 && policy.consecutiveFailures() == 1 && policy.begin(400) == 0,
+                "A phrase reset cannot turn a five-second provider cooldown into a 300ms retry");
+        require(!policy.finish(oldEpoch, oldRequest, VoiceSessionPolicy.End.RESULT, 400),
+                "An old final cannot clear the retained cooldown or failure history");
+        policy.restart(200);
+        policy.setForeground(false, 250);
+        policy.restart(300);
+        require(policy.nextStartAt() == Long.MAX_VALUE && policy.begin(10000) == 0,
+                "A phrase reset in the background never starts capture");
+        policy.setForeground(true, 400);
+        require(policy.nextStartAt() == 5000 && policy.begin(4999) == 0,
+                "Repeated phrase resets and foreground changes retain the same cooldown");
+        long request = policy.begin(5000);
+        require(request != 0 && request != oldRequest && policy.begin(5000) == 0,
+                "The retained deadline starts exactly one new provider request");
+        require(policy.finish(policy.epoch(), request, VoiceSessionPolicy.End.RATE_LIMIT, 5100),
+                "A second real rate limit finishes the new request");
+        require(policy.nextStartAt() == 15100 && policy.consecutiveFailures() == 2,
+                "A phrase boundary does not restart provider backoff escalation at its first delay");
+        policy.restart(6000);
+        require(policy.nextStartAt() == 15100 && policy.begin(15099) == 0,
+                "The escalated cooldown remains in force after another phrase change");
+        request = policy.begin(15100);
+        long activeEpoch = policy.epoch();
+        policy.restart(15200);
+        policy.setForeground(false, 15210);
+        policy.setForeground(true, 15220);
+        require(policy.nextStartAt() == 15500 && policy.begin(15499) == 0,
+                "Foreground changes cannot bypass the release gap of an interrupted active phrase");
+        require(!policy.accepts(activeEpoch, request) && policy.consecutiveFailures() == 2,
+                "Active-phrase reset fences its provider without erasing prior failures");
+        request = policy.begin(15500);
+        policy.finish(policy.epoch(), request, VoiceSessionPolicy.End.RATE_LIMIT, 15600);
+        require(policy.nextStartAt() == 35600 && policy.consecutiveFailures() == 3,
+                "Failure escalation still advances after resetting an active request");
+
+        VoiceSessionPolicy bounded = new VoiceSessionPolicy();
+        bounded.start(Long.MAX_VALUE - 1000);
+        long previous = bounded.begin(Long.MAX_VALUE - 1000);
+        bounded.restart(Long.MAX_VALUE - 100);
+        require(bounded.nextStartAt() == Long.MAX_VALUE && bounded.begin(Long.MAX_VALUE - 1) == 0,
+                "A release deadline near clock overflow saturates rather than allowing an early retry");
+        long last = bounded.begin(Long.MAX_VALUE);
+        require(last != 0 && last != previous && bounded.begin(Long.MAX_VALUE) == 0,
+                "The saturated deadline still admits only one request");
+    }
+
+    private static void explicitPhraseBoundary() {
+        VoiceSessionPolicy p = new VoiceSessionPolicy();
+        p.start(0);
+        long oldEpoch = p.epoch(), oldRequest = p.begin(0);
+        p.restart(100);
+        require(p.isEnabled() && p.isForeground(), "New phrase preserves the active microphone intent");
+        require(p.epoch() != oldEpoch && p.activeRequest() == 0, "New phrase invalidates the old provider identity");
+        require(!p.accepts(oldEpoch, oldRequest), "A cumulative old final cannot contaminate the new phrase");
+        require(p.begin(399) == 0, "Fresh phrase respects the provider release gap");
+        long request = p.begin(400);
+        require(request != 0 && request != oldRequest, "Exactly one new provider request begins after the gap");
+        require(p.begin(400) == 0, "A repeated scheduling callback cannot create overlapping capture");
+        p.finish(p.epoch(), request, VoiceSessionPolicy.End.TRANSIENT, 450);
+        p.restart(500);
+        require(p.isEnabled() && p.nextStartAt() == 950 && p.consecutiveFailures() == 1,
+            "A new phrase preserves the provider retry deadline and failure history");
+        p.setForeground(false, 600);
+        oldEpoch = p.epoch();
+        p.restart(650);
+        require(p.epoch() != oldEpoch && p.isEnabled() && !p.isForeground(),
+            "New phrase while suspended preserves intent without capture");
+        require(p.nextStartAt() == Long.MAX_VALUE && p.begin(10000) == 0,
+            "A suspended phrase reset cannot start a microphone timer");
+        p.setForeground(true, 10001);
+        require(p.begin(10001) != 0, "Foreground return resumes the fresh phrase once");
+        p.stop(); oldEpoch = p.epoch(); p.restart(20000);
+        require(!p.isEnabled() && p.epoch() == oldEpoch && p.begin(30000) == 0,
+            "New phrase cannot turn a stopped microphone back on");
+        p.close(); p.restart(40000);
+        require(p.isClosed() && p.begin(50000) == 0, "Closed owners remain closed across phrase resets");
     }
 
     private static void transcriptRevisions() {

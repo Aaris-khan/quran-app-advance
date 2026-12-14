@@ -1,0 +1,1942 @@
+{
+  "schema": 1,
+  "purpose": "Replay the already published 1.3.99/1.3.100 Hindi wording in the active native integration harness while retaining every sealed historical fixture and strict assertion.",
+  "appliesAfter": "Existing inherited native fixture transitions, before the unchanged 1.3.101 clarity overlay.",
+  "publications": {
+    "1.3.99": {
+      "commit": "e3e3aff7404d70fdc631bb711a7df917e9187b1e",
+      "record": "docs/easy-hindi-reviews/juz-01-10-clarity-2026-12-13.json",
+      "sha256": "e24d70df130451c479653034d26bf6d1d5efe8f2c5c6bf5b3e9f18c8b728e1a4"
+    },
+    "1.3.100": {
+      "commit": "e96c19a8e527bb740a34b376c418209961ab1cd8",
+      "record": "docs/easy-hindi-reviews/juz-10-20-clarity-2026-12-13.json",
+      "sha256": "88b1f82eb292252891e59ab0544f23fccdba947cdd4e5146a6b2e0acc94b39f2"
+    }
+  },
+  "reviewLimit": "These are integration expectation migrations for previously accepted content, not a new independent or scholarly translation review. Application/source/data files are not changed.",
+  "files": {
+    "docs/easy-hindi-reviews/juz-08-10-final-audit-2026-12-07/literal-cases.json": {
+      "sha256": "c8aa3b8a3fc1fa31f9e36c6a62d4fb56440fec67984132b040a5b6cc34a1b12a",
+      "caseCount": 345,
+      "changes": [
+        {
+          "index": 101,
+          "publication": "1.3.99",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published paragraph explicitly names the Prophet as the speaker. Only the surrounding anchor changes; the shared pronoun and its Arabic owners remain fixed.",
+          "before": {
+            "ref": "7:157",
+            "word": 15,
+            "pieces": [
+              {
+                "anchor": "वे उन्हें भले काम",
+                "text": "उन्हें"
+              },
+              {
+                "anchor": "हुक्म देते और बुरे काम",
+                "text": "और"
+              },
+              {
+                "anchor": "बुरे काम से रोकते हैं",
+                "text": "रोकते हैं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "7:157",
+            "word": 15,
+            "pieces": [
+              {
+                "anchor": "वे नबी उन्हें भले काम",
+                "text": "उन्हें"
+              },
+              {
+                "anchor": "हुक्म देते और बुरे काम",
+                "text": "और"
+              },
+              {
+                "anchor": "बुरे काम से रोकते हैं",
+                "text": "रोकते हैं"
+              }
+            ]
+          }
+        },
+        {
+          "index": 163,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "वे अपने साथी से कह रहे थे",
+                "text": "वे"
+              },
+              {
+                "anchor": "वे अपने साथी से कह रहे थे",
+                "text": "कह रहे थे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "रसूल अपने साथी से कह रहे थे",
+                "text": "रसूल"
+              },
+              {
+                "anchor": "रसूल अपने साथी से कह रहे थे",
+                "text": "कह रहे थे"
+              }
+            ]
+          }
+        },
+        {
+          "index": 279,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading names the accumulated gold and silver referred to by the pronoun. Retain the same Arabic owner and all exact selected pieces.",
+          "before": {
+            "ref": "9:35",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "जिस दिन उसे जहन्नम",
+                "text": "उसे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "9:35",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "जिस दिन उस जमा किए हुए सोने-चाँदी को जहन्नम",
+                "text": "उस जमा किए हुए सोने-चाँदी को"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-08-10-final-audit-2026-12-07/reverse-cases.json": {
+      "sha256": "1edb11ae0e99dc0a98bec55db8dd806d879b992e71b4870f7172c97ad9d5e6d7",
+      "caseCount": 354,
+      "changes": [
+        {
+          "index": 104,
+          "publication": "1.3.99",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published paragraph explicitly names the Prophet as the speaker. Only the surrounding anchor changes; the shared pronoun and its Arabic owners remain fixed.",
+          "before": {
+            "ref": "7:157",
+            "anchor": "वे उन्हें भले काम",
+            "text": "उन्हें",
+            "word": 13
+          },
+          "after": {
+            "ref": "7:157",
+            "anchor": "वे नबी उन्हें भले काम",
+            "text": "उन्हें",
+            "word": 13
+          }
+        },
+        {
+          "index": 288,
+          "publication": "1.3.99",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading makes the figurative rejection of truth explicit. Keep the original Arabic word and literal base while testing the full accepted context or precise reverse anchor.",
+          "before": {
+            "ref": "8:22",
+            "anchor": "वे बहरे-गूँगे हैं",
+            "text": "गूँगे",
+            "word": 7
+          },
+          "after": {
+            "ref": "8:22",
+            "anchor": "सच के लिए बहरे-गूँगे बने रहते हैं",
+            "text": "गूँगे",
+            "word": 7
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-08-10-final-audit-2026-12-07/base-cases.json": {
+      "sha256": "93b2922dd55a619a1a2362a631e9c5c0de13e5d886fff1370364b678d73fd74b",
+      "caseCount": 323,
+      "changes": [
+        {
+          "index": 174,
+          "publication": "1.3.99",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading makes the figurative rejection of truth explicit. Keep the original Arabic word and literal base while testing the full accepted context or precise reverse anchor.",
+          "before": {
+            "ref": "8:22",
+            "word": 7,
+            "base": "गूँगे",
+            "context": "गूँगे हैं"
+          },
+          "after": {
+            "ref": "8:22",
+            "word": 7,
+            "base": "गूँगे",
+            "context": "गूँगे बने रहते हैं"
+          }
+        },
+        {
+          "index": 245,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading names the accumulated gold and silver referred to by the pronoun. Retain the same Arabic owner and all exact selected pieces.",
+          "before": {
+            "ref": "9:35",
+            "word": 3,
+            "base": "उस पर",
+            "context": "उसे"
+          },
+          "after": {
+            "ref": "9:35",
+            "word": 3,
+            "base": "उस पर",
+            "context": "उस जमा किए हुए सोने-चाँदी को"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-10-deep-review-2026-12-09/literal-cases.json": {
+      "sha256": "5b2d32062e36ea7f6a411d173be0b5071dbd6878ce29e93c9ec3f8fd7e95519a",
+      "caseCount": 150,
+      "changes": [
+        {
+          "index": 41,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "वे अपने साथी से कह रहे थे",
+                "text": "वे"
+              },
+              {
+                "anchor": "वे अपने साथी से कह रहे थे",
+                "text": "कह रहे थे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "रसूल अपने साथी से कह रहे थे",
+                "text": "रसूल"
+              },
+              {
+                "anchor": "रसूल अपने साथी से कह रहे थे",
+                "text": "कह रहे थे"
+              }
+            ]
+          }
+        },
+        {
+          "index": 133,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 18,
+            "pieces": [
+              {
+                "anchor": "वे अपने साथी से कह रहे थे",
+                "text": "अपने साथी से"
+              }
+            ]
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 18,
+            "pieces": [
+              {
+                "anchor": "रसूल अपने साथी से कह रहे थे",
+                "text": "अपने साथी से"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-10-deep-review-2026-12-09/reverse-cases.json": {
+      "sha256": "dcbfb0bf5622bb6d376584685b542247f7273f49a86a801ec437d21c14a889c4",
+      "caseCount": 149,
+      "changes": [
+        {
+          "index": 30,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 17,
+            "anchor": "वे अपने साथी से कह रहे थे",
+            "text": "वे"
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 17,
+            "anchor": "रसूल अपने साथी से कह रहे थे",
+            "text": "रसूल"
+          }
+        },
+        {
+          "index": 138,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 17,
+            "anchor": "वे अपने साथी से कह रहे थे",
+            "text": "कह रहे थे"
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 17,
+            "anchor": "रसूल अपने साथी से कह रहे थे",
+            "text": "कह रहे थे"
+          }
+        },
+        {
+          "index": 139,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 18,
+            "anchor": "वे अपने साथी से कह रहे थे",
+            "text": "अपने साथी से"
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 18,
+            "anchor": "रसूल अपने साथी से कह रहे थे",
+            "text": "अपने साथी से"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-10-deep-review-2026-12-09/base-cases.json": {
+      "sha256": "96d0343826f7b05dfd16237052e6f3ea8c7064da392b9841bcb7b8c665eb8baa",
+      "caseCount": 164,
+      "changes": [
+        {
+          "index": 147,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "word": 17,
+            "base": "वे कह रहे थे",
+            "context": "वे कह रहे थे"
+          },
+          "after": {
+            "ref": "9:40",
+            "word": 17,
+            "base": "वे कह रहे थे",
+            "context": "रसूल कह रहे थे"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-10-deep-review-2026-12-09/text-cases.json": {
+      "sha256": "344b4d5c3facf3d87d199181915fcd77ea291a77c08a85d76f9813e9e340cb5d",
+      "caseCount": 41,
+      "changes": [
+        {
+          "index": 20,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading names the accumulated gold and silver referred to by the pronoun. Retain the same Arabic owner and all exact selected pieces.",
+          "before": {
+            "ref": "9:35",
+            "fullAyahEasy": "जिस दिन उसे जहन्नम की आग में तपाया जाएगा, फिर उससे उनके माथों, उनके पहलुओं और उनकी पीठों को दागा जाएगा। “यही है जो तुमने अपने लिए जमा कर रखा था। तो जो तुम जमा करते रहे, उसका मज़ा चखो!”"
+          },
+          "after": {
+            "ref": "9:35",
+            "fullAyahEasy": "जिस दिन उस जमा किए हुए सोने-चाँदी को जहन्नम की आग में तपाया जाएगा, फिर उससे उनके माथों, उनके पहलुओं और उनकी पीठों को दागा जाएगा। “यही है जो तुमने अपने लिए जमा कर रखा था। तो जो तुम जमा करते रहे, उसका मज़ा चखो!”"
+          }
+        },
+        {
+          "index": 22,
+          "publication": "1.3.100",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published reading explicitly names the Messenger reassuring his companion. Retain the original speaker and companion Arabic identities and all selected pieces.",
+          "before": {
+            "ref": "9:40",
+            "fullAyahEasy": "अगर तुम रसूल की मदद नहीं करोगे, तो बेशक अल्लाह उनकी मदद कर चुका है, जब इनकार करने वालों ने उन्हें निकाल दिया था। वे दो लोगों में से एक थे। उस वक़्त वे दोनों गुफ़ा में थे। जब वे अपने साथी से कह रहे थे, “दुखी मत हो, बेशक अल्लाह हमारे साथ है।” तब अल्लाह ने उन पर अपना सुकून उतारा और ऐसी सेनाओं से उन्हें मज़बूत किया जिन्हें तुमने नहीं देखा। और इनकार करने वालों की बात नीची कर दी। और अल्लाह की बात ही सबसे ऊँची है। और अल्लाह सबसे ताक़तवर है, हर काम समझ-बूझ से करता है।"
+          },
+          "after": {
+            "ref": "9:40",
+            "fullAyahEasy": "अगर तुम रसूल की मदद नहीं करोगे, तो बेशक अल्लाह उनकी मदद कर चुका है, जब इनकार करने वालों ने उन्हें निकाल दिया था। वे दो लोगों में से एक थे। उस वक़्त वे दोनों गुफ़ा में थे। जब रसूल अपने साथी से कह रहे थे, “दुखी मत हो, बेशक अल्लाह हमारे साथ है।” तब अल्लाह ने उन पर अपना सुकून उतारा और ऐसी सेनाओं से उन्हें मज़बूत किया जिन्हें तुमने नहीं देखा। और इनकार करने वालों की बात नीची कर दी। और अल्लाह की बात ही सबसे ऊँची है। और अल्लाह सबसे ताक़तवर है, हर काम समझ-बूझ से करता है।"
+          }
+        },
+        {
+          "index": 36,
+          "publication": "1.3.99",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published paragraph identifies the people giving taunts as the target of the returned mockery. Preserve the complete paragraph assertion.",
+          "before": {
+            "ref": "9:79",
+            "fullAyahEasy": "जो लोग सदके के मामले में ईमान वालों में से खुशी से देने वालों को ताने देते हैं, और उन लोगों को भी जो अपनी हैसियत भर थोड़ा ही दे पाते हैं, फिर उनका मज़ाक उड़ाते हैं, अल्लाह उनका मज़ाक उन्हीं पर लौटा देगा, और उनके लिए दर्द देने वाली सज़ा है।"
+          },
+          "after": {
+            "ref": "9:79",
+            "fullAyahEasy": "जो लोग सदके के मामले में ईमान वालों में से खुशी से देने वालों को ताने देते हैं, और उन लोगों को भी जो अपनी हैसियत भर थोड़ा ही दे पाते हैं, फिर उनका मज़ाक उड़ाते हैं, अल्लाह ताने देने वालों का मज़ाक उन्हीं पर लौटा देगा, और उनके लिए दर्द देने वाली सज़ा है।"
+          }
+        },
+        {
+          "index": 39,
+          "publication": "1.3.99",
+          "expectationProvenance": "tools/test_easy_hindi_validation.py:reviewed_fixture_rows",
+          "reason": "The published paragraph specifies permission to remain behind. Preserve the complete paragraph and summary assertions.",
+          "before": {
+            "ref": "9:90",
+            "fullAyahEasy": "और रेगिस्तान में रहने वाले अरबों में से वजहें बताने वाले आए, ताकि उन्हें इजाज़त मिल जाए। और जिन्होंने अल्लाह और उसके रसूल से झूठ बोला था, वे बैठे रहे। उनमें से इनकार करने वालों को दर्द देने वाली सज़ा पहुँचेगी।",
+            "teacherSummary": "कुछ रेगिस्तानी अरब वजह बताने आए; झूठे दावे करने वाले बस बैठे रहे।"
+          },
+          "after": {
+            "ref": "9:90",
+            "fullAyahEasy": "और रेगिस्तान में रहने वाले अरबों में से वजहें बताने वाले आए, ताकि उन्हें पीछे रहने की इजाज़त मिल जाए। और जिन्होंने अल्लाह और उसके रसूल से झूठ बोला था, वे बैठे रहे। उनमें से इनकार करने वालों को दर्द देने वाली सज़ा पहुँचेगी।",
+            "teacherSummary": "कुछ रेगिस्तानी अरब वजह बताने आए; झूठे दावे करने वाले बस बैठे रहे।"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-fresh-reread-2026-12-09/native-literal-cases.json": {
+      "sha256": "076e739015d420eabb1f3478f1046652992b16c0e1260b9ee54d9bb56f731855",
+      "caseCount": 173,
+      "changes": [
+        {
+          "index": 100,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The published paragraph names the accusers. Its full possessive segment retains primary Arabic owner 4 and shared owners 5 and 6. Keep both selected pieces and exact all-and-only character equality for each hand/foot word.",
+          "before": {
+            "ref": "24:24",
+            "word": 5,
+            "pieces": [
+              {
+                "anchor": "उनकी",
+                "text": "उनकी"
+              },
+              {
+                "anchor": "हाथ",
+                "text": "हाथ"
+              }
+            ]
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 5,
+            "pieces": [
+              {
+                "anchor": "उन इल्ज़ाम लगाने वालों की",
+                "text": "उन इल्ज़ाम लगाने वालों की"
+              },
+              {
+                "anchor": "हाथ",
+                "text": "हाथ"
+              }
+            ]
+          }
+        },
+        {
+          "index": 101,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The published paragraph names the accusers. Its full possessive segment retains primary Arabic owner 4 and shared owners 5 and 6. Keep both selected pieces and exact all-and-only character equality for each hand/foot word.",
+          "before": {
+            "ref": "24:24",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उनकी",
+                "text": "उनकी"
+              },
+              {
+                "anchor": "और पैर",
+                "text": "और पैर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उन इल्ज़ाम लगाने वालों की",
+                "text": "उन इल्ज़ाम लगाने वालों की"
+              },
+              {
+                "anchor": "और पैर",
+                "text": "और पैर"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-fresh-reread-2026-12-09/native-reverse-cases.json": {
+      "sha256": "06a4c384781d30f12ad1dd3042e3be37f52255ea4487bbd757973258bfe48087",
+      "caseCount": 180,
+      "changes": [
+        {
+          "index": 99,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The complete clarified possessive keeps primary Arabic owner 4; the reverse tap must still select that same canonical word.",
+          "before": {
+            "ref": "24:24",
+            "word": 4,
+            "anchor": "उनकी",
+            "text": "उनकी"
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 4,
+            "anchor": "उन इल्ज़ाम लगाने वालों की",
+            "text": "उन इल्ज़ाम लगाने वालों की"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-fresh-reread-2026-12-09/native-text-cases.json": {
+      "sha256": "bef607ba128ed7932c60c84b16e905014f979ce4c3fce462c4b7f27b24319e1e",
+      "caseCount": 23,
+      "changes": [
+        {
+          "index": 22,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The published paragraph explicitly identifies the fire from 25:11. Keep exact full-text equality, punctuation, both widths and all collapsed/expanded reader states.",
+          "before": {
+            "ref": "25:12",
+            "text": "जब वह दूर की जगह से उन्हें देखेगी, तो वे उसकी ग़ुस्से भरी गरज और दहाड़ सुनेंगे।"
+          },
+          "after": {
+            "ref": "25:12",
+            "text": "जब वह आग दूर की जगह से उन्हें देखेगी, तो वे उसकी ग़ुस्से भरी गरज और दहाड़ सुनेंगे।"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-fresh-reread-2026-12-09/native-card-cases.json": {
+      "sha256": "30deb6e6488cee2ef42e64550db5b0ad7454e7caf7f50c1e54a082c4b2dbc8e3",
+      "caseCount": 105,
+      "changes": [
+        {
+          "index": 38,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The published context identifies the mockers as the people who forgot. Keep the identical Arabic word and literal base, plus separate exact-context and explanatory-note assertions.",
+          "before": {
+            "ref": "23:110",
+            "word": 4,
+            "base": "उनकी वजह से तुम भूल गए",
+            "context": "उनके पीछे तुम भूल गए",
+            "noteContains": "ईमान वालों के जानबूझकर भुलाने की बात नहीं है"
+          },
+          "after": {
+            "ref": "23:110",
+            "word": 4,
+            "base": "उनकी वजह से तुम भूल गए",
+            "context": "उनका मज़ाक उड़ाते-उड़ाते तुम भूल गए",
+            "noteContains": "मज़ाक उड़ाने वाले ख़ुद अल्लाह को याद करना भूल गए"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-06-fresh-reread-2026-12-10/literal-cases.json": {
+      "sha256": "2fb736be10f7f2f382b1f7de4ef7620f7930faa67b04a390e5062703f06a2ecc",
+      "caseCount": 188,
+      "changes": [
+        {
+          "index": 12,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The published paragraph adds quotation boundaries. Only the surrounding anchor includes the opening quote; all three literal pieces, including the selected connector, and the canonical word are retained.",
+          "before": {
+            "ref": "4:155",
+            "word": 11,
+            "pieces": [
+              {
+                "anchor": "फिर उनके अपने वादे",
+                "text": "उनके"
+              },
+              {
+                "anchor": "और यह कहने की वजह से",
+                "text": "और यह कहने"
+              },
+              {
+                "anchor": "की वजह से कि हमारे दिल",
+                "text": "कि"
+              }
+            ]
+          },
+          "after": {
+            "ref": "4:155",
+            "word": 11,
+            "pieces": [
+              {
+                "anchor": "फिर उनके अपने वादे",
+                "text": "उनके"
+              },
+              {
+                "anchor": "और यह कहने की वजह से",
+                "text": "और यह कहने"
+              },
+              {
+                "anchor": "की वजह से कि “हमारे दिल",
+                "text": "कि"
+              }
+            ]
+          }
+        },
+        {
+          "index": 68,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The published paragraph adds quotation boundaries. Only the surrounding anchor includes the opening quote; all three literal pieces, including the selected connector, and the canonical word are retained.",
+          "before": {
+            "ref": "5:19",
+            "word": 12,
+            "pieces": [
+              {
+                "anchor": "ताकि तुम यह न कहो",
+                "text": "ताकि"
+              },
+              {
+                "anchor": "ताकि तुम यह न कहो",
+                "text": "यह न"
+              },
+              {
+                "anchor": "यह न कहो कि हमारे",
+                "text": "कि"
+              }
+            ]
+          },
+          "after": {
+            "ref": "5:19",
+            "word": 12,
+            "pieces": [
+              {
+                "anchor": "ताकि तुम यह न कहो",
+                "text": "ताकि"
+              },
+              {
+                "anchor": "ताकि तुम यह न कहो",
+                "text": "यह न"
+              },
+              {
+                "anchor": "यह न कहो कि “हमारे",
+                "text": "कि"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-14-fresh-reread-2026-12-09/literal-cases.json": {
+      "sha256": "e728e1c51b76fff7a6119b96374a83ad0f686e57726db9364d313c509fc9348b",
+      "caseCount": 107,
+      "changes": [
+        {
+          "index": 87,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The published reading names Satan. The entire clarified possessive retains primary Arabic owner 3 and shared owner 1. Preserve both pieces and exact all-and-only selection of word 1.",
+          "before": {
+            "ref": "16:99",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "बेशक जो लोग",
+                "text": "बेशक"
+              },
+              {
+                "anchor": "उसका ज़ोर",
+                "text": "उसका"
+              }
+            ]
+          },
+          "after": {
+            "ref": "16:99",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "बेशक जो लोग",
+                "text": "बेशक"
+              },
+              {
+                "anchor": "शैतान का ज़ोर",
+                "text": "शैतान का"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-19-fresh-reread-2026-12-09/native-text-cases.json": {
+      "sha256": "bc5859d4d6c87d77e533403067c6bceadfaad6177264df1e6f1af458dd8311a0",
+      "caseCount": 14,
+      "changes": [
+        {
+          "index": 12,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The published paragraph explicitly names Sulaiman and uses the corresponding respectful Hindi grammar. Retain the exact complete paragraph, punctuation, both widths and all reader states.",
+          "before": {
+            "ref": "27:19",
+            "text": "उसकी बात पर वह हँसते हुए मुस्कुराया और बोला, “मेरे रब, मुझे इस लायक़ बना कि तेरी उस नेमत का शुक्र करूँ जो तूने मुझे और मेरे माँ-बाप को दी है, और ऐसे नेक काम करूँ जिनसे तू ख़ुश हो। अपनी रहमत से मुझे अपने नेक बंदों में शामिल कर ले।”"
+          },
+          "after": {
+            "ref": "27:19",
+            "text": "उसकी बात पर सुलैमान हँसते हुए मुस्कुराए और बोले, “मेरे रब, मुझे इस लायक़ बना कि तेरी उस नेमत का शुक्र करूँ जो तूने मुझे और मेरे माँ-बाप को दी है, और ऐसे नेक काम करूँ जिनसे तू ख़ुश हो। अपनी रहमत से मुझे अपने नेक बंदों में शामिल कर ले।”"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-05-focused-audit-2026-12-05/meaning-cases.json": {
+      "sha256": "37da56e6c7e5fa561eb6c1ca2943afda4ecb13794662d5dcf79b65c5cf109bc0",
+      "caseCount": 71,
+      "changes": [
+        {
+          "index": 10,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 edition explicitly labels the contextual qualification as an interpretation and retains the literal base. Preserve numeric surah/ayah/word identity, exact visible context, both explanatory-note assertions and the unchanged forbidden-note array. This migrates a published expectation without changing the translation.",
+          "before": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "gloss": "और उन्हें मारो",
+            "noteContains": [
+              "हदीस में सख़्त मार से रोका गया है।",
+              "अगली आयत का मेल कराने वाला रास्ता भी पढ़ो।"
+            ],
+            "noteNotContains": []
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "gloss": "और उन्हें हल्के से मारो",
+            "noteContains": [
+              "यहाँ “मारो” का मतलब जान लेना नहीं है। “हल्के से” व्याख्या है। सहीह इंटरनेशनल के नोट 185 में सख़्ती और चोट पहुँचाने की मनाही है।",
+              "अगली आयत में सुलह का रास्ता है।"
+            ],
+            "noteNotContains": []
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-05-focused-audit-2026-12-05/literal-cases.json": {
+      "sha256": "f9785cdbd06c6e7c0885a89047539c6f4476b3440d276786378c30b322e3dd8b",
+      "caseCount": 113,
+      "changes": [
+        {
+          "index": 8,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 paragraph includes the contextual qualification within the same canonical word selection. Retain the single exact literal piece and all-and-only selected-character equality.",
+          "before": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "pieces": [
+              {
+                "anchor": "और उन्हें मारो",
+                "text": "और उन्हें मारो"
+              }
+            ]
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 34,
+            "word": 29,
+            "pieces": [
+              {
+                "anchor": "और उन्हें हल्के से मारो",
+                "text": "और उन्हें हल्के से मारो"
+              }
+            ]
+          }
+        },
+        {
+          "index": 105,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 paragraph marks the reported speech with quotation boundaries. Only the surrounding first anchor changes; the question fragment, both negative fragments, all three literal pieces and the canonical owner remain unchanged.",
+          "before": {
+            "surah": 4,
+            "ayah": 141,
+            "word": 19,
+            "pieces": [
+              {
+                "anchor": "कहते हैं, क्या हम तुम पर क़ाबू",
+                "text": "क्या"
+              },
+              {
+                "anchor": "क़ाबू नहीं रखते थे",
+                "text": "नहीं"
+              },
+              {
+                "anchor": "से नहीं बचाते थे",
+                "text": "नहीं"
+              }
+            ]
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 141,
+            "word": 19,
+            "pieces": [
+              {
+                "anchor": "कहते हैं, “क्या हम तुम पर क़ाबू",
+                "text": "क्या"
+              },
+              {
+                "anchor": "क़ाबू नहीं रखते थे",
+                "text": "नहीं"
+              },
+              {
+                "anchor": "से नहीं बचाते थे",
+                "text": "नहीं"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-05-10-rereview-2026-12-07/literal-cases.json": {
+      "sha256": "9150d358c0d53b0b55b84dd69cda29f6a3657575796a5c768e7ce996ef8eb0ed",
+      "caseCount": 145,
+      "changes": [
+        {
+          "index": 105,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading reorders giving before the list and clarifies which people reject it. Preserve the same canonical owners; regroup the still-exact two literal pieces of word 3 around the moved auxiliary and verb. The note still excludes the previously mentioned prophets.",
+          "before": {
+            "ref": "6:89",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "वही लोग हैं जिन्हें किताब",
+                "text": "जिन्हें"
+              },
+              {
+                "anchor": "दर्जा हमने दिया",
+                "text": "हमने दिया"
+              }
+            ]
+          },
+          "after": {
+            "ref": "6:89",
+            "word": 3,
+            "pieces": [
+              {
+                "anchor": "वही लोग हैं जिन्हें हमने किताब",
+                "text": "जिन्हें हमने"
+              },
+              {
+                "anchor": "दर्जा दिया",
+                "text": "दिया"
+              }
+            ]
+          }
+        },
+        {
+          "index": 143,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading explicitly names the people giving taunts, while retaining the same pronoun owner and both selected portions.",
+          "before": {
+            "ref": "9:79",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "अल्लाह उनका मज़ाक",
+                "text": "उनका"
+              },
+              {
+                "anchor": "मज़ाक उन्हीं पर लौटा देगा",
+                "text": "उन्हीं पर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "9:79",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "अल्लाह ताने देने वालों का मज़ाक",
+                "text": "ताने देने वालों का"
+              },
+              {
+                "anchor": "मज़ाक उन्हीं पर लौटा देगा",
+                "text": "उन्हीं पर"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-05-10-rereview-2026-12-07/reverse-cases.json": {
+      "sha256": "d801ed2238d8523403f62e568abda31d279ba25b02cbe6acffae72ec97cf1314",
+      "caseCount": 218,
+      "changes": [
+        {
+          "index": 154,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading reorders giving before the list and clarifies which people reject it. Preserve the same canonical owners; regroup the still-exact two literal pieces of word 3 around the moved auxiliary and verb. The note still excludes the previously mentioned prophets.",
+          "before": {
+            "ref": "6:89",
+            "word": 2,
+            "anchor": "वही लोग हैं जिन्हें किताब",
+            "text": "जिन्हें"
+          },
+          "after": {
+            "ref": "6:89",
+            "word": 2,
+            "anchor": "वही लोग हैं जिन्हें हमने किताब",
+            "text": "जिन्हें"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-06-07-fixes-2026-12-07/literal-cases.json": {
+      "sha256": "de96e662ae6a4757e94ef754bc7277455153b5d304e13a4fc03f678756be3ce3",
+      "caseCount": 27,
+      "changes": [
+        {
+          "index": 16,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading reorders giving before the list and clarifies which people reject it. Preserve the same canonical owners; regroup the still-exact two literal pieces of word 3 around the moved auxiliary and verb. The note still excludes the previously mentioned prophets.",
+          "before": {
+            "ref": "6:89",
+            "word": 10,
+            "pieces": [
+              {
+                "anchor": "ये इनकार करने वाले लोग",
+                "text": "ये इनकार करने वाले लोग"
+              }
+            ]
+          },
+          "after": {
+            "ref": "6:89",
+            "word": 10,
+            "pieces": [
+              {
+                "anchor": "ये लोग",
+                "text": "ये लोग"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-06-07-fixes-2026-12-07/note-cases.json": {
+      "sha256": "d7281d198273554095c910f1242188c8c6acd36013e47af8597134a0b7c519b5",
+      "caseCount": 71,
+      "changes": [
+        {
+          "index": 40,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading reorders giving before the list and clarifies which people reject it. Preserve the same canonical owners; regroup the still-exact two literal pieces of word 3 around the moved auxiliary and verb. The note still excludes the previously mentioned prophets.",
+          "before": {
+            "ref": "6:89",
+            "word": 10,
+            "base": "ये लोग",
+            "context": "ये इनकार करने वाले लोग",
+            "noteContains": "पहले बताए नबियों की बात नहीं"
+          },
+          "after": {
+            "ref": "6:89",
+            "word": 10,
+            "base": "ये लोग",
+            "context": "ये लोग",
+            "noteContains": "इससे पहले जिन नबियों का ज़िक्र है, उनकी ओर यह इशारा नहीं है"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-06-07-fixes-2026-12-07/reverse-cases.json": {
+      "sha256": "c598b8e3960330d0369ceb5cfda803f4dfdaf5584abdf5f852b96e965169ba3b",
+      "caseCount": 21,
+      "changes": [
+        {
+          "index": 9,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading reorders giving before the list and clarifies which people reject it. Preserve the same canonical owners; regroup the still-exact two literal pieces of word 3 around the moved auxiliary and verb. The note still excludes the previously mentioned prophets.",
+          "before": {
+            "ref": "6:89",
+            "word": 10,
+            "anchor": "ये इनकार करने वाले लोग",
+            "text": "इनकार करने वाले"
+          },
+          "after": {
+            "ref": "6:89",
+            "word": 10,
+            "anchor": "अगर ये लोग इन बातों",
+            "text": "ये लोग"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-11-word-review-2026-12-07/note-cases.json": {
+      "sha256": "1b5f22662e0dc8eed9a6fb94ec7a5aa1bec2a4c68a38ea7142e63f6897129a48",
+      "caseCount": 181,
+      "changes": [
+        {
+          "index": 86,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The accepted edition makes the reply to Pharaoh's declaration explicit and records the literal base as now. Preserve separate exact base, context and explanatory-note assertions on the same Arabic word.",
+          "before": {
+            "ref": "10:91",
+            "word": 1,
+            "base": "क्या अब",
+            "context": "अब",
+            "noteContains": "पिछली आयत"
+          },
+          "after": {
+            "ref": "10:91",
+            "word": 1,
+            "base": "अब",
+            "context": "अब ईमान लाता है?",
+            "noteContains": "फ़िरऔन के डूबते वक़्त ईमान लाने के दावे का जवाब"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-12-deep-review-2026-12-08/note-cases.json": {
+      "sha256": "94989520ad95b4997a001fc765135755c497db4282e63b9e4d794847ba0ae765",
+      "caseCount": 169,
+      "changes": [
+        {
+          "index": 26,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The accepted edition makes the previously promised rescue qualification explicit. Preserve the original household word, its literal base and the explanation tied to 11:40 and 11:45.",
+          "before": {
+            "ref": "11:46",
+            "word": 6,
+            "base": "तुम्हारे घर वाले",
+            "context": "तुम्हारे घर वालों",
+            "noteContains": "बचाए जाने के वादे"
+          },
+          "after": {
+            "ref": "11:46",
+            "word": 6,
+            "base": "तुम्हारे घर वाले",
+            "context": "तुम्हारे उन घर वालों … जिन्हें बचाने का वादा था",
+            "noteContains": "नूह के घर वालों में से किसे बचाने का वादा था"
+          }
+        },
+        {
+          "index": 88,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published context explicitly names Yusuf as the object of the woman's love. The literal base and the existing explanatory note remain unchanged.",
+          "before": {
+            "ref": "12:30",
+            "word": 13,
+            "base": "मुहब्बत",
+            "context": "उसकी मुहब्बत",
+            "noteContains": "उस औरत की मुहब्बत"
+          },
+          "after": {
+            "ref": "12:30",
+            "word": 13,
+            "base": "मुहब्बत",
+            "context": "यूसुफ़ की मुहब्बत",
+            "noteContains": "उस औरत की मुहब्बत"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-13-deep-review-2026-12-08/literal-cases.json": {
+      "sha256": "c9118fb20290b7bbad6e295d1859c754dab8b995431ce012b12df6bafbd38228",
+      "caseCount": 495,
+      "changes": [
+        {
+          "index": 31,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published sentence specifies the next visit and changes the Hindi case ending. Retain complete selection of the same grain-supply word and the single exact piece.",
+          "before": {
+            "ref": "12:63",
+            "word": 9,
+            "pieces": [
+              {
+                "anchor": "अनाज देना",
+                "text": "अनाज देना"
+              }
+            ]
+          },
+          "after": {
+            "ref": "12:63",
+            "word": 9,
+            "pieces": [
+              {
+                "anchor": "अनाज देने से",
+                "text": "अनाज देने से"
+              }
+            ]
+          }
+        },
+        {
+          "index": 223,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading states equality in Allah's knowledge explicitly. Preserve the same canonical equality word, full literal selection, precise reverse fragment and separate base/context/note checks.",
+          "before": {
+            "ref": "13:10",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "सब बराबर हैं",
+                "text": "सब बराबर हैं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "13:10",
+            "word": 1,
+            "pieces": [
+              {
+                "anchor": "अल्लाह के लिए सब जानना एक बराबर है",
+                "text": "अल्लाह के लिए सब जानना एक बराबर है"
+              }
+            ]
+          }
+        },
+        {
+          "index": 473,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This case was appended by the immutable Para 13 fresh successor contract and remains at its effective index. The accepted 1.3.100 paragraph identifies the disputing people, preserving primary owner 13 and shared owner 14 for the entire subject. Retain the one/two-piece counts, the predicate piece where present and exact all-and-only character coverage.",
+          "before": {
+            "ref": "13:13",
+            "word": 13,
+            "pieces": [
+              {
+                "anchor": "वे अल्लाह के बारे में",
+                "text": "वे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 13,
+            "pieces": [
+              {
+                "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+                "text": "फिर भी ये लोग"
+              }
+            ]
+          }
+        },
+        {
+          "index": 474,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This case was appended by the immutable Para 13 fresh successor contract and remains at its effective index. The accepted 1.3.100 paragraph identifies the disputing people, preserving primary owner 13 and shared owner 14 for the entire subject. Retain the one/two-piece counts, the predicate piece where present and exact all-and-only character coverage.",
+          "before": {
+            "ref": "13:13",
+            "word": 14,
+            "pieces": [
+              {
+                "anchor": "वे अल्लाह के बारे में",
+                "text": "वे"
+              },
+              {
+                "anchor": "के बारे में झगड़ते हैं",
+                "text": "झगड़ते हैं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 14,
+            "pieces": [
+              {
+                "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+                "text": "फिर भी ये लोग"
+              },
+              {
+                "anchor": "के बारे में झगड़ते हैं",
+                "text": "झगड़ते हैं"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-13-deep-review-2026-12-08/note-cases.json": {
+      "sha256": "bd24d8d843325d34a762765731f80118af9396836555046571fd0b52f20f8101",
+      "caseCount": 395,
+      "changes": [
+        {
+          "index": 117,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading states equality in Allah's knowledge explicitly. Preserve the same canonical equality word, full literal selection, precise reverse fragment and separate base/context/note checks.",
+          "before": {
+            "ref": "13:10",
+            "word": 1,
+            "base": "बराबर / समान",
+            "context": "सब बराबर हैं",
+            "noteContains": "नैतिक रूप से"
+          },
+          "after": {
+            "ref": "13:10",
+            "word": 1,
+            "base": "बराबर",
+            "context": "अल्लाह के लिए सब जानना एक बराबर है",
+            "noteContains": "अल्लाह खुली और छिपी दोनों बातें जानता है। यहाँ बराबरी इसी लिहाज़ से है"
+          }
+        },
+        {
+          "index": 183,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading names the people disputing, distinct from the angels in the earlier clause. Retain the original pronoun word, literal base and explanatory note assertion.",
+          "before": {
+            "ref": "13:13",
+            "word": 13,
+            "base": "और वे / जबकि वे",
+            "context": "वे",
+            "noteContains": "साथ चल रही हालत"
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 13,
+            "base": "और वे / जबकि वे",
+            "context": "फिर भी ये लोग",
+            "noteContains": "उन लोगों की बात है जो अल्लाह के बारे में झगड़ते हैं"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-13-deep-review-2026-12-08/reverse-cases.json": {
+      "sha256": "b0c58c44d56f7f4ac5d6c79a635525890a2aa96902ca1b0cbca67faf8c7121a2",
+      "caseCount": 401,
+      "changes": [
+        {
+          "index": 163,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading states equality in Allah's knowledge explicitly. Preserve the same canonical equality word, full literal selection, precise reverse fragment and separate base/context/note checks.",
+          "before": {
+            "ref": "13:10",
+            "word": 1,
+            "anchor": "सब बराबर हैं",
+            "text": "बराबर"
+          },
+          "after": {
+            "ref": "13:10",
+            "word": 1,
+            "anchor": "अल्लाह के लिए सब जानना एक बराबर है",
+            "text": "बराबर"
+          }
+        },
+        {
+          "index": 368,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This reverse case was appended by the immutable Para 13 successor contract. The accepted 1.3.100 paragraph expands the same subject to identify the disputing people. Touch the complete published subject while retaining its exact primary Arabic owner 13, the effective case position and every reverse assertion.",
+          "before": {
+            "ref": "13:13",
+            "word": 13,
+            "anchor": "वे अल्लाह के बारे में",
+            "text": "वे"
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 13,
+            "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+            "text": "फिर भी ये लोग"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-16-precision-review-2026-12-08/literal-cases.json": {
+      "sha256": "554d3a7f7e9074826fe6f1c6348b1cef5321196615994fa5c4a09f79fb6a4272",
+      "caseCount": 424,
+      "changes": [
+        {
+          "index": 71,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names Yajuj and Majuj. Its full subject remains primary owner 2 and shared owners 4 and 6; retain both literal pieces and exact reverse primary ownership.",
+          "before": {
+            "ref": "18:97",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "वे उस पर",
+                "text": "वे"
+              },
+              {
+                "anchor": "उस पर चढ़",
+                "text": "उस पर चढ़"
+              }
+            ]
+          },
+          "after": {
+            "ref": "18:97",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "याजूज और माजूज उस पर",
+                "text": "याजूज और माजूज"
+              },
+              {
+                "anchor": "उस पर चढ़",
+                "text": "उस पर चढ़"
+              }
+            ]
+          }
+        },
+        {
+          "index": 129,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names Yajuj and Majuj. Its full subject remains primary owner 2 and shared owners 4 and 6; retain both literal pieces and exact reverse primary ownership.",
+          "before": {
+            "ref": "18:97",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "वे उस पर",
+                "text": "वे"
+              },
+              {
+                "anchor": "कर सके",
+                "text": "कर सके"
+              }
+            ]
+          },
+          "after": {
+            "ref": "18:97",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "याजूज और माजूज उस पर",
+                "text": "याजूज और माजूज"
+              },
+              {
+                "anchor": "कर सके",
+                "text": "कर सके"
+              }
+            ]
+          }
+        },
+        {
+          "index": 348,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph expresses punitive abandonment explicitly. Retain word 8 and its literal base; the new explanatory-note assertion still rejects the meaning that Allah forgets.",
+          "before": {
+            "ref": "20:126",
+            "word": 8,
+            "pieces": [
+              {
+                "anchor": "तुम भुला दिए जाओगे",
+                "text": "तुम भुला दिए जाओगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "20:126",
+            "word": 8,
+            "pieces": [
+              {
+                "anchor": "तुम्हें अनदेखा छोड़ दिया जाएगा",
+                "text": "तुम्हें अनदेखा छोड़ दिया जाएगा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 184,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.100 edition expands the subject to identify the beings whom they worshipped. The entire subject retains primary Arabic owner 2 and shared owner 4. The old anchor still occurs inside the expanded text, so retain exact all-and-only character coverage by including the complete published subject. All other pieces and the two/three-piece counts remain unchanged.",
+          "before": {
+            "ref": "19:82",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "वे उनकी पूजा",
+                "text": "वे"
+              },
+              {
+                "anchor": "नकार देंगे और",
+                "text": "नकार देंगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "19:82",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "जिन्हें वे पूजते थे, वे उनकी पूजा",
+                "text": "जिन्हें वे पूजते थे, वे"
+              },
+              {
+                "anchor": "नकार देंगे और",
+                "text": "नकार देंगे"
+              }
+            ]
+          }
+        },
+        {
+          "index": 252,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.100 edition expands the subject to identify the beings whom they worshipped. The entire subject retains primary Arabic owner 2 and shared owner 4. The old anchor still occurs inside the expanded text, so retain exact all-and-only character coverage by including the complete published subject. All other pieces and the two/three-piece counts remain unchanged.",
+          "before": {
+            "ref": "19:82",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "वे उनकी पूजा",
+                "text": "वे"
+              },
+              {
+                "anchor": "देंगे और उनके",
+                "text": "और"
+              },
+              {
+                "anchor": "बन जाएँगे",
+                "text": "बन जाएँगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "19:82",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "जिन्हें वे पूजते थे, वे उनकी पूजा",
+                "text": "जिन्हें वे पूजते थे, वे"
+              },
+              {
+                "anchor": "देंगे और उनके",
+                "text": "और"
+              },
+              {
+                "anchor": "बन जाएँगे",
+                "text": "बन जाएँगे"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-16-precision-review-2026-12-08/note-cases.json": {
+      "sha256": "fbbddaae24b12d5a9e62a52ccd6a1ac9dd3cd4b101265790d89517d4b2fe74b5",
+      "caseCount": 351,
+      "changes": [
+        {
+          "index": 69,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names Yajuj and Majuj. Its full subject remains primary owner 2 and shared owners 4 and 6; retain both literal pieces and exact reverse primary ownership.",
+          "before": {
+            "ref": "18:97",
+            "word": 2,
+            "base": "वे कर सके",
+            "context": "वे … सके",
+            "noteContains": "क्षमता न होने"
+          },
+          "after": {
+            "ref": "18:97",
+            "word": 2,
+            "base": "वे कर सके",
+            "context": "याजूज और माजूज … सके",
+            "noteContains": "याजूज और माजूज उस दीवार को पार नहीं कर सके"
+          }
+        },
+        {
+          "index": 127,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading identifies the beings whom they worshipped. Keep the same predicate word and literal base, with the accepted complete context and explanatory note.",
+          "before": {
+            "ref": "19:82",
+            "word": 2,
+            "base": "वे इनकार करेंगे",
+            "context": "वे नकार देंगे",
+            "noteContains": "पिछली आयत में"
+          },
+          "after": {
+            "ref": "19:82",
+            "word": 2,
+            "base": "वे इनकार करेंगे",
+            "context": "जिन्हें वे पूजते थे, वे नकार देंगे",
+            "noteContains": "जिनसे उन्होंने सहारे की उम्मीद की थी, वही उनकी पूजा को नकार देंगे"
+          }
+        },
+        {
+          "index": 270,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph expresses punitive abandonment explicitly. Retain word 8 and its literal base; the new explanatory-note assertion still rejects the meaning that Allah forgets.",
+          "before": {
+            "ref": "20:126",
+            "word": 8,
+            "base": "तुम भुला दिए जाओगे",
+            "context": "तुम्हें अनदेखा छोड़ दिया जाएगा",
+            "noteContains": "ज्ञान खोने"
+          },
+          "after": {
+            "ref": "20:126",
+            "word": 8,
+            "base": "तुम भुला दिए जाओगे",
+            "context": "तुम्हें अनदेखा छोड़ दिया जाएगा",
+            "noteContains": "अल्लाह के भूल जाने की बात नहीं है"
+          }
+        },
+        {
+          "index": 297,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published context names Pharaoh and his army as those overtaken by the sea. Keep the same Arabic predicate and literal base, with the accepted explanatory note.",
+          "before": {
+            "ref": "20:78",
+            "word": 8,
+            "base": "उसने उन्हें ढक लिया",
+            "context": "उन पर आया",
+            "noteContains": "ढकने की क्रिया दोहराकर"
+          },
+          "after": {
+            "ref": "20:78",
+            "word": 8,
+            "base": "उसने उन्हें ढक लिया",
+            "context": "फ़िरऔन और उसकी सेना पर आया",
+            "noteContains": "समुद्र ने पीछा करने वालों को ढक लिया"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-16-precision-review-2026-12-08/reverse-cases.json": {
+      "sha256": "e0661692c5946b51c9937fb4fadd900e4aac6d763dd2684439bb936ffb44b23d",
+      "caseCount": 450,
+      "changes": [
+        {
+          "index": 118,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names Yajuj and Majuj. Its full subject remains primary owner 2 and shared owners 4 and 6; retain both literal pieces and exact reverse primary ownership.",
+          "before": {
+            "ref": "18:97",
+            "word": 2,
+            "anchor": "वे उस पर",
+            "text": "वे"
+          },
+          "after": {
+            "ref": "18:97",
+            "word": 2,
+            "anchor": "याजूज और माजूज उस पर",
+            "text": "याजूज और माजूज"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-deep-review-2026-12-08/literal-cases.json": {
+      "sha256": "e6d9a5d2c49556cfd06946ed4e330a9e242ee04d1375f469074db4cc248938dc",
+      "caseCount": 157,
+      "changes": [
+        {
+          "index": 15,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading spells out two living creatures, one pair. Keep separate canonical owners 17 and 18, exact selected Hindi including the published explanatory connector, the number-two base, and independent reverse/context/note checks.",
+          "before": {
+            "ref": "23:27",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "दो-दो जोड़ीदार",
+                "text": "जोड़ीदार"
+              }
+            ]
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 17,
+            "pieces": [
+              {
+                "anchor": "दो जीव, यानी एक जोड़ा",
+                "text": "एक जोड़ा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 16,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading spells out two living creatures, one pair. Keep separate canonical owners 17 and 18, exact selected Hindi including the published explanatory connector, the number-two base, and independent reverse/context/note checks.",
+          "before": {
+            "ref": "23:27",
+            "word": 18,
+            "pieces": [
+              {
+                "anchor": "दो-दो जोड़ीदार",
+                "text": "दो-दो"
+              }
+            ]
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 18,
+            "pieces": [
+              {
+                "anchor": "दो जीव, यानी एक जोड़ा",
+                "text": "दो जीव, यानी"
+              }
+            ]
+          }
+        },
+        {
+          "index": 143,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names the accusers. Keep primary owner 4 and shared owners 5 and 6 for the complete possessive, the original literal piece counts and exact reverse ownership.",
+          "before": {
+            "ref": "24:24",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उनकी ज़बानें",
+                "text": "उनकी ज़बानें"
+              }
+            ]
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "उन इल्ज़ाम लगाने वालों की ज़बानें",
+                "text": "उन इल्ज़ाम लगाने वालों की ज़बानें"
+              }
+            ]
+          }
+        },
+        {
+          "index": 144,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names the accusers. Keep primary owner 4 and shared owners 5 and 6 for the complete possessive, the original literal piece counts and exact reverse ownership.",
+          "before": {
+            "ref": "24:24",
+            "word": 5,
+            "pieces": [
+              {
+                "anchor": "उनकी ज़बानें",
+                "text": "उनकी"
+              },
+              {
+                "anchor": "ज़बानें, हाथ और पैर",
+                "text": "हाथ"
+              }
+            ]
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 5,
+            "pieces": [
+              {
+                "anchor": "उन इल्ज़ाम लगाने वालों की ज़बानें",
+                "text": "उन इल्ज़ाम लगाने वालों की"
+              },
+              {
+                "anchor": "ज़बानें, हाथ और पैर",
+                "text": "हाथ"
+              }
+            ]
+          }
+        },
+        {
+          "index": 145,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names the accusers. Keep primary owner 4 and shared owners 5 and 6 for the complete possessive, the original literal piece counts and exact reverse ownership.",
+          "before": {
+            "ref": "24:24",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उनकी ज़बानें",
+                "text": "उनकी"
+              },
+              {
+                "anchor": "हाथ और पैर",
+                "text": "और पैर"
+              }
+            ]
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उन इल्ज़ाम लगाने वालों की ज़बानें",
+                "text": "उन इल्ज़ाम लगाने वालों की"
+              },
+              {
+                "anchor": "हाथ और पैर",
+                "text": "और पैर"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-deep-review-2026-12-08/note-cases.json": {
+      "sha256": "ee9683f2163ae5e8b6c3519f7f8b220c9cac70a952ce7cd5aaad004517e520b4",
+      "caseCount": 205,
+      "changes": [
+        {
+          "index": 16,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading spells out two living creatures, one pair. Keep separate canonical owners 17 and 18, exact selected Hindi including the published explanatory connector, the number-two base, and independent reverse/context/note checks.",
+          "before": {
+            "ref": "23:27",
+            "word": 17,
+            "base": "दो जोड़ीदार / जोड़े के दो सदस्य",
+            "context": "जोड़ीदार",
+            "noteContains": "हर क़िस्म का एक जोड़ा"
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 17,
+            "base": "दो जोड़ीदार / जोड़े के दो सदस्य",
+            "context": "एक जोड़ा",
+            "noteContains": "हर क़िस्म के दो जीव मिलकर एक जोड़ा बनाते हैं"
+          }
+        },
+        {
+          "index": 17,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading spells out two living creatures, one pair. Keep separate canonical owners 17 and 18, exact selected Hindi including the published explanatory connector, the number-two base, and independent reverse/context/note checks.",
+          "before": {
+            "ref": "23:27",
+            "word": 18,
+            "base": "दो",
+            "context": "दो-दो",
+            "noteContains": "दो अलग जोड़े नहीं"
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 18,
+            "base": "दो",
+            "context": "दो जीव",
+            "noteContains": "दो की गिनती जोड़े के दोनों सदस्यों की है"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-18-deep-review-2026-12-08/reverse-cases.json": {
+      "sha256": "6cdbcc897afa1df1a1f8172d75e9beb33092fbdfa63412b61f813995c346100d",
+      "caseCount": 171,
+      "changes": [
+        {
+          "index": 21,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading spells out two living creatures, one pair. Keep separate canonical owners 17 and 18, exact selected Hindi including the published explanatory connector, the number-two base, and independent reverse/context/note checks.",
+          "before": {
+            "ref": "23:27",
+            "word": 18,
+            "anchor": "दो-दो जोड़ीदार",
+            "text": "दो-दो"
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 18,
+            "anchor": "दो जीव, यानी एक जोड़ा",
+            "text": "दो जीव"
+          }
+        },
+        {
+          "index": 22,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published reading spells out two living creatures, one pair. Keep separate canonical owners 17 and 18, exact selected Hindi including the published explanatory connector, the number-two base, and independent reverse/context/note checks.",
+          "before": {
+            "ref": "23:27",
+            "word": 17,
+            "anchor": "दो-दो जोड़ीदार",
+            "text": "जोड़ीदार"
+          },
+          "after": {
+            "ref": "23:27",
+            "word": 17,
+            "anchor": "दो जीव, यानी एक जोड़ा",
+            "text": "एक जोड़ा"
+          }
+        },
+        {
+          "index": 155,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact published source-vault/runtime delta at e96c19a8e527bb740a34b376c418209961ab1cd8; historical expectation attested in its parent. Earlier native successor contracts do not change this row.",
+          "reason": "The published paragraph names the accusers. Keep primary owner 4 and shared owners 5 and 6 for the complete possessive, the original literal piece counts and exact reverse ownership.",
+          "before": {
+            "ref": "24:24",
+            "word": 4,
+            "anchor": "उनकी ज़बानें",
+            "text": "उनकी"
+          },
+          "after": {
+            "ref": "24:24",
+            "word": 4,
+            "anchor": "उन इल्ज़ाम लगाने वालों की ज़बानें",
+            "text": "उन इल्ज़ाम लगाने वालों की"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-06-focused-audit-2026-12-05/literal-cases.json": {
+      "sha256": "bf46a8495262b61e34467a53b3f3a7810be4205c83b39de82e8f809dd62a4de4",
+      "caseCount": 118,
+      "changes": [
+        {
+          "index": 0,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 paragraph marks the reported claim with an opening quotation. Preserve the exact whole selection, its single piece and numeric canonical coordinates; only the published punctuation changes.",
+          "before": {
+            "surah": 4,
+            "ayah": 157,
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "कि सचमुच हमने",
+                "text": "कि सचमुच हमने"
+              }
+            ]
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 157,
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "कि “सचमुच हमने",
+                "text": "कि “सचमुच हमने"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-01-word-review-2026-12-10/literal-cases.json": {
+      "sha256": "39c2c6c3410a05fc954a5a05a9c71ba902f40bed4f782722f494beca5053d9fd",
+      "caseCount": 201,
+      "changes": [
+        {
+          "index": 4,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 edition uses the clearer Hindi phrase for the same Fatiha source word. Retain its separate possessive piece, both literal pieces, exact canonical owner 6 and all-and-only selected-character equality in the separate complete Para 1 native stage.",
+          "before": {
+            "ref": "1:7",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उनका नहीं",
+                "text": "उनका"
+              },
+              {
+                "anchor": "ग़ज़ब हुआ",
+                "text": "ग़ज़ब हुआ"
+              }
+            ]
+          },
+          "after": {
+            "ref": "1:7",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उनका नहीं",
+                "text": "उनका"
+              },
+              {
+                "anchor": "सख़्त नाराज़गी हुई",
+                "text": "सख़्त नाराज़गी हुई"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-13-deep-review-2026-12-08/shared-cases.json": {
+      "sha256": "635491ca0579ad96bb26da650d6e07644d0ab21b0e45f73d728d89e4c81e75c3",
+      "caseCount": 77,
+      "changes": [
+        {
+          "index": 65,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This shared-owner case was appended by the immutable Para 13 successor contract. The accepted 1.3.100 paragraph expands the same subject, retaining primary owner 13 and exactly the original owners 13 and 14. Retain the original grammar reason and complete character-to-owner-map assertion; only the published subject anchor and selected text change.",
+          "before": {
+            "ref": "13:13",
+            "primary": 13,
+            "owners": [
+              13,
+              14
+            ],
+            "anchor": "वे अल्लाह के बारे में",
+            "text": "वे",
+            "reason": "Wahum and finite yujadilun have the same personal subject, one written Hindi ve; disputing predicate stays14."
+          },
+          "after": {
+            "ref": "13:13",
+            "primary": 13,
+            "owners": [
+              13,
+              14
+            ],
+            "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+            "text": "फिर भी ये लोग",
+            "reason": "Wahum and finite yujadilun have the same personal subject, one written Hindi ve; disputing predicate stays14."
+          }
+        }
+      ]
+    }
+  }
+}

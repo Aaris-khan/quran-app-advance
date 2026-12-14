@@ -53,6 +53,8 @@ final class FederatedSearch {
         final List<SearchEngine.Response> responses=new ArrayList<>();
         /** Live voice is intentionally bounded; ordinary typed search has no voice cap. */
         boolean limited;
+        /** A cold preview covers original Arabic only; full multilingual search still follows. */
+        boolean provisional;
     }
     static final class HadithLane {
         final LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
@@ -93,14 +95,25 @@ final class FederatedSearch {
     /** Exact coordinates use the source store without waiting for a full-text index build. */
     static QuranLane quran(ContentStore content,Supplier<SearchEngine> engine,List<String> queries,int scope,
                            boolean liveVoice,CancellationSignal signal) {
+        return quran(content,engine,queries,scope,liveVoice,signal,false);
+    }
+    static QuranLane quranSourcePreview(ContentStore content,Supplier<SearchEngine> engine,List<String> queries,int scope,
+                                        boolean liveVoice,CancellationSignal signal) {
+        return quran(content,engine,queries,scope,liveVoice,signal,true);
+    }
+    private static QuranLane quran(ContentStore content,Supplier<SearchEngine> engine,List<String> queries,int scope,
+                                   boolean liveVoice,CancellationSignal signal,boolean sourcePreview) {
         QuranLane lane=new QuranLane();
+        lane.provisional=sourcePreview;
         List<String> inputs=queries(null,queries);
         for(int i=0;i<inputs.size();i++) {
             cancelled(signal); UnifiedQuery intent=UnifiedQuery.parse(inputs.get(i),scope);
             if(!intent.quran)continue;
             QuranReference reference=intent.quranReference;
+            if(sourcePreview&&!reference.isReference()&&!Arabic.hasArabic(intent.quranText))continue;
             SearchEngine.Response response=content!=null&&reference.isReference()
                 ?SearchEngine.reference(inputs.get(i),reference.isValid()?content.ayah(reference.ayahId()):null)
+                :sourcePreview?engine.get().searchRecitation(intent.quranText,liveVoice?201:6236)
                 :engine.get().search(reference.isReference()?inputs.get(i):intent.quranText,liveVoice?201:6236);
             cancelled(signal);lane.responses.add(response);
             int count=liveVoice?Math.min(200,response.results.size()):response.results.size();
@@ -140,6 +153,14 @@ final class FederatedSearch {
     static boolean referencesOnly(List<String> queries,int scope){
         for(String query:queries){UnifiedQuery intent=UnifiedQuery.parse(query,scope);if(intent.quran&&!intent.quranReference.isReference())return false;}
         return true;
+    }
+    static boolean canPreviewQuranSources(List<String> queries,int scope){
+        for(String query:queries){
+            UnifiedQuery intent=UnifiedQuery.parse(query,scope);
+            if(intent.quran&&(intent.quranReference.isValid()
+                    ||!intent.quranReference.isReference()&&Arabic.hasArabic(intent.quranText)))return true;
+        }
+        return false;
     }
     static HadithLane hadith(HadithStore store,List<String> queries,int scope,CancellationSignal signal) {
         if(signal==null)signal=new CancellationSignal();

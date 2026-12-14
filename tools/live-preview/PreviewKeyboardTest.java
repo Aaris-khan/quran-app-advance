@@ -12,8 +12,13 @@ import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.AttributedString;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Test;
@@ -45,7 +50,27 @@ public final class PreviewKeyboardTest {
         ShadowChoreographer.setPaused(true);ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
         Choreographer.getInstance().postFrameCallback(pulse);
     }
-    @After public void stopFrames(){Choreographer.getInstance().removeFrameCallback(pulse);}
+    @After public void stopFrames()throws Exception{
+        Choreographer.getInstance().removeFrameCallback(pulse);
+        QuranApp owned=(QuranApp)RuntimeEnvironment.getApplication();
+        owned.main.removeCallbacksAndMessages(null);
+        List<ExecutorService> workers=new ArrayList<>();
+        for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+            field.setAccessible(true);ExecutorService worker=(ExecutorService)field.get(owned);
+            if(worker!=null){workers.add(worker);worker.shutdownNow();}
+        }
+        for(ExecutorService worker:workers)assertTrue("Test-owned source worker stopped",worker.awaitTermination(15,TimeUnit.SECONDS));
+        if(owned.audio!=null)owned.audio.close();
+        if(owned.hadith!=null)owned.hadith.close();
+        if(owned.translations!=null)owned.translations.close();
+        if(owned.content!=null)owned.content.close();
+        if(owned.learning!=null)owned.learning.close();
+        owned.search=null;owned.main.removeCallbacksAndMessages(null);
+        // This isolated test owns the copied packs; repository assets and live preview stay untouched.
+        if(Files.exists(owned.getFilesDir().toPath()))try(java.util.stream.Stream<Path> paths=Files.walk(owned.getFilesDir().toPath())){
+            for(Path path:(Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
+        }
+    }
 
     @Test public void referenceModifiersUnicodeImeAndClipboardReachActualSearchField() throws Exception {
         QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();

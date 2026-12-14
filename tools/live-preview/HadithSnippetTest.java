@@ -17,13 +17,16 @@ import com.aaris.quran.core.SourceText;
 import com.aaris.quran.core.TextMatch;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.junit.Test;
@@ -46,22 +49,26 @@ import org.robolectric.annotation.LooperMode;
 public final class HadithSnippetTest {
     private static final String QUERY="الأعمال بالنيات";
 
-    @After public void closeTestApplication() throws Exception {
-        if(!(RuntimeEnvironment.getApplication() instanceof QuranApp))return;
-        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
-        app.main.removeCallbacksAndMessages(null);
+    @After public void closeTestApplication()throws Exception{
+        android.app.Application application=RuntimeEnvironment.getApplication();
+        // Some source-string-only cases deliberately use a plain Application.
+        if(!(application instanceof QuranApp))return;
+        QuranApp owned=(QuranApp)application;
+        owned.main.removeCallbacksAndMessages(null);
+        List<ExecutorService> workers=new ArrayList<>();
         for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
-            field.setAccessible(true);((ExecutorService)field.get(app)).shutdownNow();
+            field.setAccessible(true);ExecutorService worker=(ExecutorService)field.get(owned);
+            if(worker!=null){workers.add(worker);worker.shutdownNow();}
         }
-        for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
-            field.setAccessible(true);assertTrue("Test-owned worker stopped: "+field.getName(),((ExecutorService)field.get(app)).awaitTermination(15,TimeUnit.SECONDS));
-        }
-        if(app.audio!=null)app.audio.close();
-        if(app.hadith!=null)app.hadith.close();if(app.translations!=null)app.translations.close();
-        if(app.content!=null)app.content.close();if(app.learning!=null)app.learning.close();app.search=null;
-        // Each isolated Application owns its copied pack and native SQLite handles.
-        try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.walk(app.getFilesDir().toPath())){
-            for(java.nio.file.Path path:(Iterable<java.nio.file.Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)java.nio.file.Files.deleteIfExists(path);
+        for(ExecutorService worker:workers)assertTrue("Test-owned source worker stopped",worker.awaitTermination(15,TimeUnit.SECONDS));
+        if(owned.audio!=null)owned.audio.close();
+        if(owned.hadith!=null)owned.hadith.close();
+        if(owned.translations!=null)owned.translations.close();
+        if(owned.content!=null)owned.content.close();
+        if(owned.learning!=null)owned.learning.close();
+        owned.search=null;owned.main.removeCallbacksAndMessages(null);
+        if(Files.exists(owned.getFilesDir().toPath()))try(java.util.stream.Stream<Path> paths=Files.walk(owned.getFilesDir().toPath())){
+            for(Path path:(Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
         }
     }
 

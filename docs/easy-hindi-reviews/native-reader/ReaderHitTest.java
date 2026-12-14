@@ -1482,7 +1482,9 @@ public class ReaderHitTest {
                 }
             }
             assertEquals(5101,count);
-            assertEquals("27 negations and one explicit after-what source phrase",28,spans.size());
+            // Edition 1.3.99 (e3e3aff) adds sixteen reviewed phrase scopes to
+            // the existing twenty-seven; the joined source key at 2:181 is unchanged.
+            assertEquals("43 reviewed Hindi source phrases and the joined 2:181 phrase",44,spans.size());
             ContentStore.Word negative = content.word("Q:2:190:W:11");
             ContentStore.Word verb = content.word("Q:2:190:W:12");
             assertEquals("नहीं",negative.gloss("hi"));
@@ -1505,7 +1507,7 @@ public class ReaderHitTest {
                 assertTrue("A missing individual English gloss must not crash related-context lookup",content.related(member).isEmpty());
             }
             assertEquals("उसने उसे सुना",content.word("Q:2:181:W:5").gloss("hi"));
-            System.out.println("Verified 5,101 authored Hindi word meanings, 28 explicitly scoped Hindi source phrases, source typo preservation, and 2:181 details without shifted identities.");
+            System.out.println("Verified 5,101 authored Hindi word meanings, 44 explicitly scoped Hindi source phrases, source typo preservation, and 2:181 details without shifted identities.");
         }
     }
 
@@ -2434,6 +2436,7 @@ public class ReaderHitTest {
         Path path = REPO.resolve("docs/easy-hindi-reviews/juz-05-focused-audit-2026-12-05/" + name);
         JSONArray cases = new JSONArray(Files.readString(path));
         cases = applyParaFiveFixtureTransitions(REPO.relativize(path), Files.readAllBytes(path), cases);
+        cases = applyClarityCases(REPO.relativize(path), Files.readAllBytes(path), cases);
         assertTrue("Independent Para 5 cases must not be empty: " + name, cases.length() > 0);
         for (int i = 0; i < cases.length(); i++) {
             JSONObject value = cases.getJSONObject(i);
@@ -3225,7 +3228,8 @@ public class ReaderHitTest {
                 o(6, 143, 17, p("के पेट")), o(6, 144, 13, p("पल रहे हैं")),
                 o(6, 151, 39, p("सीख उसने तुम्हें दी है")),
                 o(6, 157, 5, p("उतरती")), o(6, 157, 6, p("हम पर")),
-                o(6, 164, 11, p("जो कमाता है")), o(6, 164, 12, p("हर इंसान", "हर")),
+                // Published 1.3.99 clarifies the wrongdoing; the Arabic owner is unchanged.
+                o(6, 164, 11, p("जो गुनाह करता है")), o(6, 164, 12, p("हर इंसान", "हर")),
                 o(6, 164, 13, p("हर इंसान", "इंसान")), o(6, 164, 14, p("उसी")),
                 o(7, 5, 3, p("उनकी पुकार")), o(7, 5, 9, p("उन्होंने कहा")),
                 o(7, 12, 2, p("किस बात ने")), o(7, 43, 33, p("तुम्हें इसका वारिस बनाया गया है")),
@@ -9290,7 +9294,7 @@ public class ReaderHitTest {
         JSONArray rows = new JSONArray(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
         rows = applyParaFiveFixtureTransitions(relative, bytes, rows);
         if (directory.equals("juz-13-deep-review-2026-12-08")) {
-            return paraThirteenFreshCases(file, bytes, rows);
+            return applyClarityCases(relative, bytes, paraThirteenFreshCases(file, bytes, rows));
         }
         JSONObject overlay = new JSONObject(Files.readString(REPO.resolve(
                 "docs/easy-hindi-reviews/" + PARA_27_SECOND_REVIEW + "/native-fixture-transition-cases.json")));
@@ -9334,6 +9338,7 @@ public class ReaderHitTest {
     }
 
     private static JSONArray applyClarityCases(Path relative, byte[] bytes, JSONArray rows) throws Exception {
+        rows = applyEarlierClarityCases(relative, bytes, rows);
         // Earlier audit files stay immutable. Only replace reviewed Hindi wording
         // after validating the original bytes, predecessor and exact Arabic owner.
         byte[] record = Files.readAllBytes(REPO.resolve(
@@ -9369,6 +9374,103 @@ public class ReaderHitTest {
             }
             rows.put(index, after);
         }
+        return rows;
+    }
+
+    private static JSONArray applyEarlierClarityCases(Path relative, byte[] bytes,
+            JSONArray rows) throws Exception {
+        // Seventeen successors port the existing offline contract; fifty-two
+        // more native successors follow the exact published 1.3.99/1.3.100
+        // content deltas. Retain the old files, canonical word identities and
+        // every native assertion, including the full shared possessive in 24:24.
+        byte[] record = Files.readAllBytes(REPO.resolve(
+                "docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json"));
+        assertEquals("Known published 1.3.99/1.3.100 native expectation migrations",
+                "22369017072c5cd45ba16f113ba3667b773a9de2b70ad58bf6bfcd61b691e457",
+                ReadingAlignment.sha256(record));
+        JSONObject overlay = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, overlay.getInt("schema"));
+        JSONObject publications = overlay.getJSONObject("publications");
+        assertEquals("Only the two accepted editions have successors", 2, publications.length());
+        for (String edition : List.of("1.3.99", "1.3.100")) {
+            JSONObject publication = publications.getJSONObject(edition);
+            byte[] publicationBytes = Files.readAllBytes(REPO.resolve(publication.getString("record")));
+            assertEquals("The accepted content record is immutable: " + edition,
+                    publication.getString("sha256"), ReadingAlignment.sha256(publicationBytes));
+            assertEquals(edition, new JSONObject(new String(publicationBytes,
+                    java.nio.charset.StandardCharsets.UTF_8)).getString("edition"));
+        }
+        JSONObject files = overlay.getJSONObject("files");
+        assertEquals("Only thirty-five historical fixture files have native successors", 35, files.length());
+        int changedCases = 0;
+        for (java.util.Iterator<String> names = files.keys(); names.hasNext();) {
+            changedCases += files.getJSONObject(names.next()).getJSONArray("changes").length();
+        }
+        assertEquals("Seventeen existing offline and fifty-two native wording successors remain exact", 69, changedCases);
+        JSONObject fixture = files.optJSONObject(relative.toString());
+        if (fixture == null) return rows;
+        assertEquals("Sealed historical fixture bytes are unchanged: " + relative,
+                fixture.getString("sha256"), ReadingAlignment.sha256(bytes));
+        int originalCount = rows.length();
+        assertEquals("Every inherited case remains present", fixture.getInt("caseCount"), originalCount);
+        JSONArray changes = fixture.getJSONArray("changes");
+        Set<Integer> seen = new HashSet<>();
+        for (int i = 0; i < changes.length(); i++) {
+            JSONObject delta = changes.getJSONObject(i);
+            int index = delta.getInt("index");
+            assertTrue("Each exact historical case changes once", seen.add(index));
+            assertTrue("The historical case index remains valid", index >= 0 && index < originalCount);
+            assertTrue("Each successor belongs to an authenticated publication",
+                    publications.has(delta.getString("publication")));
+            assertFalse("Each successor records its accepted-content provenance",
+                    delta.getString("expectationProvenance").isBlank());
+            assertFalse("Each changed expectation has a concrete wording reason", delta.getString("reason").isBlank());
+            JSONObject before = delta.getJSONObject("before"), after = delta.getJSONObject("after");
+            assertTrue("Exact inherited predecessor " + relative + " #" + index,
+                    sameReviewedJson(before, rows.getJSONObject(index)));
+            assertFalse("Only an actual accepted wording change may replace a case", sameReviewedJson(before, after));
+            boolean hasRef = before.has("ref");
+            assertEquals("The existing reference schema is retained", hasRef, after.has("ref"));
+            if (hasRef) {
+                assertFalse("Explicit refs do not mix numeric identity fields", before.has("surah") || before.has("ayah")
+                        || after.has("surah") || after.has("ayah"));
+                assertEquals("The original ayah identity is retained", before.getString("ref"), after.getString("ref"));
+            } else {
+                assertTrue("The other existing schema requires both numeric coordinates",
+                        before.has("surah") && before.has("ayah") && after.has("surah") && after.has("ayah"));
+                assertEquals("The original numeric surah is retained", before.getInt("surah"), after.getInt("surah"));
+                assertEquals("The original numeric ayah is retained", before.getInt("ayah"), after.getInt("ayah"));
+            }
+            assertEquals("The original Arabic word identity is retained", before.optInt("word", -1), after.optInt("word", -1));
+            if (before.has("primary") || before.has("owners")) {
+                assertTrue("Shared grammar keeps its explicit primary and complete owner set",
+                        before.has("primary") && before.has("owners") && after.has("primary") && after.has("owners"));
+                assertEquals("The exact shared primary is retained", before.getInt("primary"), after.getInt("primary"));
+                assertTrue("Every shared Arabic identity remains unchanged",
+                        sameReviewedJson(before.getJSONArray("owners"), after.getJSONArray("owners")));
+            }
+            Set<String> oldKeys = new HashSet<>(), newKeys = new HashSet<>();
+            before.keys().forEachRemaining(oldKeys::add);
+            after.keys().forEachRemaining(newKeys::add);
+            assertEquals("No inherited assertion type is removed", oldKeys, newKeys);
+            for (String key : oldKeys) if (before.get(key) instanceof JSONArray oldItems) {
+                JSONArray newItems = after.getJSONArray(key);
+                assertEquals("All inherited checks remain active: " + key, oldItems.length(), newItems.length());
+                for (int n = 0; n < oldItems.length(); n++) if (oldItems.get(n) instanceof JSONObject oldItem) {
+                    JSONObject newItem = newItems.getJSONObject(n);
+                    assertEquals("Nested Arabic ownership is unchanged: " + key,
+                            oldItem.optInt("word", -1), newItem.optInt("word", -1));
+                    Set<String> oldItemKeys = new HashSet<>(), newItemKeys = new HashSet<>();
+                    oldItem.keys().forEachRemaining(oldItemKeys::add);
+                    newItem.keys().forEachRemaining(newItemKeys::add);
+                    assertEquals("Every literal/reverse assertion field remains", oldItemKeys, newItemKeys);
+                }
+            }
+            if (before.has("noteNotContains")) assertTrue("Forbidden meanings remain forbidden",
+                    sameReviewedJson(before.get("noteNotContains"), after.get("noteNotContains")));
+            rows.put(index, after);
+        }
+        assertEquals("No historical case is removed or added", originalCount, rows.length());
         return rows;
     }
 
@@ -11226,61 +11328,63 @@ public class ReaderHitTest {
                 }
             }
         }
-        // Reviewed sentence repairs change the token totals: 2:14 -1 and 2:83 +3;
-        // 2:196 adds the addressed "तुम" (+1), and 2:210 restores the predicate (+3).
-        if (firstJuzOnly) assertEquals("Linked Hindi words in the first juz", 5458, hindiTouches);
-        // The fresh Para 2 reread preserves all Arabic words and exposes 5,562
-        // linked Hindi lexical runs after its nine reviewed sentence repairs.
-        if (secondJuzOnly) assertEquals("Linked Hindi words in the second juz", 5562, hindiTouches);
+        // Exact local lexical-run totals after the published clarity editions:
+        // 1.3.99 (e3e3aff) updates Juz 1–10; 1.3.100 (e96c19a) updates Juz 10–20.
+        // Shared owners count once; neutral/continued text has separate checks.
+        // In 1:7, the accepted "सख़्त नाराज़गी हुई" replaces "ग़ज़ब हुआ" (+1).
+        if (firstJuzOnly) assertEquals("Linked Hindi words in the first juz", 5459, hindiTouches);
+        // The published Para 2 wording preserves all Arabic words and exposes
+        // 5,584 linked Hindi lexical runs.
+        if (secondJuzOnly) assertEquals("Linked Hindi words in the second juz", 5584, hindiTouches);
         // Para 3's fresh complete reading retains 2,225 Baqarah runs,
-        // 3,521 Aal Imran runs and 12 opening Bismillah runs after the reviewed repairs.
-        if (thirdJuzOnly) assertEquals("Linked Hindi words in the third juz", 5758, hindiTouches);
-        // Para 4 fresh wording and exact subword splits expose 5,576 linked
+        // 3,526 Aal Imran runs and 12 opening Bismillah runs after the reviewed repairs.
+        if (thirdJuzOnly) assertEquals("Linked Hindi words in the third juz", 5763, hindiTouches);
+        // Para 4 published wording and exact subword splits expose 5,578 linked
         // Hindi runs, including the twelve opening Bismillah runs before 4:1.
-        if (fourthJuzOnly) assertEquals("Linked Hindi words in the fourth juz", 5576, hindiTouches);
+        if (fourthJuzOnly) assertEquals("Linked Hindi words in the fourth juz", 5578, hindiTouches);
         // The two words continued from 4:23 have a separate cross-ayah gesture test.
-        if (fifthJuzOnly) assertEquals("Local Hindi word targets in the fifth juz", 5447, hindiTouches);
-        // The fresh read leaves 1,223 An-Nisa and 4,236 Al-Ma'idah lexical targets,
+        if (fifthJuzOnly) assertEquals("Local Hindi word targets in the fifth juz", 5456, hindiTouches);
+        // The published wording has 1,224 An-Nisa and 4,238 Al-Ma'idah lexical targets,
         // plus the twelve opening Bismillah targets before 5:1.
-        if (sixthJuzOnly) assertEquals("Every reviewed Hindi target in the sixth juz", 5471, hindiTouches);
+        if (sixthJuzOnly) assertEquals("Every reviewed Hindi target in the sixth juz", 5474, hindiTouches);
         // Every lexical span in the seventh juz has an individually selectable owner.
-        if (seventhJuzOnly) assertEquals("6,042 reviewed Hindi body targets and twelve opening targets in the seventh juz", 6054, hindiTouches);
+        if (seventhJuzOnly) assertEquals("6,046 reviewed Hindi body targets and twelve opening targets in the seventh juz", 6058, hindiTouches);
         // Includes twelve opening Bismillah runs before 7:1. The nine earlier-ayah
         // continuation runs have separate exact-source tap and hold tests.
-        if (eighthJuzOnly) assertEquals("Linked Hindi words in the eighth juz", 5689, hindiTouches);
+        if (eighthJuzOnly) assertEquals("Linked Hindi words in the eighth juz", 5698, hindiTouches);
         // Para 9 includes the rephrased continuations and separately selectable case markers.
-        if (ninthJuzOnly) assertEquals("Linked Hindi words in the ninth juz", 5514, hindiTouches);
-        // The fresh Para 10 wording and segment review has 1,405 Anfal runs
-        // and 3,975 Tawbah runs; every lexical run has an explicit local owner.
-        if (tenthJuzOnly) assertEquals("Linked Hindi words in the tenth juz", 5380, hindiTouches);
+        if (ninthJuzOnly) assertEquals("Linked Hindi words in the ninth juz", 5529, hindiTouches);
+        // Both clarity editions affect Para 10: 1,411 Anfal runs and 3,993
+        // Tawbah runs; every lexical run has an explicit local owner.
+        if (tenthJuzOnly) assertEquals("Linked Hindi words in the tenth juz", 5404, hindiTouches);
         // Seven lexical runs in three exact earlier-ayah fragments have separate
         // continuation tap/hold and displayed-source tests; they are not local targets.
-        if (eleventhJuzOnly) assertEquals("Linked Hindi words in the eleventh juz", 5884, hindiTouches);
+        if (eleventhJuzOnly) assertEquals("Linked Hindi words in the eleventh juz", 5911, hindiTouches);
         // Six supplied elided-verb fragments have separate neutral gesture
-        // checks. All 5,925 actual word-linked targets, including the opening,
+        // checks. All 5,949 actual word-linked targets, including the opening,
         // must pass in both Hindi layouts and at each requested width.
-        if (twelfthJuzOnly) assertEquals("Linked Hindi words in the twelfth juz", 5925, hindiTouches);
-        if (thirteenthJuzOnly) assertEquals("5,831 reviewed body runs and two openings", 5855, hindiTouches);
-        // The reviewed nine row deltas add four local targets; the 12 continued
-        // lexical runs have their own exact-source tap/hold tests.
+        if (twelfthJuzOnly) assertEquals("Linked Hindi words in the twelfth juz", 5949, hindiTouches);
+        if (thirteenthJuzOnly) assertEquals("5,856 reviewed body runs and two openings", 5880, hindiTouches);
+        // The published local total includes both openings; the 12 continued
+        // lexical runs retain their own exact-source tap/hold tests.
         if (fourteenthJuzOnly) assertEquals("Para 14 local Hindi targets, including both openings",
-                5683, hindiTouches);
+                5698, hindiTouches);
         // Nine repeated-verb runs navigate to their previous-ayah word and have
         // separate tap/hold expectations; this count covers only local owners.
-        if (sixteenthJuzOnly) assertEquals("5,879 reviewed local body runs and two openings in the sixteenth juz", 5903, hindiTouches);
-        // The fresh Para 17 count includes 2,530 Al-Anbiya body runs, 2,601
+        if (sixteenthJuzOnly) assertEquals("5,899 reviewed local body runs and two openings in the sixteenth juz", 5923, hindiTouches);
+        // The published Para 17 count includes 2,548 Al-Anbiya body runs, 2,605
         // Al-Hajj body runs and two twelve-run opening Bismillahs.
         if (seventeenthJuzOnly) assertEquals("Every reviewed Hindi target in Para 17, including both openings",
-                5155, hindiTouches);
+                5177, hindiTouches);
         // The two Hindi words in the continued verb at 23:20 navigate to 23:19
         // and have separate tap/hold checks; these are all local Hindi targets.
-        if (eighteenthJuzOnly) assertEquals("5,463 local body targets and three openings in the eighteenth juz",
-                5499, hindiTouches);
-        // Final Para 19 reconciliation: 5,656 local body lexical targets plus
+        if (eighteenthJuzOnly) assertEquals("5,489 local body targets and three openings in the eighteenth juz",
+                5525, hindiTouches);
+        // Published Para 19 wording: 5,697 local body lexical targets plus
         // two twelve-target openings. Eight continued lexical targets and the
         // six supplied remembering words retain separate exact gesture tests.
-        if (nineteenthJuzOnly) assertEquals("5,656 local body targets and two openings in Para 19",
-                5680, hindiTouches);
+        if (nineteenthJuzOnly) assertEquals("5,697 local body targets and two openings in Para 19",
+                5721, hindiTouches);
         // Edition 1.3.101. Counts include linked opening runs. Supplied text
         // and links to an earlier ayah have separate gesture expectations.
         if (twentiethJuzOnly) assertEquals("Para 20 Hindi targets", 5409, hindiTouches);

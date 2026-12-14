@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused real-child-process checks for failed edits, recovery and cleanup ownership."""
+"""Focused pinned-download integrity and real-child-process ownership checks."""
 import importlib.util
 import contextlib
 import io
@@ -10,12 +10,192 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import zipfile
 from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('live_preview', Path(__file__).with_name('live_preview.py'))
 preview = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = preview
 spec.loader.exec_module(preview)
+
+
+class PinnedDependencyChecks(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.state, self.repo = root / 'state', root / 'repo'
+        self.libs = self.state / 'cache/libs'
+        self.libs.mkdir(parents=True)
+        self.url = preview.CENTRAL + 'org/example/pinned/1/pinned-1.jar'
+        self.mirror = 'https://maven-central.storage-download.googleapis.com/maven2/org/example/pinned/1/pinned-1.jar'
+        self.payload = b'pinned standalone dependency\n'
+        self.target = self.libs / 'fixture.jar'
+        self.partial = self.libs / 'fixture.jar.part'
+        self.artifacts = {}
+        # Exercise the real extraction path while only the fixture needs a download.
+        for name, entries in {
+            'monitor.aar': {'classes.jar': b'monitor'},
+            'idling.aar': {'classes.jar': b'idling'},
+            'aapt2-linux.jar': {'aapt2': b'aapt', 'NOTICE': b'notice'},
+        }.items():
+            packed = io.BytesIO()
+            with zipfile.ZipFile(packed, 'w') as archive:
+                for entry, data in entries.items():
+                    archive.writestr(entry, data)
+            data = packed.getvalue()
+            (self.libs / name).write_bytes(data)
+            self.artifacts[name] = (preview.GOOGLE + name, preview.hashlib.sha256(data).hexdigest())
+        self.artifacts[self.target.name] = (self.url, preview.hashlib.sha256(self.payload).hexdigest())
+        artifact_patch = patch.object(preview, 'ARTIFACTS', self.artifacts)
+        artifact_patch.start()
+        self.addCleanup(artifact_patch.stop)
+
+    def ensure(self):
+        return preview.ensure_libraries(self.state, self.repo)
+
+    def http_error(self, code, url=None):
+        return urllib.error.HTTPError(url or self.url, code, 'controlled HTTP response', {}, None)
+
+    def assert_not_published(self):
+        self.assertFalse(self.target.exists(), 'Unverified bytes must never become a cache entry')
+        self.assertFalse(self.partial.exists(), 'A failed download must remove its temporary bytes')
+
+    def test_primary_bytes_are_verified_before_atomic_publication(self):
+        verified = []
+        actual_digest = preview.digest
+        response = io.BytesIO(self.payload)
+        def check_publication(path):
+            if path == self.partial:
+                self.assertFalse(self.target.exists(), 'Hash the temporary bytes before publication')
+                verified.append(path.read_bytes())
+            elif path == self.target and not verified:
+                self.fail('Downloaded bytes reached the cache before their pinned checksum was verified')
+            return actual_digest(path)
+        with patch.object(preview.urllib.request, 'urlopen', return_value=response) as request, \
+                patch.object(preview, 'digest', side_effect=check_publication):
+            self.assertEqual(self.libs, self.ensure())
+        request.assert_called_once_with(self.url, timeout=60)
+        self.assertEqual([self.payload], verified)
+        self.assertEqual(self.payload, self.target.read_bytes())
+        self.assertFalse(self.partial.exists())
+        self.assertTrue(response.closed)
+
+    def test_only_transient_central_statuses_try_the_fixed_mirror_once(self):
+        for code in (429, 503):
+            with self.subTest(code=code):
+                self.target.unlink(missing_ok=True)
+                with patch.object(preview.urllib.request, 'urlopen', side_effect=[
+                        self.http_error(code), io.BytesIO(self.payload)]) as request:
+                    self.ensure()
+                self.assertEqual([self.url, self.mirror], [call.args[0] for call in request.call_args_list])
+                self.assertEqual(self.payload, self.target.read_bytes())
+                self.assertFalse(self.partial.exists())
+
+    def test_primary_checksum_failure_does_not_retry_or_publish(self):
+        with patch.object(preview.urllib.request, 'urlopen', return_value=io.BytesIO(b'wrong bytes')) as request:
+            with self.assertRaisesRegex(preview.PreviewError, 'Checksum mismatch'):
+                self.ensure()
+        request.assert_called_once_with(self.url, timeout=60)
+        self.assert_not_published()
+
+    def test_mirror_must_satisfy_the_same_pinned_checksum(self):
+        with patch.object(preview.urllib.request, 'urlopen', side_effect=[
+                self.http_error(429), io.BytesIO(b'wrong mirror bytes')]) as request:
+            with self.assertRaisesRegex(preview.PreviewError, 'Checksum mismatch'):
+                self.ensure()
+        self.assertEqual(2, request.call_count)
+        self.assert_not_published()
+
+    @staticmethod
+    def broken_response():
+        class BrokenResponse(io.BytesIO):
+            def read(self, size=-1):
+                if self.tell():
+                    raise ConnectionResetError('controlled interrupted transfer')
+                return super().read(4)
+        return BrokenResponse(b'partial bytes')
+
+    def test_interrupted_primary_transfer_cleans_partial_without_fallback(self):
+        response = self.broken_response()
+        with patch.object(preview.urllib.request, 'urlopen', return_value=response) as request:
+            with self.assertRaisesRegex(ConnectionResetError, 'interrupted transfer'):
+                self.ensure()
+        request.assert_called_once_with(self.url, timeout=60)
+        self.assert_not_published()
+        self.assertTrue(response.closed)
+
+    def test_interrupted_mirror_transfer_cleans_partial_without_third_attempt(self):
+        response = self.broken_response()
+        with patch.object(preview.urllib.request, 'urlopen', side_effect=[self.http_error(503), response]) as request:
+            with self.assertRaisesRegex(ConnectionResetError, 'interrupted transfer'):
+                self.ensure()
+        self.assertEqual(2, request.call_count)
+        self.assert_not_published()
+        self.assertTrue(response.closed)
+
+    def test_not_found_auth_and_other_http_failures_do_not_fallback(self):
+        for code in (401, 403, 404, 500, 502, 504):
+            with self.subTest(code=code):
+                self.partial.write_bytes(b'stale partial from an interrupted process')
+                error = self.http_error(code)
+                with patch.object(preview.urllib.request, 'urlopen', side_effect=error) as request:
+                    with self.assertRaises(urllib.error.HTTPError) as caught:
+                        self.ensure()
+                self.assertIs(error, caught.exception)
+                request.assert_called_once_with(self.url, timeout=60)
+                self.assert_not_published()
+
+    def test_non_http_failure_is_not_reclassified_as_mirror_permission(self):
+        error = urllib.error.URLError('controlled connection failure')
+        with patch.object(preview.urllib.request, 'urlopen', side_effect=error) as request:
+            with self.assertRaises(urllib.error.URLError) as caught:
+                self.ensure()
+        self.assertIs(error, caught.exception)
+        request.assert_called_once_with(self.url, timeout=60)
+        self.assert_not_published()
+
+    def test_other_hosts_schemes_and_lookalike_hosts_never_use_the_mirror(self):
+        for url in (preview.GOOGLE + 'fixture.jar',
+                    'https://example.invalid/maven2/fixture.jar',
+                    'https://repo.maven.apache.org.example.invalid/maven2/fixture.jar',
+                    'http://repo.maven.apache.org/maven2/fixture.jar'):
+            with self.subTest(url=url):
+                self.artifacts[self.target.name] = (url, preview.hashlib.sha256(self.payload).hexdigest())
+                error = self.http_error(429, url)
+                with patch.object(preview.urllib.request, 'urlopen', side_effect=error) as request:
+                    with self.assertRaises(urllib.error.HTTPError) as caught:
+                        self.ensure()
+                self.assertIs(error, caught.exception)
+                request.assert_called_once_with(url, timeout=60)
+                self.assert_not_published()
+
+    def test_mirror_http_failure_is_terminal_even_if_transient(self):
+        for code in (429, 503):
+            with self.subTest(code=code):
+                error = self.http_error(code, self.mirror)
+                with patch.object(preview.urllib.request, 'urlopen', side_effect=[self.http_error(429), error]) as request:
+                    with self.assertRaises(urllib.error.HTTPError) as caught:
+                        self.ensure()
+                self.assertIs(error, caught.exception)
+                self.assertEqual([self.url, self.mirror], [call.args[0] for call in request.call_args_list])
+                self.assert_not_published()
+
+    def test_existing_verified_cache_needs_no_network(self):
+        self.target.write_bytes(self.payload)
+        with patch.object(preview.urllib.request, 'urlopen') as request:
+            self.assertEqual(self.libs, self.ensure())
+        request.assert_not_called()
+        self.assertEqual(self.payload, self.target.read_bytes())
+
+    def test_existing_corrupt_cache_is_still_rejected_without_fallback(self):
+        self.target.write_bytes(b'corrupt existing cache')
+        with patch.object(preview.urllib.request, 'urlopen') as request:
+            with self.assertRaisesRegex(preview.PreviewError, 'Checksum mismatch'):
+                self.ensure()
+        request.assert_not_called()
+        self.assertEqual(b'corrupt existing cache', self.target.read_bytes())
 
 
 class WatcherChecks(unittest.TestCase):

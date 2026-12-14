@@ -34,6 +34,18 @@ public final class VoiceSessionPolicy {
 
     public void close() { stop(); closed = true; }
 
+    /** A deliberate new phrase fences all old callbacks while preserving desired-on/foreground. */
+    public void restart(long now) {
+        if (!isEnabled()) return;
+        epoch++;
+        request = 0;
+        // A new phrase changes transcript ownership, not the provider's retry policy.
+        // Keep both its accumulated failures and its pending cooldown. Recording the
+        // release gap here also prevents a foreground change from bypassing it.
+        retryNotBefore = Math.max(retryNotBefore, deadline(now, 300));
+        nextStart = foreground ? retryNotBefore : Long.MAX_VALUE;
+    }
+
     public void setForeground(boolean value, long now) {
         if (foreground == value || closed) return;
         epoch++;
