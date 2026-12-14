@@ -31,7 +31,7 @@ public final class UnifiedQuery {
         }
         QuranReference reference=QuranReference.parse(text);
         String q=Arabic.asciiDigits(text).replace('：',':')
-            .replaceFirst("(?iu)^(?:quran|qur'an|कुरान|क़ुरआन|قرآن|القرآن)\\s*[:\\-]?\\s*","");
+            .replaceFirst("(?iu)^(?:quran|qur['’]an|कुरान|क़ुरआन|कुरआन|क़ुरान|قرآن|القرآن)(?=[\\s\\p{Z}:])[\\s\\p{Z}]*:?[\\s\\p{Z}]*","");
         // Keep incomplete/invalid syntax intact so the retrieval engine can also abstain. For
         // example stripping "Quran" from "Quran 25" would turn it into ordinary numeric text.
         String quranText=reference.isValid()?reference.canonical:reference.isReference()?text:q;

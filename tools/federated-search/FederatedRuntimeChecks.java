@@ -68,6 +68,19 @@ public final class FederatedRuntimeChecks {
     private static void actualTopicRanking(SearchEngine search,ContentStore content,HadithStore hadith){
         List<FederatedSearch.Entry> evidence=new ArrayList<>();
         HadithStore.Record intentions=hadith.searchPage("Bukhari 1",1,0).hits.get(0).record;
+        for(String query:Arrays.asList("बुखारी हदीस नं. १","Bukhari num. 1")){
+            FederatedSearch.HadithLane lane=FederatedSearch.hadith(hadith,Collections.singletonList(query),UnifiedQuery.ALL,null);
+            check(lane.entries.containsKey(intentions.id)&&lane.entries.get(intentions.id).reference(),
+                "A numbered lookup must keep the exact collection and record: "+query);
+        }
+        for(String query:Arrays.asList("Quran-2:255","Quran"+" ".repeat(260)+"2:255","2"+" ".repeat(260)+"255")){
+            check(!QuranReference.parse(query).isValid(),"The complete query is not a reference");
+            FederatedSearch.QuranLane lane=FederatedSearch.quran(content,()->search,Collections.singletonList(query),UnifiedQuery.ALL,false,null);
+            check(lane.entries.values().stream().noneMatch(FederatedSearch.Entry::reference),
+                "Cleanup promoted an unverified input to a direct coordinate");
+            check(search.search(query,10).results.stream().noneMatch(result->result.reference),
+                "Whitespace compaction manufactured a reference");
+        }
         for(String query:Arrays.asList("अमल नीयत","मुझे नीयत वाली हदीस दिखाओ","patience","parents kindness","सब्र","नमाज़")){
             List<String> inputs=Collections.singletonList(query);
             // A normal ALL request naming Hadith owns only that corpus. Force each scope

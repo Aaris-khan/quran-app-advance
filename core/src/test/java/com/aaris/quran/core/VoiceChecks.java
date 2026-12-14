@@ -24,6 +24,7 @@ public final class VoiceChecks {
         explicitPhraseBoundary();
         transcriptRevisions();
         transcriptBoundaries();
+        spokenReferenceBoundaries();
         emptyCallbacksDoNotCaptureContext();
         retrievalChangesAndNegationWindows();
         boundedHypotheses();
@@ -279,6 +280,51 @@ public final class VoiceChecks {
         VoiceTranscript.Update restart=t.accept(1,Collections.singletonList("new session"),true,11000);
         require(restart.revision>fresh.revision&&fresh.revision>previous.revision,"Revision identity stays monotonic across transcript reset");
         require(restart.retrievalChanged,"Reset starts a fresh retrieval identity");
+    }
+
+    private static void spokenReferenceBoundaries() {
+        VoiceTranscript t=new VoiceTranscript();
+        VoiceTranscript.Update first=t.accept(1,Arrays.asList("सूरह दो आयत दो सौ","सूरह तीन आयत दो सौ"),true,1);
+        t.markSearchReference(first,UnifiedQuery.ALL);
+        VoiceTranscript.Update partial=t.accept(2,Collections.singletonList("another phrase"),false,100);
+        require(partial.hypotheses.equals(Collections.singletonList("another phrase"))&&partial.previousUtteranceId==-1,
+            "A fresh search cannot inherit old coordinate alternatives");
+        VoiceTranscript.Update corrected=t.accept(2,Collections.singletonList("पचपन"),true,200);
+        require(corrected.displayText.equals("सूरह दो आयत दो सौ पचपन")&&corrected.previousUtteranceId==1
+            &&QuranReference.parse(corrected.displayText).canonical.equals("2:255"),
+            "An endpoint correction can still complete a spoken number");
+        t.markSearchReference(corrected,UnifiedQuery.ALL);
+        VoiceTranscript.Update next=t.accept(3,Arrays.asList("Bukhari 5","Bukhari 6"),true,300);
+        require(next.hypotheses.equals(Arrays.asList("Bukhari 5","Bukhari 6"))&&next.previousPrimaryText.isEmpty(),
+            "The next book lookup starts its own context and keeps provider order");
+        t.markSearchReference(next,UnifiedQuery.ALL);
+        VoiceTranscript.Update digits=t.accept(4,Collections.singletonList("5 6"),true,400);
+        require(digits.displayText.equals("Bukhari 5 5 6")&&"556".equals(HadithQuery.parse(digits.displayText).number),
+            "A split collection number keeps its original digits");
+        t.markSearchReference(digits,UnifiedQuery.ALL);
+        VoiceTranscript.Update chapter=t.accept(5,Collections.singletonList("surah two verse two hundred"),true,500);
+        t.markSearchReference(chapter,UnifiedQuery.QURAN);
+        VoiceTranscript.Update bad=t.accept(6,Collections.singletonList("ninety"),true,600);
+        require(QuranReference.parse(bad.displayText).state==QuranReference.State.INVALID,
+            "An out-of-range continuation is still shown as a single invalid reference");
+
+        t.reset();
+        VoiceTranscript.Update incomplete=t.accept(1,Arrays.asList("सूरह दो","2:255"),true,1);
+        t.markSearchReference(incomplete,UnifiedQuery.ALL);
+        VoiceTranscript.Update full=t.accept(2,Collections.singletonList("आयत एक"),true,2);
+        require(full.displayText.equals("सूरह दो आयत एक"),"A complete alternative cannot split an incomplete primary");
+        t.markSearchReference(full,UnifiedQuery.HADITH);
+        require(t.accept(3,Collections.singletonList("text"),true,3).displayText.equals("सूरह दो आयत एक text"),
+            "A disabled corpus cannot determine a search boundary");
+        t.reset();
+        VoiceTranscript.Update delayed=t.accept(1,Collections.singletonList("chapter two verse fifty"),true,1);
+        t.markSearchReference(delayed,UnifiedQuery.ALL);
+        require(t.accept(2,Collections.singletonList("five"),true,6000).displayText.equals("five"),
+            "An expired context cannot extend a spoken number");
+        t.reset();
+        t.accept(1,Collections.singletonList("2:255"),true,1);
+        require(t.accept(2,Collections.singletonList("2:256"),true,2).displayText.equals("2:255 2:256"),
+            "Reader transcripts retain their exact history without search-mode intent");
     }
 
     private static void retrievalChangesAndNegationWindows() {

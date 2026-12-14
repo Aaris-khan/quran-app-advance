@@ -395,6 +395,10 @@ public final class VoiceRecoveryTest {
         assertNotNull("A malformed advertised model must not prevent usable Arabic capture",request);
         assertEquals("ar-SA",request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
         assertEquals(Arrays.asList("ar-SA","hi-IN"),request.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES));
+        List<String> detection=request.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES);
+        assertTrue("Every switchable regional model must also be eligible for detection",
+            detection.containsAll(request.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES)));
+        assertEquals(1,Collections.frequency(detection,"ar-SA"));
         listener(recognizer).onPartialResults(words("الحمد لله رب العالمين"));
         assertEquals(PersistentVoiceController.State.HEARING,voice.state());
         assertTrue(voice.isOnDevice());assertTrue(voice.isEnabled());
@@ -425,6 +429,50 @@ public final class VoiceRecoveryTest {
         assertEquals(1,updates.size());assertTrue(updates.get(0).isFinal);
         listener(recovered).onError(SpeechRecognizer.ERROR_NO_MATCH);pump(300);
         assertSame("The old fast-empty streak was cleared",recovered,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+    }
+
+    @Test public void emptySegmentedSessionsCannotSpinOrEraseTheFastEmptyStreak() throws Exception {
+        SpeechRecognizer first=start(true);
+        for(int i=0;i<3;i++){
+            RecognitionListener callbacks=listener(first);
+            callbacks.onReadyForSpeech(new Bundle());
+            callbacks.onSegmentResults(words("   "));
+            callbacks.onEndOfSegmentedSession();
+            if(i<2)pump(300);
+        }
+        assertTrue("A session without a usable segment is an empty endpoint",Shadows.shadowOf(first).isDestroyed());
+        assertTrue(voice.isEnabled());assertTrue(updates.isEmpty());
+        pump(499);assertSame(first,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        pump(1);SpeechRecognizer recovered=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(first,recovered);
+        RecognitionListener callbacks=listener(recovered);
+        callbacks.onSegmentResults(words("الرحمن الرحيم"));
+        callbacks.onEndOfSegmentedSession();pump(300);
+        assertEquals(1,updates.size());assertTrue(updates.get(0).isFinal);
+        assertSame(recovered,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        listener(recovered).onEndOfSegmentedSession();pump(300);
+        assertFalse("A real segment cleared the failure streak",Shadows.shadowOf(recovered).isDestroyed());
+    }
+
+    @Test public void modeReconfigurationCannotEraseProviderBackoff() throws Exception {
+        SpeechRecognizer first=start(true);
+        listener(first).onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+        pump(100);
+        voice.startNewPhrase();
+        voice.start("ar",false,true);
+        pump(4899);
+        assertSame("Changing automatic detection cannot bypass provider throttling",first,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        pump(1);SpeechRecognizer second=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(first,second);
+        listener(second).onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+        voice.start("hi-IN",false,false);
+        pump(9999);
+        assertSame("Escalation survives a language change",second,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        pump(1);SpeechRecognizer third=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(second,third);
+        Shadows.shadowOf(third).triggerSupportResult(new RecognitionSupport.Builder()
+            .setInstalledOnDeviceLanguages(Collections.singletonList("hi-IN")).build());pump(0);
+        assertEquals("hi-IN",Shadows.shadowOf(third).getLastRecognizerIntent().getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
     }
 
     @Test public void normalQuietAndUnrecognizedSpokenEndpointsNeverEnterFastEmptyRecovery() throws Exception {
@@ -744,6 +792,8 @@ public final class VoiceRecoveryTest {
             "ar",phoneRequest.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
         assertFalse("Old downloaded models do not establish the new provider's switching support",
             phoneRequest.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+        assertFalse("Detection must not inherit regional models from the old provider",
+            phoneRequest.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES).contains("ar-SA"));
         listener(phone).onResults(words("phone provider phrase"));pump(300);
         assertEquals(1,updates.size());
         // The reverse availability change must be handled even though suspension destroyed the old instance.

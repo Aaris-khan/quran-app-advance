@@ -12,6 +12,8 @@ public final class HadithQuery {
     private static final Pattern NUMERIC_FOOTNOTE=Pattern.compile("\\[[0-9]+\\]");
     private static final Set<String> NUMBER_LABELS=new HashSet<>(Arrays.asList(
         "no","num","number","नं","नंबर","नम्बर","رقم","نمبر"));
+    private static final Pattern REFERENCE_PREFIX=Pattern.compile(
+        "^(?:(?:hadith|hadees|hadeeth|हदीस|हदीथ|حديث|حدیث)\\s+)?(?:(?:"+String.join("|",NUMBER_LABELS)+")\\s+)?");
     static {
         aliases("bukhari","sahih al bukhari","sahih bukhari","sahi bukhari","bukhari",
             "صحيح البخاري","صحيح بخاري","صحیح بخاری","البخاري","بخاري",
@@ -173,7 +175,7 @@ public final class HadithQuery {
             .replace("bhukari","bukhari").replace("bukhary","bukhari").replace("़","").replace(" ","");
     }
     private static String reference(String value){
-        String q=value.replaceFirst("^(?:(?:hadith|hadees|hadeeth|हदीस|हदीथ|حديث|حدیث)\\s+)?(?:(?:number|no|नंबर|नम्बर|نمبر|رقم)\\s+)?","");
+        String q=REFERENCE_PREFIX.matcher(value).replaceFirst("");
         if(q.matches("[0-9](?:\\s+[0-9]){1,7}"))q=q.replace(" ","");
         if(!q.matches("[0-9]{1,8}[a-z]?"))return null;
         return q.replaceFirst("^0+(?!$|[a-z]$)","");

@@ -106,7 +106,12 @@ public final class PersistentVoiceController implements AutoCloseable {
                 && this.allowSystemProvider == allowSystemProvider
                 && requestedAutoSwitch == autoLanguageSwitch && preferPhone == direct) return;
         // Invalidate callbacks before cancellation can emit any provider callbacks.
-        policy.stop();
+        // A different language or detection mode still uses the same provider.
+        // Preserve its retry deadline and failure count across that reconfiguration.
+        boolean recovering = policy.isEnabled() && policy.consecutiveFailures() > 0
+                && this.allowSystemProvider == allowSystemProvider && preferPhone == direct;
+        if (recovering) policy.restart(now());
+        else policy.stop();
         removeScheduledWork();
         releaseRecognizer();
         transcript.reset();
@@ -119,9 +124,12 @@ public final class PersistentVoiceController implements AutoCloseable {
         onDeviceServiceFailures = fastEmptyRequests = 0;
         installedLanguages = Collections.emptyList();
         detectedLanguage = "";
-        policy.start(now());
+        if (!recovering) policy.start(now());
         if (!policy.isForeground()) changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
-        else beginRequest();
+        else if (recovering) {
+            changeState(State.RETRYING, "Speech provider is recovering. Microphone will retry shortly…");
+            scheduleNext();
+        } else beginRequest();
     }
 
     public void stop() {
@@ -161,6 +169,12 @@ public final class PersistentVoiceController implements AutoCloseable {
         }
     }
 
+    /** A complete spoken lookup can start a new search without interrupting capture. */
+    void markSearchReference(VoiceTranscript.Update update, int scope) {
+        requireMainThread();
+        transcript.markSearchReference(update, scope);
+    }
+
     /** Preserves the user's switch but releases capture immediately when backgrounded. */
     public void setForeground(boolean foreground) {
         requireMainThread();
@@ -184,6 +198,9 @@ public final class PersistentVoiceController implements AutoCloseable {
     public State state() { return state; }
     public boolean isOnDevice() { return recognizer != null && onDevice; }
     public boolean usingOnDevice() { return isOnDevice(); }
+    boolean automaticLanguageRequested() {
+        return Build.VERSION.SDK_INT >= 34 && requestedAutoSwitch && !automaticDisabled && !basicRequest;
+    }
     public String languageTag() { return languageTag; }
     public String detectedLanguage() { return detectedLanguage; }
 
@@ -282,17 +299,21 @@ public final class PersistentVoiceController implements AutoCloseable {
             intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(requestBiasingPhrases));
             requestHasOptionalExtras = true;
         }
-        if (Build.VERSION.SDK_INT >= 34 && requestedAutoSwitch && !automaticDisabled) {
+        if (Build.VERSION.SDK_INT >= 34 && automaticLanguageRequested()) {
             requestHasOptionalExtras = true;
             intent.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true);
             ArrayList<String> allowed = new ArrayList<>();
             Collections.addAll(allowed, "ar", "hi-IN", "ur", "en-IN", "en-US");
             if (!allowed.contains(languageTag)) allowed.add(languageTag);
-            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, allowed);
             ArrayList<String> switchable = new ArrayList<>();
             for (String installed : installedLanguages) {
-                if (isRelevantLanguage(installed) && !switchable.contains(installed)) switchable.add(installed);
+                if (!isRelevantLanguage(installed)) continue;
+                // Providers may match exact BCP 47 tags. A switchable ar-SA or ur-PK
+                // must not be excluded by a detection list containing only ar or ur.
+                if (!allowed.contains(installed)) allowed.add(installed);
+                switchable.add(installed);
             }
+            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, allowed);
             // Language switching needs downloaded models. Detection alone is safe when
             // the provider cannot tell us which switching models are present.
             if (switchable.size() >= 2) {
@@ -570,6 +591,7 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     private final class SessionListener implements RecognitionListener {
         private final long epoch, request;
+        private boolean receivedSegment;
         SessionListener(long epoch, long request) { this.epoch = epoch; this.request = request; }
 
         @Override public void onReadyForSpeech(Bundle params) {
@@ -599,7 +621,9 @@ public final class PersistentVoiceController implements AutoCloseable {
         }
         @Override public void onResults(Bundle results) {
             if (!accepts(epoch, request)) return;
-            boolean recognized = publish(epoch, request, results, true);
+            finishResults(publish(epoch, request, results, true) || receivedSegment);
+        }
+        private void finishResults(boolean recognized) {
             // Listener code may stop/reconfigure the controller; finish rechecks the token.
             finish(epoch, request, recognized ? VoiceSessionPolicy.End.RESULT : VoiceSessionPolicy.End.NO_MATCH,
                     recognized ? "Still on · Ready for your next phrase" : "No words recognized. Check the voice language.");
@@ -613,6 +637,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         @Override public void onSegmentResults(Bundle segmentResults) {
             if (!accepts(epoch, request)) return;
             if (!publish(epoch, request, segmentResults, true) || !accepts(epoch, request)) return;
+            receivedSegment = true;
             currentUtterance = ++utteranceSequence;
             if (!stopRequested) {
                 // A valid continuing segment completes its preceding endpoint.
@@ -624,7 +649,8 @@ public final class PersistentVoiceController implements AutoCloseable {
             }
         }
         @Override public void onEndOfSegmentedSession() {
-            finish(epoch, request, VoiceSessionPolicy.End.RESULT, "Still on · Ready for your next phrase");
+            // An empty segmented endpoint needs the same loop protection as empty onResults.
+            finishResults(receivedSegment);
         }
         @Override public void onLanguageDetection(Bundle results) {
             if (!accepts(epoch, request) || results == null || Build.VERSION.SDK_INT < 34) return;
@@ -635,7 +661,10 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     private boolean accepts(long epoch, long request) { return policy.accepts(epoch, request); }
     private String languageName() { return Locale.forLanguageTag(languageTag).getDisplayLanguage(Locale.getDefault()); }
-    private String providerLabel() { return languageName() + (onDevice ? " · on device" : " · phone speech service"); }
+    private String providerLabel() {
+        String language = automaticLanguageRequested() ? "Auto · " + languageName() + " fallback" : languageName();
+        return language + (onDevice ? " · on device" : " · phone speech service");
+    }
 
     private void changeState(State next, String message) {
         if (state == next && detail.equals(message)) return;

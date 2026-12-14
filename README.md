@@ -37,6 +37,33 @@ records the reconciled microphone, search and download fixes, preserved historic
 reader inputs, and completed local validation of the combined source.
 The generated SQLite pack is not checked in; its archived sources and deterministic builder are.
 
+## Spoken search
+
+Use the microphone on the Search screen, or hold it in the reader and choose
+**Search Quran & Hadith**. Try any of these typed or spoken queries.
+
+| Query | Preview |
+| --- | --- |
+| `कुरान में सूरह दो की आयत दो सौ पचपन दिखाओ` | Quran 2:255 |
+| `mujhe surah 2 ki ayat 255 dikhao` | Quran 2:255 |
+| `chapter two verse two hundred and fifty-five` | Quran 2:255 |
+| `افتح سورة البقرة آية ٢٥٥` | Quran 2:255 |
+| `مجھے سورہ ۲ آیت ۲۵۵ دکھائیں` | Quran 2:255 |
+| `बुखारी हदीस नं. ५५६` | Bukhari 556 |
+
+Tap Search to open a valid ayah. Speech alone keeps the preview open. After the
+provider finalizes a complete reference, you can say another one without waiting
+five seconds. A number split across callbacks can still continue the same lookup.
+For two single digits, use a colon or say the Surah and ayah labels to distinguish
+the reference from the beginning of a spaced Hadith number.
+
+**Auto** requests language detection on Android 14 and later. Actual switching
+depends on the speech service and installed models. The language button shows
+the active fallback when automatic recognition is unavailable. Arabic recitation
+following remains a separate mode. The app keeps no audio recordings.
+
+## Offline checks
+
 Offline verification (without CI or an APK build):
 
 ```sh

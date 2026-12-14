@@ -1,8 +1,10 @@
 package com.aaris.quran.core;
 
 import java.text.Normalizer;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -180,8 +182,18 @@ public final class QuranReference {
     ).split(" ");
     private static final Map<String, Integer> HINDI_NUMBERS = hindiNumbers();
     private static final String HINDI_ATOM = hindiNumberPattern();
+    // English voice services can spell out either labeled component. Only canonical
+    // cardinals are admitted, never a series of individually spoken digits or prose.
+    private static final List<String> SMALL = Arrays.asList(("zero one two three four five six seven eight nine "
+        + "ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split(" "));
+    private static final List<String> TENS = Arrays.asList("twenty thirty forty fifty sixty seventy eighty ninety".split(" "));
+    private static final String UNIT = "(?:" + String.join("|", SMALL.subList(1, 10)) + ")";
+    private static final String UNDER_HUNDRED = "(?:" + String.join("|", SMALL.subList(1, 20))
+        + "|(?:" + String.join("|", TENS) + ")(?:[ -]" + UNIT + ")?)";
+    private static final String ENGLISH_VALUE = "(?<![a-z])(?:zero|" + UNIT + " hundred(?: (?:and )?"
+        + UNDER_HUNDRED + ")?|" + UNDER_HUNDRED + ")(?![a-z])";
     private static final String LABELED_VALUE = "(?:[0-9]+|(?:(?:[0-9]+|" + HINDI_ATOM
-        + ")\\s+)?सौ(?:\\s+(?:[0-9]+|" + HINDI_ATOM + "))?|" + HINDI_ATOM + ")";
+        + ")\\s+)?सौ(?:\\s+(?:[0-9]+|" + HINDI_ATOM + "))?|" + HINDI_ATOM + "|" + ENGLISH_VALUE + ")";
     private static final String SURAH = "(?:surah|sura|surat|chapter|सूरह|सूरा|सूरत|सुरह|सुरा|सुरत|سورة|سوره|سورۃ|سورت|سورہ|السورة)";
     private static final String AYAH = "(?:ayah|aya|ayat|aayah|aayat|verse|आयत|आयात|اية|ايات|ايت|الاية)";
     private static final String NUMBER_WORD = "(?:number|no|num|नंबर|नम्बर|संख्या|नं|رقم|نمبر)";
@@ -204,7 +216,7 @@ public final class QuranReference {
         + CONNECTOR + "\\s+)";
     private static final String PAIR_GAP = "\\s*(?:[,/:.]|\\s+)\\s*";
     private static final Pattern PREFIX = Pattern.compile(
-        "^(?:quran|qur['’]?an|कुरान|क़ुरआन|कुरआन|क़ुरान|قران|القران|q)(?=$|[\\s:#0-9])\\s*[:#]?\\s*");
+        "^(?:quran|qur['’]an|कुरान|क़ुरआन|कुरआन|क़ुरान|قران|القران|q)(?=$|[\\s:#0-9+\\-])\\s*[:#]?\\s*(?:(?:में|mein)\\s+)?");
     private static final Pattern PAIR = Pattern.compile("^([0-9]+)" + PAIR_GAP + "([0-9]+)$");
     private static final Pattern FORWARD = Pattern.compile("^" + SURAH_PART + BETWEEN + AYAH_PART + "$" );
     private static final Pattern REVERSE = Pattern.compile("^" + AYAH_PART + BETWEEN + SURAH_PART + "$" );
@@ -245,9 +257,10 @@ public final class QuranReference {
     private static final Pattern SURAH_WORD = Pattern.compile("^" + SURAH + "$" );
     private static final Pattern AYAH_WORD = Pattern.compile("^" + AYAH + "$" );
     private static final Pattern COMMAND_PREFIX = Pattern.compile(
-        "^(?:(?:please\\s+)?(?:show(?:\\s+me)?|open|go\\s+to)|कृपया(?:\\s+मुझे)?|मुझे)\\s+");
+        "^(?:(?:please\\s+)?(?:show(?:\\s+me)?|open|go\\s+to)|कृपया(?:\\s+मुझे)?|मुझे|mujhe|افتح|اعرض(?: لي)?|مجھے)\\s+");
     private static final Pattern COMMAND_SUFFIX = Pattern.compile(
-        "\\s+(?:please|दिखाओ|दिखाएं|दिखाएँ|दिखाइए|दिखा दो|खोलो|खोलें|खोलिए|खोल दो)$");
+        "\\s+(?:please|दिखाओ|दिखाएं|दिखाएँ|दिखाइए|दिखा दो|खोलो|खोलें|खोलिए|खोल दो|बताओ|बताइए"
+        + "|dikhao|dikha do|kholo|khol do|batao|دكھائيں|دكھاؤ|كھولو)$");
     private static final QuranReference NONE = new QuranReference(State.NOT_REFERENCE, 0, 0);
 
     public final State state;
@@ -329,7 +342,11 @@ public final class QuranReference {
     private static QuranReference parseReference(String text) {
         Matcher prefix = PREFIX.matcher(text);
         boolean explicitQuran = prefix.find();
-        if (explicitQuran) text = text.substring(prefix.end()).trim();
+        if (explicitQuran) {
+            text = text.substring(prefix.end()).trim();
+            // A copied citation may put the book name outside the brackets.
+            if (!text.isEmpty() && closingDecoration(text.charAt(0)) != 0) text = undecorate(text);
+        }
         if (text.isEmpty()) return explicitQuran ? incomplete(0, 0) : NONE;
 
         Matcher match = PAIR.matcher(text);
@@ -452,6 +469,18 @@ public final class QuranReference {
     private static int number(String value) {
         Integer cardinal = HINDI_NUMBERS.get(value);
         if (cardinal != null) return cardinal;
+        if (!value.isEmpty() && value.charAt(0) >= 'a' && value.charAt(0) <= 'z') {
+            // ENGLISH_VALUE has already verified order and word boundaries.
+            int result = 0;
+            for (String part : value.split("[ -]")) {
+                if (part.equals("hundred")) result *= 100;
+                else if (part.equals("and")) continue;
+                else if (SMALL.contains(part)) result += SMALL.indexOf(part);
+                else if (TENS.contains(part)) result += (TENS.indexOf(part) + 2) * 10;
+                else return 1000;
+            }
+            return result;
+        }
         if (value.indexOf('स') >= 0) {
             String[] parts = value.split(" ");
             int hundredAt = parts[0].equals("सौ") ? 0 : parts.length > 1 && parts[1].equals("सौ") ? 1 : -1;

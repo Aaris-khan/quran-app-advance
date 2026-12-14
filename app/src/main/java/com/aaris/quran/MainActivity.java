@@ -386,8 +386,8 @@ public final class MainActivity extends Activity {
         return searching&&searchField!=null?searchField.getText().toString():searchQuery;
     }
     private void resumePendingSearch(){
-        // Pause cancels obsolete speech tickets, but text already shown is still the user's
-        // query. Retrieve it once on return instead of leaving an old snapshot "Updating".
+        // A pause or terminal provider error cancels pending speech tickets. The visible
+        // query still belongs to the user, even if it never reached the search worker.
         if(searching&&searchField!=null&&activeSearchRefresh!=null
                 &&!searchQuery.equals(displayedSearchQuery()))activeSearchRefresh.run();
     }
@@ -2818,7 +2818,9 @@ public final class MainActivity extends Activity {
                 voiceState=state;voiceDetail=detail;
                 if(state==PersistentVoiceController.State.OFF||state==PersistentVoiceController.State.UNAVAILABLE)cancelVoiceFollow();
                 if(state==PersistentVoiceController.State.OFF||state==PersistentVoiceController.State.UNAVAILABLE
-                        ||state==PersistentVoiceController.State.SUSPENDED)voiceHeardText="";
+                        ||state==PersistentVoiceController.State.SUSPENDED
+                        ||state==PersistentVoiceController.State.RETRYING&&!voiceHeardFinal)voiceHeardText="";
+                if(state==PersistentVoiceController.State.UNAVAILABLE&&resumed)resumePendingSearch();
                 refreshVoiceUi();
             }
             public void onTranscript(VoiceTranscript.Update update){
@@ -2837,6 +2839,7 @@ public final class MainActivity extends Activity {
                         refreshSearchSnapshotStatus();
                     }
                 }
+                if(!voiceFollowMode)voiceController.markSearchReference(update,searching?searchScope:UnifiedQuery.ALL);
                 voiceDispatchQueue.offer(update,SystemClock.uptimeMillis(),voiceFollowMode);scheduleVoiceDispatch();
             }
             public void onLevel(float level){if(voiceDock!=null)voiceDock.level(level);if(hadithVoiceDock!=null)hadithVoiceDock.level(level);}
@@ -2927,12 +2930,20 @@ public final class MainActivity extends Activity {
     private void refreshVoiceUi(){
         boolean enabled=voiceEnabled(),following=enabled?voiceFollowMode:voiceReaderVisible();
         String detail=voiceDetail;
+        boolean automatic=enabled&&voiceController.automaticLanguageRequested();
         if(enabled&&(voiceState==PersistentVoiceController.State.LISTENING||voiceState==PersistentVoiceController.State.HEARING))
-            detail=(following?"Following reading":"Listening for search")+" · "+voiceLanguage+" · stays on until stopped";
+            detail=(following?"Following reading":"Listening for search")+" · "+(automatic?"Auto":voiceLanguage)+" · stays on until stopped";
         if(searching&&voiceSearchLanguage!=null){
-            String tag=enabled?voiceLanguage:searchVoiceLanguage(getSharedPreferences("voice_session",0));
-            String label="Voice · "+Locale.forLanguageTag(tag).getDisplayLanguage(Locale.getDefault())+" ▾";
-            if(!TextUtils.equals(voiceSearchLanguage.getText(),label))voiceSearchLanguage.setText(label);
+            SharedPreferences preferences=getSharedPreferences("voice_session",0);
+            String tag=enabled?voiceLanguage:searchVoiceLanguage(preferences);
+            String language=Locale.forLanguageTag(tag).getDisplayLanguage(Locale.getDefault());
+            boolean showAuto=enabled?automatic:preferences.getBoolean("auto_language",false);
+            String label="Voice · "+(showAuto?"Auto":language)+" ▾";
+            if(!TextUtils.equals(voiceSearchLanguage.getText(),label)){
+                voiceSearchLanguage.setText(label);
+                String choice=showAuto?"Automatic when supported, "+language+" fallback":language;
+                voiceSearchLanguage.setContentDescription("Choose voice search language and start microphone. "+choice);
+            }
         }
         if(voiceDock!=null){voiceDock.setHighContrast(highContrast);voiceDock.update(enabled,following,voiceState,detail);voiceDock.setVisibility(content==null?View.GONE:View.VISIBLE);}
         if(hadithVoiceDock!=null){hadithVoiceDock.setHighContrast(highContrast);hadithVoiceDock.update(enabled,following,voiceState,detail);}
@@ -2999,7 +3010,12 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Voice search language")
             .setItems(labels,(dialog,index)->{
                 boolean restart=voiceEnabled()&&!voiceFollowMode;
-                if(restart)stopVoice(false);
+                if(restart){
+                    if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
+                        voiceController.startNewPhrase();
+                    else stopVoice(false);
+                    resumePendingSearch();
+                }
                 getSharedPreferences("voice_session",0).edit().putString("language",tags[index]).putBoolean("auto_language",index==4).apply();
                 if(startAfter||restart)beginVoiceSetup();
                 else refreshVoiceUi();
@@ -3704,7 +3720,6 @@ public final class MainActivity extends Activity {
             voiceFollowMode=false;
             chooseVoiceLanguage(true);
         });
-        voiceSearchLanguage.setContentDescription("Choose voice search language and start microphone");
         voiceSearchLanguage.setTextSize(13);
         voiceSearchLanguage.setMaxLines(2);
         voiceSearchLanguage.setMaxWidth(dp(this,138));
@@ -3748,7 +3763,6 @@ public final class MainActivity extends Activity {
             int generation=searchGeneration.incrementAndGet();cancelSearchWork();if(debounce!=null)ui.removeCallbacks(debounce);
             final long voiceTicket=dispatchingVoiceTicket;voiceSearchTicket=voiceTicket;
             String q=searchQuery.trim();status.setOnClickListener(null);status.setClickable(false);status.setFocusable(false);status.setContentDescription(null);
-            clearSearch.setVisibility(q.isEmpty()?View.INVISIBLE:View.VISIBLE);
             if(q.isEmpty()){
                 quranHits.clear();hadithHits.clear();hadithTotal=0;evidenceControls.clear();list.removeAllViews();
                 setSearchBusy(false);status.setText("Search offline, with or without Arabic vowel marks.");voiceSearchTicket=0;completeVoiceDispatch(voiceTicket);return;
@@ -3793,7 +3807,10 @@ public final class MainActivity extends Activity {
             return false;
         });
         query.addTextChangedListener(watcher(()->{
-            if(!ownsSearchField(query)||voicePreviewOnly)return;
+            if(!ownsSearchField(query))return;
+            // Preview words can arrive well before the worker is free to retrieve them.
+            clearSearch.setVisibility(query.length()==0?View.INVISIBLE:View.VISIBLE);
+            if(voicePreviewOnly)return;
             if(!voiceTextChange){voiceHypotheses=Collections.emptyList();if(voiceEnabled())stopVoice(false);}
             run.run();
         }));

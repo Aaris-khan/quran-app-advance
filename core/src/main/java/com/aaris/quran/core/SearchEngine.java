@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-21-source-recitation";
+    public static final String VERSION = "ranked-22-spoken-references";
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
     public static final class Query {
@@ -264,10 +264,18 @@ public final class SearchEngine {
         cancelled();
     }
     public Response search(String input,int limit) {
+        return search(input,limit,true);
+    }
+    /** The caller already classified the original input. A cleaned text query cannot supply a citation. */
+    public Response searchText(String input,int limit) {
+        return search(input,limit,false);
+    }
+    private Response search(String input,int limit,boolean allowReference) {
         String raw=input==null?"":input;
         LongQuery.Plan userPlan=LongQuery.plan(raw);
         List<Query> all=new ArrayList<>();
-        for(String window:userPlan.windows)all.add(new Query(window,Origin.USER,!userPlan.segmented));
+        boolean eligible=allowReference&&!userPlan.segmented&&raw.length()<=QuranReference.MAX_CHARS;
+        for(String window:userPlan.windows)all.add(new Query(window,Origin.USER,eligible));
         return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,false);
     }
     /**

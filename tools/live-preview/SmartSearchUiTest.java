@@ -122,7 +122,7 @@ public final class SmartSearchUiTest {
     @Test public void invalidAndIncompleteReferencesNeverClampToAnotherAyah() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);
-            for(String value:new String[]{"25,","25, 999","0:1","115:1","1:0"}){
+            for(String value:new String[]{"25,","25, 999","0:1","115:1","1:0","Quran-2:255","surah two verse two hundred eighty-seven"}){
                 query.setText(value);pump(180);query.onEditorAction(EditorInfo.IME_ACTION_SEARCH);pump(40);
                 assertTrue("Invalid coordinate remains in search: "+value,(Boolean)field(activity,"searching"));
                 assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());
@@ -137,7 +137,8 @@ public final class SmartSearchUiTest {
     @Test public void decoratedExactReferencesPreviewAndOpenWithoutRewritingTheInput() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();
-            for(String value:new String[]{"(2:255)","Quran 2:255.","2:255!"}){
+            for(String value:new String[]{"(2:255)","Quran 2:255.","2:255!","मुझे कुरान में सूरह दो आयत दो सौ पचपन बताओ",
+                    "mujhe surah 2 ki ayat 255 dikhao","surah two verse two hundred and fifty-five"}){
                 EditText query=search(activity);query.setText(value);pump(180);
                 await(()->hasAyah(activity,"Q:2:255")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,15);
                 assertEquals("Reference cleanup is a retrieval shadow, not an input rewrite",value,query.getText().toString());

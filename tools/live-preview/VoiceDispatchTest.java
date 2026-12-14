@@ -461,6 +461,97 @@ public final class VoiceDispatchTest {
         assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());assertTrue(app.recitationPaused);
     }
 
+    private static Bundle speech(String... phrases){
+        Bundle words=new Bundle();
+        words.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,new ArrayList<>(Arrays.asList(phrases)));
+        return words;
+    }
+
+    @Test public void successiveSpokenReferencesStartFreshButSplitReferencesStillJoin() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(engine);
+            EditText query=(EditText)field(activity,"searchField");
+            provider.triggerOnResults(speech("2:255","2:254"));pump(300);
+            provider.triggerOnPartialResults(speech("सूरह पच्चीस"));pump(0);
+            assertEquals("A finished coordinate must not prefix another search","सूरह पच्चीस",query.getText().toString());
+            provider.triggerOnResults(speech("सूरह पच्चीस"));pump(300);
+            provider.triggerOnResults(speech("आयत बत्तीस"));pump(0);
+            assertEquals("सूरह पच्चीस आयत बत्तीस",query.getText().toString());
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            await(()->!queue.isBusy()&&!queue.hasPending(),45);
+            assertEquals(Collections.singletonList("सूरह पच्चीस आयत बत्तीस"),field(activity,"voiceHypotheses"));
+            List<?> hits=(List<?>)field(activity,"quranHits");assertEquals(1,hits.size());
+            assertEquals("Q:25:32",((SearchEngine.Result)hits.get(0)).ayah.id);
+            pump(300);provider.triggerOnResults(speech("2 255"));pump(300);
+            assertEquals("2 255",query.getText().toString());
+            provider.triggerOnResults(speech("Bukhari 1"));pump(300);
+            assertEquals("Bukhari 1",query.getText().toString());
+            provider.triggerOnResults(speech("112:1"));pump(0);
+            assertEquals("112:1",query.getText().toString());
+            assertTrue((Boolean)field(activity,"searching"));
+            assertSame("A reference boundary must not rebind the provider",engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            for(String digit:new String[]{"5","5","6"}){
+                pump(300);provider.triggerOnResults(speech(digit));pump(0);
+            }
+            assertEquals("A split Hadith number must keep its individual digits","5 5 6",query.getText().toString());
+        }
+    }
+
+    @Test public void languageControlDistinguishesAutomaticChoiceFromProviderFallback() throws Exception {
+        app.getSharedPreferences("voice_session",0).edit().putBoolean("auto_language",true).commit();
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");
+            TextView language=(TextView)field(activity,"voiceSearchLanguage");
+            assertTrue(language.getText().toString().contains("Auto"));
+            assertTrue(language.getContentDescription().toString().contains("Automatic"));
+            invoke(activity,"voiceSearch");readyProvider();
+            assertTrue(language.getText().toString().contains("Auto"));
+            Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+                .triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED);pump(300);readyProvider();
+            String fallback=java.util.Locale.forLanguageTag("ar").getDisplayLanguage();
+            assertTrue("The active fallback is visible",language.getText().toString().contains(fallback));
+            assertTrue(language.getContentDescription().toString().contains(fallback));
+            invoke(activity,"stopVoice");
+            assertTrue("A provider fallback must not change the saved choice",language.getText().toString().contains("Auto"));
+        }
+    }
+
+    @Test public void permissionLossFlushesVisibleSearchTextBeforeDispatch() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            provider.triggerOnPartialResults(speech("2:255"));pump(0);
+            assertEquals("2:255",((EditText)field(activity,"searchField")).getText().toString());
+            provider.triggerOnError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);pump(0);
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,field(activity,"voiceState"));
+            assertEquals("The text already on screen must still be searched","2:255",field(activity,"searchQuery"));
+            await(()->!((List<?>)field(activity,"quranHits")).isEmpty(),45);
+            assertEquals("Quran · 2:255",((TextView)field(activity,"searchStatus")).getText().toString());
+            assertFalse(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+        }
+    }
+
+    @Test public void clearIsImmediatelyUsableDuringTheFirstProvisionalPhrase() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            View clear=findDescription((View)field(activity,"root"),"Clear search");assertNotNull(clear);
+            assertEquals(View.INVISIBLE,clear.getVisibility());
+            Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnPartialResults(speech("2:255"));pump(0);
+            assertEquals(View.VISIBLE,clear.getVisibility());
+            assertTrue(clear.performClick());pump(400);
+            assertEquals("",((EditText)field(activity,"searchField")).getText().toString());
+            assertEquals(View.INVISIBLE,clear.getVisibility());
+            assertFalse(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+            assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());
+        }
+    }
+
     @Test public void liveArabicPartialReachesSearchAndAyahBeforeFinal() throws Exception {
         app.getSharedPreferences("voice_session",0).edit().putString("language","hi-IN").putBoolean("auto_language",true).commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
@@ -612,6 +703,13 @@ public final class VoiceDispatchTest {
             Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnResults(partial);pump(15);
             assertTrue("Finality is visible without replacing the primary",(Boolean)field(activity,"voiceHeardFinal"));
             assertEquals(primary,field(activity,"voiceHeardText"));
+            pump(300);
+            ShadowSpeechRecognizer next=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            next.triggerOnPartialResults(speech("another provisional phrase"));pump(0);
+            assertFalse(((TextView)field(dock,"heard")).getText().toString().isEmpty());
+            next.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH);pump(0);
+            assertEquals("A discarded partial cannot keep saying Hearing during recovery","",field(activity,"voiceHeardText"));
+            assertEquals(View.GONE,((TextView)field(dock,"heard")).getVisibility());
             invoke(activity,"stopVoice");
             assertEquals("",field(activity,"voiceHeardText"));
             assertEquals("",((TextView)field(dock,"heard")).getText().toString());

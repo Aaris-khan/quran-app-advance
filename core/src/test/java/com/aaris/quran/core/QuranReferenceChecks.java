@@ -54,7 +54,7 @@ public final class QuranReferenceChecks {
         for (String query : new String[] {
                 "Quran 2:255.", "2:255!", "2:255?", "2:255…", "(2:255)", "[2:255]",
                 "{2:255}", "\"2:255\"", "'2:255'", "‘2:255’", "“2:255”", "«2:255»",
-                "((2:255))!", "[Quran 2:255].", "२：२५५।", "٢∶٢٥٥؟", "２：２５５。",
+                "((2:255))!", "[Quran 2:255].", "Quran: (2:255)", "Qur’an [2:255].", "२：२५५।", "٢∶٢٥٥؟", "２：２５５。",
                 "(2:255!)", "सूरह दो आयत दो सौ पचपन।" })
             valid(query, 2, 255);
         for (String query : new String[] {
@@ -62,7 +62,7 @@ public final class QuranReferenceChecks {
                 "2:255-256.", "2::255.", "2:255,.", "2:255/.", "(2:255", "2:255)",
                 "[2:255)", "(2:255].", "((2:255)", "(2:255) explanation.", "explain (2:255).",
                 "2:255 not.", "do not open 2:255.", "(2:255 or 2:256).", "(2:999).",
-                "(2:).", "Quran 2.", "(255)", "(((((2:255)))))" }) {
+                "(2:).", "Quran 2.", "(255)", "(((((2:255)))))", "Quran: (-2:255)", "Quran [2:255)" }) {
             QuranReference decorated = QuranReference.parse(query);
             check(!decorated.isValid() && decorated.canonical.isEmpty() && decorated.ayahId().isEmpty(),
                 "Decoration handling manufactured an actionable coordinate: " + query);
@@ -79,6 +79,32 @@ public final class QuranReferenceChecks {
             "Quran surah 25 ayah 32", "قرآن سورة ٢٥ اية ٣٢"
         };
         for (String query : labeledForms) valid(query, 25, 32);
+
+        for (String query : new String[] {
+                "surah two ayah two hundred and fifty-five", "Open chapter two verse two hundred fifty five",
+                "show me surah Al-Baqara ayah two hundred and fifty five", "surah 2 verse two hundred fifty-five",
+                "कुरान में सूरह दो की आयत दो सौ पचपन दिखाओ", "मुझे क़ुरआन में सूरह नं. २ आयत नं. २५५ बताओ",
+                "mujhe surah 2 ki ayat 255 dikhao", "Quran mein surah 2 ayat 255 khol do",
+                "افتح سورة البقرة آية ٢٥٥", "اعرض لي سورة ٢ آية ٢٥٥", "مجھے سورہ ۲ آیت ۲۵۵ دکھائیں",
+                "سورہ ۲ آیت ۲۵۵ دکھاؤ", "سورہ ۲ آیت ۲۵۵ کھولو" }) valid(query, 2, 255);
+        valid("verse thirty-two of chapter twenty-five", 25, 32);
+        valid("chapter one hundred and fourteen verse six", 114, 6);
+        valid("surah two ayah two hundred eighty-six", 2, 286);
+        valid("surah one hundred ayah eleven", 100, 11);
+        valid("surah twelve verse nineteen", 12, 19);
+        state("chapter one hundred and fourteen verse", QuranReference.State.INCOMPLETE);
+        for (String query : new String[] { "surah two ayah two hundred eighty-seven", "surah zero ayah one",
+                "chapter one hundred fifteen verse one", "surah one ayah zero", "Quran-2:255", "Quran+2:255" })
+            state(query, QuranReference.State.INVALID);
+        for (String query : new String[] { "two hundred fifty-five", "two fifty five", "surah two ayah five six",
+                "surah two verse one hundred and", "surah two verse one hundred and and three",
+                "surah two verse fifty--five", "chapter two verse -one", "do not open surah two verse five",
+                "mujhe surah 2 ki ayat 255 nahi dikhao", "कुरान में सूरह दो आयत एक नहीं दिखाओ",
+                "لا تفتح سورة ٢ آية ٢٥٥", "سورہ ۲ آیت ۲۵۵ نہ دکھائیں" })
+            state(query, QuranReference.State.NOT_REFERENCE);
+        for (String ordinary : new String[] { "Quranic patience", "कुरानिक", "قرآني" })
+            check(UnifiedQuery.parse(ordinary, UnifiedQuery.ALL).quranText.equals(ordinary),
+                "A prefix inside a longer word must survive: " + ordinary);
 
         // Recognition providers may return Hindi cardinal words instead of decimal digits.
         // Keep this finite and label-owned: it must never turn ordinary remembered prose

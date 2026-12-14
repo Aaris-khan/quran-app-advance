@@ -68,6 +68,7 @@ public final class SearchIntentChecks {
         String[][] cases={
             {"Sahih Bukhari 556","bukhari","556"},{"sahih al-Bukhari hadith number 556","bukhari","556"},
             {"सही बुखारी ५५६","bukhari","556"},{"صَحِيح الْبُخَارِي ٥٥٦","bukhari","556"},
+            {"बुखारी हदीस नं. ५५६","bukhari","556"},{"Bukhari num. 556","bukhari","556"},
             {"صحیح بخاری ۵۵۶","bukhari","556"},{"Sahih Muslim hadith no. 5556","muslim","5556"},
             {"सही मुस्लिम 5 5 5 6","muslim","5556"},{"556 Sahih Muslim","muslim","556"},
             {"Bukhari:556a","bukhari","556a"},{"५ ५ ६","","556"},{"556","","556"},
@@ -81,7 +82,8 @@ public final class SearchIntentChecks {
         for(String[] c:cases){HadithQuery q=HadithQuery.parse(c[0]);check(Objects.equals(q.collectionId,c[1].isEmpty()?null:c[1])&&c[2].equals(q.number),"Reference intent: "+c[0]);}
         for(String value:new String[]{"Bukhari -1","Bukhari +556","Bukhari 1.2","Bukhari 1-2",
                 "Bukhari 1/2","Bukhari 1,2","Bukhari 1. 2","Bukhari ½","Bukhari £1",
-                "Bukhari 5%","Bukhari ۵۵۶٫","Bukhari [556]","Bukhari [4] 1","2:3"}){
+                "Bukhari 5%","Bukhari ۵۵۶٫","Bukhari [556]","Bukhari [4] 1","2:3",
+                "बुखारी नं. -१","Bukhari num. 5.6","बुखारी हदीस नं. १-२"}){
             HadithQuery malformed=HadithQuery.parse(value);
             check(malformed.invalidReference&&malformed.number==null&&!malformed.isCollectionBrowse(),
                 "Numeric punctuation must not manufacture a different Hadith number or browse: "+value);

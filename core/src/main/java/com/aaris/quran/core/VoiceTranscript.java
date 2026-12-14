@@ -72,13 +72,14 @@ public final class VoiceTranscript {
     private String lastFinalPrimary = "", prefixFinalPrimary = "";
     private boolean lastFinalTruncated, prefixFinalTruncated, committedTruncated, prefixTruncated;
     private boolean finalized;
+    private UnifiedQuery completedSearchReference;
     private String lastSignature = "";
     private List<String> lastQueries = Collections.emptyList();
 
     public void reset() {
         committed.clear(); prefix.clear(); committedAlternatives.clear(); prefixAlternatives.clear(); currentId = -1;
         observedId = discardedThroughId = -1; lastQueries = Collections.emptyList();
-        lastFinalAt = Long.MIN_VALUE; finalized = false; lastSignature = "";
+        lastFinalAt = Long.MIN_VALUE; finalized = false; lastSignature = ""; completedSearchReference = null;
         lastFinalId = prefixFinalId = -1; lastFinalPrimary = prefixFinalPrimary = "";
         lastFinalTruncated = prefixFinalTruncated = committedTruncated = prefixTruncated = false;
     }
@@ -106,6 +107,7 @@ public final class VoiceTranscript {
         if (utteranceId != currentId) {
             if (lastFinalAt != Long.MIN_VALUE && (now < lastFinalAt || now - lastFinalAt > CONTEXT_GAP_MS)) {
                 committed.clear(); committedAlternatives.clear();
+                completedSearchReference = null;
                 committedTruncated = false;
                 lastFinalId = -1; lastFinalPrimary = ""; lastFinalTruncated = false;
             }
@@ -121,23 +123,29 @@ public final class VoiceTranscript {
         if (signature.equals(lastSignature)) return null;
         lastSignature = signature;
         ArrayList<String> utterances = new ArrayList<>(clean);
+        // Re-evaluate on each revision. A provider may change an unrelated partial
+        // to the last part of a spoken number, or correct it in the other direction.
+        boolean fresh = completedSearchReference != null
+                && (primaryTruncated || !continuesReference(utterances.get(0)));
+        List<String> prior = fresh ? Collections.emptyList() : prefix;
         LinkedHashSet<String> primaryQueries = new LinkedHashSet<>();
         List<String> best = null;
         for (String text : utterances) {
-            List<String> combined = stitch(prefix, tokens(text));
+            List<String> combined = stitch(prior, tokens(text));
             if (best == null) best = combined;
             primaryQueries.add(join(boundedTail(combined, SEARCH_TOKENS, SEARCH_CHARS)));
         }
         if (best == null) return null;
-        List<String> primaryHistory = new ArrayList<>(prefix);
+        List<String> primaryHistory = new ArrayList<>(prior);
         primaryHistory.addAll(tokens(utterances.get(0)));
         boolean contextTruncated = prefixTruncated || primaryTruncated
                 || !primaryHistory.equals(boundedTail(primaryHistory, SEARCH_TOKENS, SEARCH_CHARS));
         String display = join(boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS));
-        List<List<String>> beam = extendBeam(prefixAlternatives, utterances);
+        List<List<String>> beam = extendBeam(fresh ? Collections.emptyList() : prefixAlternatives, utterances);
         ArrayList<String> retrieval = new ArrayList<>();
         for (List<String> context : beam) retrieval.add(join(boundedTail(context, SEARCH_TOKENS, SEARCH_CHARS)));
         if (isFinal) {
+            completedSearchReference = null;
             committed = boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS);
             committedTruncated = prefixTruncated || primaryTruncated || !primaryHistory.equals(committed);
             committedAlternatives = beam;
@@ -148,7 +156,38 @@ public final class VoiceTranscript {
         boolean changed = !retrieval.equals(lastQueries);
         lastQueries = new ArrayList<>(retrieval);
         return new Update(display, retrieval, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, ++revision, changed,
-                prefixFinalId, prefixFinalPrimary, primaryTruncated, prefixFinalTruncated, contextTruncated);
+                fresh ? -1 : prefixFinalId, fresh ? "" : prefixFinalPrimary, primaryTruncated,
+                !fresh && prefixFinalTruncated, contextTruncated);
+    }
+
+    /** Only the search owner can mark a completed lookup. Reader continuity is unchanged. */
+    public void markSearchReference(Update update, int scope) {
+        if (!update.isFinal || update.revision != revision || update.utteranceId != currentId
+                || update.primaryContextTruncated || update.hypotheses.isEmpty()) return;
+        String primary = update.hypotheses.get(0);
+        // Two single digits can still be the beginning of a spaced Hadith number.
+        if (primary.matches("\\p{Nd} \\p{Nd}")) return;
+        UnifiedQuery query = UnifiedQuery.parse(primary, scope);
+        if (query.quran && query.quranReference.isValid()
+                || query.hadith && query.hadithQuery.collectionId != null
+                    && !query.hadithQuery.corrected && query.hadithQuery.isReference()) {
+            completedSearchReference = query;
+        }
+    }
+
+    private boolean continuesReference(String next) {
+        String combined = join(prefix) + " " + next;
+        if (completedSearchReference.quran) {
+            // "सूरह दो आयत दो सौ" + "पचपन" is still one coordinate. Preserve
+            // out-of-range continuations too, so the editor can explain the error.
+            QuranReference coordinate = QuranReference.parse(combined);
+            return coordinate.surah == completedSearchReference.quranReference.surah && coordinate.ayah > 0;
+        }
+        // Only individual spaced digits can extend a whole Hadith number.
+        if (!next.matches("\\p{Nd}(?: \\p{Nd}){0,6}")) return false;
+        HadithQuery hadith = HadithQuery.parse(combined);
+        return hadith.isReference() && !hadith.corrected
+                && completedSearchReference.hadithQuery.collectionId.equals(hadith.collectionId);
     }
 
     /** No final result means provisional words must not leak into the next utterance. */

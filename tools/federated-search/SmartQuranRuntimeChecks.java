@@ -96,7 +96,8 @@ public final class SmartQuranRuntimeChecks {
             check(ids(engine.search("أعرض عن الجاهلين",6236)).equals(ids(engine.search("الجاهلين أعرض عن",6236))),
                 "Moving a real Arabic source verb changed it into search metadata");
             Ayah target=content.ayah("Q:25:32");
-            for(String query:Arrays.asList("25, 32","२५, ३२","سورة ٢٥ آية ٣٢")){
+            for(String query:Arrays.asList("25, 32","२५, ३२","سورة ٢٥ آية ٣٢","verse thirty-two of chapter twenty-five",
+                    "कुरान में सूरह पच्चीस की आयत बत्तीस दिखाओ","mujhe surah 25 ki ayat 32 dikhao")){
                 SearchEngine.Response response=engine.search(query,10);
                 check(response.results.size()==1&&response.results.get(0).ayah.id.equals(target.id),
                     "The indexed parser disagrees with a direct Quran reference");
