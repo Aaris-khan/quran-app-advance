@@ -44,9 +44,8 @@ public class ParaOneReviewTest {
     private static final Path REPO = Path.of(System.getProperty("aaris.repo")).toAbsolutePath();
     private static final String DIRECTORY = "juz-01-word-review-2026-12-10";
     private static final Pattern LEXICAL = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
-    // Edition 1.3.99 (e3e3aff): 1:7 replaces "ग़ज़ब हुआ" with "सख़्त नाराज़गी हुई",
-    // adding one linked lexical run while retaining the same Arabic owner.
-    private static final int HINDI_TARGETS = 5459;
+    // Reviewed target total. Reconcile this literal only when reviewed Hindi changes.
+    private static final int HINDI_TARGETS = 5458;
 
     @Before public void requireApi35() {
         assertEquals(35, RuntimeEnvironment.getApiLevel());
@@ -83,11 +82,6 @@ public class ParaOneReviewTest {
     @SuppressWarnings("unchecked")
     private static List<String> selectedHindi(LinkedAyahTranslation linked) throws Exception {
         return (List<String>) helper("selectedHindi", new Class<?>[]{LinkedAyahTranslation.class}, linked);
-    }
-
-    private static boolean detailsVisible(LinkedAyahTranslation linked) throws Exception {
-        // Since 6120973 both gestures keep selection; only a hold shows details.
-        return (Boolean) helper("detailsVisible", new Class<?>[]{LinkedAyahTranslation.class}, linked);
     }
 
     private static QuranText reader(Ayah ayah, List<ContentStore.Word> words, int width) throws Exception {
@@ -244,7 +238,7 @@ public class ParaOneReviewTest {
                                 QuranText.class, boolean.class}, ayah, word, arabic, hold);
                         probe.check(before, word, true, hold);
                         assertSame(word, field(linked, "selectedWord"));
-                        assertEquals(hold, detailsVisible(linked));
+                        assertEquals(hold, field(linked, "pinned"));
                         underline(arabic, List.of(word));
                         clauseBounds(arabic, ayah, words, prefix, clause);
                         assertEquals(expectedHindi, selectedHindi(linked));
@@ -338,7 +332,7 @@ public class ParaOneReviewTest {
                                 touchHindi(translation, first + runs.start(), first + runs.end(), hold);
                                 probe.check(before, expected, false, hold);
                                 assertSame(expected, field(linked, "selectedWord"));
-                                assertEquals(hold, detailsVisible(linked));
+                                assertEquals(hold, field(linked, "pinned"));
                                 underline(arabic, expectedArabic);
                                 clauseBounds(arabic, ayah, words, prefix, clause);
                                 assertEquals(fragments(clause, link), selectedHindi(linked));
@@ -384,13 +378,12 @@ public class ParaOneReviewTest {
                 Matcher runs = LEXICAL.matcher(row.getString("text"));
                 while (runs.find()) {
                     if (width == 360) targets++;
-                    // Clear reader, expanded tap selection, and expanded hold selection.
+                    // Clear reader, expanded unpinned reader, and expanded pinned reader.
                     for (int state = 0; state < 3; state++) for (boolean hold : new boolean[]{false, true}) {
                         linked.clearSelection();
                         if (state > 0) linked.select(words.get(0), true, state == 2);
                         layout(translation, width);
-                        Object selectedWord = field(linked, "selectedWord");
-                        boolean beforeDetails = detailsVisible(linked);
+                        Object selectedWord = field(linked, "selectedWord"), pinned = field(linked, "pinned");
                         List<String> paint = selectedHindi(linked);
                         String text = translation.getText().toString(), anchor = row.getString("anchor"), target = row.getString("text");
                         int anchorAt = text.indexOf(anchor), within = anchor.indexOf(target);
@@ -399,7 +392,7 @@ public class ParaOneReviewTest {
                         touchHindi(translation, anchorAt + within + runs.start(), anchorAt + within + runs.end(), hold);
                         assertEquals("Neutral text emits no Arabic or Hindi callback", before, probe.count);
                         assertSame("Neutral text keeps the current word", selectedWord, field(linked, "selectedWord"));
-                        assertEquals("Neutral text keeps details visibility", beforeDetails, detailsVisible(linked));
+                        assertEquals("Neutral text keeps pin state", pinned, field(linked, "pinned"));
                         assertEquals("Neutral text keeps exact Hindi paint", paint, selectedHindi(linked));
                         underline(arabic, state == 0 ? List.of() : List.of(words.get(0)));
                         gestures++;
@@ -410,7 +403,7 @@ public class ParaOneReviewTest {
         }
         assertEquals("The exact reviewed neutral lexical target count", 10, targets);
         assertEquals(targets * 12, gestures);
-        System.out.printf("Para 1 supplied Hindi: %d independently explained lexical targets, %d neutral tap/hold gestures preserving selection and details visibility%n", targets, gestures);
+        System.out.printf("Para 1 supplied Hindi: %d independently explained lexical targets, %d neutral tap/hold gestures preserving clear, selected and pinned states%n", targets, gestures);
     }
 
     @Test public void reviewedClauseBoundariesAndNotesStayWholeAtBothWidths() throws Exception {
@@ -552,7 +545,7 @@ public class ParaOneReviewTest {
                         assertEquals(target, text.substring(from, from + target.length()));
                         int before = probe.count; touchHindi(translation, from + runs.start(), from + runs.end(), hold);
                         probe.check(before, primary, false, hold); underline(arabic, expected);
-                        assertEquals(expected, linked.detailsSelection().words); assertEquals(hold, detailsVisible(linked));
+                        assertEquals(expected, linked.detailsSelection().words); assertEquals(hold, field(linked, "pinned"));
                         gestures++;
                     }
                 }

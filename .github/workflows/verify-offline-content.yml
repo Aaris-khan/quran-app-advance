@@ -319,7 +319,8 @@ jobs:
       - name: Run the complete Para 1 reader review
         run: |
           set -euo pipefail
-          python3 docs/easy-hindi-reviews/juz-01-word-review-2026-12-10/run_native_review.py \
+          python3 docs/easy-hindi-reviews/native-reader/para-one-current/test_native_runner.py
+          python3 docs/easy-hindi-reviews/native-reader/para-one-current/run_native_review.py \
             --repo "$PWD" --workdir "$RUNNER_TEMP/native-reader" \
             --results-dir "$RUNNER_TEMP/para-one-native-results" \
             --maven-arg=-s \
@@ -381,6 +382,14 @@ jobs:
         with:
           # The successor preservation gate verifies ancestry, not just a matching tree.
           fetch-depth: 0
+      - name: Authenticate sealed Para 1 evidence before long verification
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 - <<'PY'
+          import check_para1_preservation as preservation
+          preservation.authenticate_history(preservation.ROOT)
+          print('Sealed Para 1 evidence authenticated; full offline replay remains mandatory.')
+          PY
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
