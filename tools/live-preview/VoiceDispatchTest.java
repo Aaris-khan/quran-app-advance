@@ -3,6 +3,11 @@ package com.aaris.quran;
 import static org.junit.Assert.*;
 import android.Manifest;
 import android.app.Dialog;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.media.MediaPlayer;
+import android.media.session.MediaSession;
 import android.os.Bundle;
 import android.os.Looper;
 import android.speech.RecognitionSupport;
@@ -20,6 +25,9 @@ import com.aaris.quran.core.VoiceDispatchQueue;
 import com.aaris.quran.core.VoiceTranscript;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,10 +50,12 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowSpeechRecognizer;
+import org.robolectric.shadows.ShadowMediaPlayer;
 
 /** Actual Activity, source stores and search workers; only recognized-text callbacks are supplied. */
 @RunWith(RobolectricTestRunner.class)
@@ -99,6 +109,356 @@ public final class VoiceDispatchTest {
             invoke(activity,"voiceSearch");readyProvider();
             assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
         }
+    }
+
+    @Test public void microphoneCancelsPlayAlreadyWaitingForTheServiceReadyCallback() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class);
+            WorkerBlock blocked=new WorkerBlock(app.recitationWorker)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService.command(activity,RecitationService.PLAY,1,1);
+                Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
+                assertEquals(RecitationService.PLAY,play.getAction());
+                serviceHost.get().onStartCommand(play,0,1);
+                assertFalse("Readiness is still queued, so the active flag cannot identify this Play",app.recitationActive);
+
+                invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
+
+                assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+                assertFalse("An already-dispatched Play must not start behind the microphone",app.recitationActive);
+                assertNull("Revoked playback cannot enqueue a remote audio fetch",field(serviceHost.get(),"pending"));
+                assertTrue("The unused foreground service is stopped",Shadows.shadowOf(serviceHost.get()).isStoppedBySelf());
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    @Test public void microphoneCancelsAPlayIntentDeliveredAfterListeningStarts() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class);
+            WorkerBlock blocked=new WorkerBlock(app.recitationWorker)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            RecitationService.command(activity,RecitationService.PLAY,1,1);
+            Intent oldPlay=Shadows.shadowOf(app).getNextStartedService();assertNotNull(oldPlay);
+            assertEquals(RecitationService.PLAY,oldPlay.getAction());
+            invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);
+            assertFalse(app.recitationActive);
+
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                serviceHost.get().onStartCommand(oldPlay,0,1);pump(0);
+                assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+                assertFalse("The service must reject a revoked intent even if it did not exist when Mic was tapped",app.recitationActive);
+                assertNull(field(serviceHost.get(),"pending"));
+                assertTrue(Shadows.shadowOf(serviceHost.get()).isStoppedBySelf());
+            }finally{serviceHost.destroy();}
+
+            // Revoking an old command must not permanently disable the user's next explicit Play.
+            ServiceController<RecitationService> nextHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService.command(activity,RecitationService.PLAY,1,2);
+                Intent currentPlay=Shadows.shadowOf(app).getNextStartedService();assertNotNull(currentPlay);
+                nextHost.get().onStartCommand(currentPlay,0,2);pump(0);
+                assertTrue("A new explicit command still starts normally",app.recitationActive);
+                assertFalse("New explicit playback takes ownership from the live mic",((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+                assertEquals(2,app.recitationAyah);
+                assertNotNull(field(nextHost.get(),"pending"));
+            }finally{nextHost.destroy();}
+        }
+    }
+
+    @Test public void microphoneCancelsDecoderReadinessBeforeThePauseCommandArrives() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
+            assertTrue(folder.isDirectory()||folder.mkdirs());
+            File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
+            Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService.command(activity,RecitationService.PLAY,1,1);
+                Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
+                serviceHost.get().onStartCommand(play,0,1);pump(0);
+                app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+                MediaPlayer player=(MediaPlayer)field(serviceHost.get(),"player");assertNotNull(player);
+                assertEquals(ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(player).getState());
+
+                invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);
+                Intent pause=Shadows.shadowOf(app).getNextStartedService();assertNotNull(pause);
+                assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());
+                // Platform readiness can race ahead of delivery of the separate pause intent.
+                Shadows.shadowOf(player).invokePreparedListener();
+                assertFalse("A decoder prepared after Mic was tapped cannot begin reciting into it",player.isPlaying());
+
+                serviceHost.get().onStartCommand(pause,0,2);pump(0);
+                assertTrue(app.recitationPaused);assertNull(field(serviceHost.get(),"player"));
+                assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    @Test public void microphoneRevokesOldNotificationResumeAndKeepsTheRefreshedAction() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
+            assertTrue(folder.isDirectory()||folder.mkdirs());
+            File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
+            Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService service=serviceHost.get();
+                RecitationService.command(activity,RecitationService.PLAY,1,1);
+                service.onStartCommand(Shadows.shadowOf(app).getNextStartedService(),0,1);pump(0);
+                app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+                MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
+                Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+                Shadows.shadowOf(player).setCurrentPosition(4321);
+                service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,2);pump(0);
+                assertTrue(app.recitationPaused);
+                NotificationManager notifications=app.getSystemService(NotificationManager.class);
+                Notification oldNotification=Shadows.shadowOf(notifications).getNotification(42);assertNotNull(oldNotification);
+                Intent oldResume=new Intent(Shadows.shadowOf(oldNotification.actions[1].actionIntent).getSavedIntent());
+
+                invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);
+                Intent pause=Shadows.shadowOf(app).getNextStartedService();assertNotNull(pause);
+                assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());
+                service.onStartCommand(pause,0,3);pump(0);
+                service.onStartCommand(oldResume,0,4);pump(0);
+                assertTrue("A notification action sent before Mic cannot restart a paused recitation",app.recitationPaused);
+                assertTrue("Rejected old playback cannot stop the newer microphone",((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+                assertFalse(player.isPlaying());assertSame(player,field(service,"player"));
+                assertEquals("Repeated microphone pause preserves the listening position",4321,player.getCurrentPosition());
+
+                Notification refreshed=Shadows.shadowOf(notifications).getNotification(42);assertNotNull(refreshed);
+                Intent freshResume=new Intent(Shadows.shadowOf(refreshed.actions[1].actionIntent).getSavedIntent());
+                service.onStartCommand(freshResume,0,5);pump(0);
+                assertTrue("The refreshed notification keeps explicit playback available",player.isPlaying());
+                assertFalse("A fresh notification Play stops capture before audio resumes",((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
+                assertFalse(app.recitationPaused);assertSame(player,field(service,"player"));
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    @Test public void explicitBackgroundPlaybackSupersedesTheSuspendedMicrophoneOnReturn() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
+            assertTrue(folder.isDirectory()||folder.mkdirs());
+            File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
+            Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService service=serviceHost.get();
+                RecitationService.command(activity,RecitationService.PLAY,1,1);
+                service.onStartCommand(Shadows.shadowOf(app).getNextStartedService(),0,1);pump(0);
+                app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+                MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
+                Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+                Shadows.shadowOf(player).setCurrentPosition(4321);
+                invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);
+                service.onStartCommand(Shadows.shadowOf(app).getNextStartedService(),0,2);readyProvider();
+                assertTrue(app.recitationPaused);
+                PersistentVoiceController voice=(PersistentVoiceController)field(activity,"voiceController");
+                assertTrue(voice.isEnabled());
+
+                host.pause().stop();pump(0);
+                Notification notification=Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(42);
+                assertNotNull(notification);
+                Intent resume=new Intent(Shadows.shadowOf(notification.actions[1].actionIntent).getSavedIntent());
+                service.onStartCommand(resume,0,3);pump(0);
+                assertTrue("The explicit notification action can play while capture is suspended",player.isPlaying());
+                assertFalse("A new playback choice revokes the earlier suspended microphone intent",voice.isEnabled());
+                int positionBeforeReturn=player.getCurrentPosition();
+
+                host.start().resume().visible();pump(0);
+                Intent pause=Shadows.shadowOf(app).getNextStartedService();
+                assertNull("Foreground return must honor the newer explicit playback choice",pause);
+                assertFalse(app.recitationPaused);assertTrue(player.isPlaying());
+                assertSame("Returning does not restart or replace the playing recitation",player,field(service,"player"));
+                assertTrue("Background listening progress is preserved",player.getCurrentPosition()>=positionBeforeReturn);
+                assertSame("Foreground return keeps the stopped voice owner",voice,field(activity,"voiceController"));
+                assertFalse(voice.isEnabled());
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    @Test public void mediaSessionPlayAndSkipStopCaptureButQueuedOlderPlayCannot() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            installPlaybackFixtures(1,2);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService service=serviceHost.get();MediaPlayer player=playSavedRecitation(activity,service,1);
+                // Invoke the real callback registered with Android's MediaSession. This tests
+                // headset/lock-screen command dispatch without pretending to have audio hardware.
+                MediaSession.Callback controls=(MediaSession.Callback)field(field(field(service,"session"),"mCallback"),"mCallback");
+                armMicrophoneAndPause(activity,service,2);
+                PersistentVoiceController voice=(PersistentVoiceController)field(activity,"voiceController");
+                controls.onPause();pump(0);
+                assertTrue("A pure media pause does not revoke microphone intent",voice.isEnabled());
+                controls.onPlay();pump(0);
+                assertTrue(player.isPlaying());assertFalse("Headset Play owns audio before resume",voice.isEnabled());
+
+                armMicrophoneAndPause(activity,service,3);
+                controls.onSkipToNext();pump(0);
+                assertFalse("Headset Next also transfers audio ownership",voice.isEnabled());
+                app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+                MediaPlayer next=(MediaPlayer)field(service,"player");assertNotNull(next);
+                Shadows.shadowOf(next).invokePreparedListener();assertTrue(next.isPlaying());assertEquals(2,app.recitationAyah);
+
+                armMicrophoneAndPause(activity,service,4);
+                controls.onSkipToPrevious();pump(0);
+                assertFalse("Headset Previous also transfers audio ownership",voice.isEnabled());
+                app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+                MediaPlayer previous=(MediaPlayer)field(service,"player");assertNotNull(previous);
+                Shadows.shadowOf(previous).invokePreparedListener();assertTrue(previous.isPlaying());assertEquals(1,app.recitationAyah);
+
+                controls.onPause();assertFalse(previous.isPlaying());
+                controls.onPlay(); // Readiness callback remains queued, before the newer Mic tap.
+                invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
+                assertTrue("A queued older headset command cannot revoke the newer Mic",voice.isEnabled());
+                assertFalse("A queued older headset command cannot resume behind Mic",previous.isPlaying());
+                Intent pause=Shadows.shadowOf(app).getNextStartedService();assertNotNull(pause);
+                assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());service.onStartCommand(pause,0,5);pump(0);
+                assertTrue(voice.isEnabled());assertTrue(app.recitationPaused);
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    @Test public void explicitPlaybackDuringRecreationPreventsRetainedMicrophoneRestart() throws Exception {
+        ActivityController<MainActivity> old=Robolectric.buildActivity(MainActivity.class);
+        ActivityController<MainActivity> replacement=null;
+        ServiceController<RecitationService> serviceHost=null;
+        boolean oldDestroyed=false;
+        try{
+            old.create().start().resume().visible();pump(30);MainActivity activity=old.get();
+            installPlaybackFixtures(1);serviceHost=Robolectric.buildService(RecitationService.class).create();
+            RecitationService service=serviceHost.get();MediaPlayer player=playSavedRecitation(activity,service,1);
+            armMicrophoneAndPause(activity,service,2);
+            Notification notification=Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(42);
+            Intent resume=new Intent(Shadows.shadowOf(notification.actions[1].actionIntent).getSavedIntent());
+            Bundle saved=new Bundle();old.pause().saveInstanceState(saved).stop();
+            Object retained=activity.onRetainNonConfigurationInstance();assertNotNull(retained);
+            old.destroy();oldDestroyed=true;
+
+            // No Activity callback is installed during this gap. The accepted explicit Play
+            // must still supersede the user's older retained microphone-on intent.
+            service.onStartCommand(resume,0,3);pump(0);assertTrue(player.isPlaying());
+            replacement=Robolectric.buildActivity(MainActivity.class);
+            Shadows.shadowOf(replacement.get()).setLastNonConfigurationInstance(retained);
+            replacement.create(saved).start().resume().visible();pump(450);
+            PersistentVoiceController fresh=(PersistentVoiceController)field(replacement.get(),"voiceController");
+            assertFalse("Recreation cannot resurrect Mic over a newer explicit playback action",fresh.isEnabled());
+            assertTrue(player.isPlaying());assertFalse(app.recitationPaused);
+            assertNull("Stale retained capture cannot enqueue a new pause",Shadows.shadowOf(app).getNextStartedService());
+
+            // A new manual Mic action remains available after rejecting only the old intent.
+            armMicrophoneAndPause(replacement.get(),service,4);
+            assertTrue(fresh.isEnabled());assertFalse(player.isPlaying());
+        }finally{
+            if(replacement!=null)replacement.close();
+            if(!oldDestroyed)old.close();
+            if(serviceHost!=null)serviceHost.destroy();
+        }
+    }
+
+    @Test public void oldActivityDestructionCannotUnregisterReplacementPlaybackHandoff() throws Exception {
+        ActivityController<MainActivity> old=Robolectric.buildActivity(MainActivity.class);
+        ActivityController<MainActivity> replacement=null;
+        ServiceController<RecitationService> serviceHost=null;
+        boolean oldDestroyed=false;
+        try{
+            old.create().start().resume().visible();pump(30);old.pause().stop();
+            replacement=Robolectric.buildActivity(MainActivity.class);
+            replacement.create().start().resume().visible();pump(450);
+            old.destroy();oldDestroyed=true;
+            MainActivity activity=replacement.get();
+            invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);readyProvider();
+            PersistentVoiceController fresh=(PersistentVoiceController)field(activity,"voiceController");
+            assertTrue(fresh.isEnabled());
+            installPlaybackFixtures(1);serviceHost=Robolectric.buildService(RecitationService.class).create();
+            MediaPlayer player=playSavedRecitation(activity,serviceHost.get(),1);
+            assertTrue(player.isPlaying());
+            assertFalse("The replacement's handoff survives delayed old Activity destruction",fresh.isEnabled());
+        }finally{
+            if(replacement!=null)replacement.close();
+            if(!oldDestroyed)old.close();
+            if(serviceHost!=null)serviceHost.destroy();
+        }
+    }
+
+    @Test public void notificationPlaybackStopsEverySuspendedActivityMicrophone() throws Exception {
+        try(ActivityController<MainActivity> older=Robolectric.buildActivity(MainActivity.class);
+            ActivityController<MainActivity> newer=Robolectric.buildActivity(MainActivity.class)){
+            older.create().start().resume().visible();pump(30);
+            invoke(older.get(),"startVoiceSession",new Class<?>[]{boolean.class},false);readyProvider();
+            PersistentVoiceController olderVoice=(PersistentVoiceController)field(older.get(),"voiceController");
+            older.pause().stop();pump(0);
+            assertTrue("The older Activity retains its suspended microphone intent",olderVoice.isEnabled());
+
+            newer.create().start().resume().visible();pump(450);
+            invoke(newer.get(),"startVoiceSession",new Class<?>[]{boolean.class},false);readyProvider();
+            PersistentVoiceController newerVoice=(PersistentVoiceController)field(newer.get(),"voiceController");
+            installPlaybackFixtures(1);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                MediaPlayer player=playSavedRecitation(newer.get(),serviceHost.get(),1);
+                assertFalse("Explicit playback revokes every live Activity's suspended capture intent",olderVoice.isEnabled());
+                assertFalse(newerVoice.isEnabled());assertTrue(player.isPlaying());
+                newer.pause().stop();older.start().resume().visible();pump(0);
+                assertFalse("Returning to an older Activity cannot restore capture over newer playback",olderVoice.isEnabled());
+                assertNull("The older foreground Activity must not pause the accepted recitation",Shadows.shadowOf(app).getNextStartedService());
+                assertTrue(player.isPlaying());assertFalse(app.recitationPaused);
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    @Test public void simultaneouslyResumedActivitiesCannotKeepAnotherCaptureBehindPlayback() throws Exception {
+        try(ActivityController<MainActivity> older=Robolectric.buildActivity(MainActivity.class);
+            ActivityController<MainActivity> newer=Robolectric.buildActivity(MainActivity.class)){
+            // Modern Android can keep multiple windows resumed. Do not assume registering
+            // the newer screen implies that the previous Activity has paused or been destroyed.
+            older.create().start().resume().visible();pump(30);
+            invoke(older.get(),"startVoiceSession",new Class<?>[]{boolean.class},false);readyProvider();
+            PersistentVoiceController olderVoice=(PersistentVoiceController)field(older.get(),"voiceController");
+            newer.create().start().resume().visible();pump(450);
+            invoke(newer.get(),"startVoiceSession",new Class<?>[]{boolean.class},false);readyProvider();
+            PersistentVoiceController newerVoice=(PersistentVoiceController)field(newer.get(),"voiceController");
+            assertTrue(olderVoice.isEnabled());assertTrue(newerVoice.isEnabled());
+            installPlaybackFixtures(1);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                MediaPlayer player=playSavedRecitation(newer.get(),serviceHost.get(),1);
+                assertFalse("An older resumed window cannot keep capturing behind explicit playback",olderVoice.isEnabled());
+                assertFalse(newerVoice.isEnabled());assertTrue(player.isPlaying());
+            }finally{serviceHost.destroy();}
+        }
+    }
+
+    private void installPlaybackFixtures(int... ayahs)throws Exception{
+        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        for(int ayah:ayahs){
+            File audio=new File(folder,ayah+".mp3");Files.write(audio.toPath(),new byte[1024]);
+            Files.writeString(new File(folder,ayah+".sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+        }
+    }
+    private MediaPlayer playSavedRecitation(MainActivity activity,RecitationService service,int ayah)throws Exception{
+        RecitationService.command(activity,RecitationService.PLAY,1,ayah);
+        Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);assertEquals(RecitationService.PLAY,play.getAction());
+        service.onStartCommand(play,0,1);pump(0);
+        app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+        MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
+        Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());return player;
+    }
+    private void armMicrophoneAndPause(MainActivity activity,RecitationService service,int startId)throws Exception{
+        invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);
+        Intent pause=Shadows.shadowOf(app).getNextStartedService();assertNotNull(pause);assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());
+        service.onStartCommand(pause,0,startId);readyProvider();
+        assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());assertTrue(app.recitationPaused);
     }
 
     @Test public void liveArabicPartialReachesSearchAndAyahBeforeFinal() throws Exception {

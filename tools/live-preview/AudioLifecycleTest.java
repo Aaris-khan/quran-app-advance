@@ -1,0 +1,327 @@
+package com.aaris.quran;
+
+import static org.junit.Assert.*;
+
+import android.app.Application;
+import android.content.Context;
+import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.database.MatrixCursor;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.os.Looper;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.android.controller.ServiceController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowAudioManager;
+import org.robolectric.shadows.ShadowMediaPlayer;
+
+/** Real playback owners with deterministic platform callbacks; no audio hardware or network. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=35,application=Application.class,shadows=AudioLifecycleTest.InspectMediaPlayer.class)
+@LooperMode(LooperMode.Mode.PAUSED)
+public final class AudioLifecycleTest {
+    private Context context;
+    private QuranAudioStore store;
+    private WordAudioPlayer words;
+    private List<ContentStore.Word> clips;
+    private final List<MediaPlayer> created=new ArrayList<>();
+
+    @Before public void localFixtureAndPlatformPlayback() throws Exception {
+        context=RuntimeEnvironment.getApplication();
+        InspectMediaPlayer.rejectSource=false;
+        ShadowMediaPlayer.setCreateListener((player,shadow)->created.add(player));
+        // Leave preparation under each test's control, so delayed/stale platform events can
+        // be delivered in the exact order that originally broke playback.
+        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+        store=new QuranAudioStore(context,QuranAudioStore.CANONICAL_ALIGNMENT_HASH);
+        installSyntheticClips(store);
+        clips=Arrays.asList(word(1),word(2));
+        words=new WordAudioPlayer(context,store);
+    }
+
+    @After public void closePlayback()throws Exception{
+        if(words!=null)words.close();
+        if(context instanceof QuranApp){
+            QuranApp app=(QuranApp)context;
+            if(app.audioDownloads!=null)app.audioDownloads.cancel();
+            if(app.recitationDownloads!=null){app.recitationDownloads.cancelDownload();app.recitationDownloads.cancelPlaybackFetch();}
+            app.main.removeCallbacksAndMessages(null);
+            // Robolectric creates one Application per test. Stop its process-owned workers
+            // before closing the copied source packs, including a still-opening Hadith pack.
+            for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+                field.setAccessible(true);((ExecutorService)field.get(app)).shutdownNow();
+            }
+            boolean stopped=true;
+            for(Field field:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(field.getType())){
+                field.setAccessible(true);stopped&=((ExecutorService)field.get(app)).awaitTermination(15,TimeUnit.SECONDS);
+            }
+            app.main.removeCallbacksAndMessages(null);
+            if(app.audio!=null)app.audio.close();if(app.content!=null)app.content.close();if(app.learning!=null)app.learning.close();
+            if(app.hadith!=null)app.hadith.close();if(app.translations!=null)app.translations.close();app.search=null;
+            assertTrue("Every isolated application's worker must terminate",stopped);
+        }
+        if(context!=null)try(java.util.stream.Stream<Path> paths=Files.walk(context.getFilesDir().toPath())){
+            for(Path path:(Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
+        }
+    }
+
+    @Test public void failedDataSourceClosesBothMediaPlayerAndFileDescriptor() {
+        InspectMediaPlayer.rejectSource=true;
+        assertFalse(words.play(clips.get(0)));
+        assertEquals(1,created.size());
+        MediaPlayer failed=created.get(0);
+        InspectMediaPlayer shadow=(InspectMediaPlayer)Shadows.shadowOf(failed);
+        assertNotNull("The failure happened after opening the real file",shadow.descriptor);
+        assertFalse("A failed source setup cannot leak a container descriptor",shadow.descriptor.valid());
+        assertEquals("A failed source setup cannot leak a MediaPlayer",ShadowMediaPlayer.State.END,shadow.getState());
+        ShadowAudioManager audio=audio();
+        assertSame(audio.getLastAudioFocusRequest().audioFocusRequest,audio.getLastAbandonedAudioFocusRequest());
+    }
+
+    @Test public void lateErrorFromCompletedClipCannotStopTheNextWord() {
+        AtomicInteger completed=new AtomicInteger();
+        assertTrue(words.playSequence(clips,completed::incrementAndGet));
+        MediaPlayer first=created.get(0);
+        Shadows.shadowOf(first).invokePreparedListener();
+        Shadows.shadowOf(first).invokeCompletionListener();
+        assertEquals(2,created.size());
+        MediaPlayer second=created.get(1);
+        assertEquals(ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(second).getState());
+
+        // A decoder can report a queued error after completion. Both clips belong to the
+        // same playlist, so a generation check alone cannot identify the obsolete sender.
+        Shadows.shadowOf(first).invokeErrorListener(MediaPlayer.MEDIA_ERROR_UNKNOWN,0);
+        pump();
+        assertEquals("The new word still owns playback",ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(second).getState());
+        assertTrue(((InspectMediaPlayer)Shadows.shadowOf(second)).descriptor.valid());
+        assertEquals("An obsolete clip cannot finish this playlist",0,completed.get());
+
+        Shadows.shadowOf(second).invokePreparedListener();
+        assertTrue(second.isPlaying());
+        Shadows.shadowOf(second).invokeCompletionListener();
+        pump();
+        assertEquals(1,completed.get());
+        assertFalse(((InspectMediaPlayer)Shadows.shadowOf(second)).descriptor.valid());
+    }
+
+    @Test public void replacingOrStoppingPlaybackRejectsLatePreparedCallbacks() {
+        assertTrue(words.play(clips.get(0)));MediaPlayer old=created.get(0);
+        assertTrue(words.play(clips.get(1)));MediaPlayer current=created.get(1);
+        Shadows.shadowOf(old).invokePreparedListener();
+        assertEquals(ShadowMediaPlayer.State.END,Shadows.shadowOf(old).getState());
+        assertEquals(ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(current).getState());
+        words.stop();
+        Shadows.shadowOf(current).invokePreparedListener();
+        assertEquals("Stop remains authoritative after decoder readiness",ShadowMediaPlayer.State.END,Shadows.shadowOf(current).getState());
+        assertFalse(((InspectMediaPlayer)Shadows.shadowOf(current)).descriptor.valid());
+    }
+
+    @Test public void speechDuckingRequestStopsWordAudioInsteadOfOverlappingSpeech() {
+        assertTrue(words.play(clips.get(0)));MediaPlayer player=created.get(0);
+        Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+        ShadowAudioManager.AudioFocusRequest requested=audio().getLastAudioFocusRequest();
+        requested.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK);
+        assertEquals("Speech is never left playing over another voice",ShadowMediaPlayer.State.END,Shadows.shadowOf(player).getState());
+        assertFalse(((InspectMediaPlayer)Shadows.shadowOf(player)).descriptor.valid());
+        requested.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+        assertEquals("A focus return cannot restart a completed/cancelled word",1,created.size());
+    }
+
+    @Test public void disconnectingAHeadsetStopsAndReleasesThePrivateClip() {
+        assertTrue(words.play(clips.get(0)));MediaPlayer player=created.get(0);
+        Shadows.shadowOf(player).invokePreparedListener();
+        context.sendBroadcast(new Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY));pump();
+        assertEquals(ShadowMediaPlayer.State.END,Shadows.shadowOf(player).getState());
+        assertFalse(((InspectMediaPlayer)Shadows.shadowOf(player)).descriptor.valid());
+    }
+
+    @Test public void deniedFocusDoesNotOpenAudioOrLeaveAPlayer() {
+        audio().setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED);
+        assertFalse(words.play(clips.get(0)));
+        assertTrue(created.isEmpty());
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void microphonePauseIsIdempotentAndKeepsTheRecitationPosition() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=playingRecitation(service,app);
+            Shadows.shadowOf(player).setCurrentPosition(4321);
+            pauseOnly(service,1);
+            assertTrue(app.recitationPaused);assertFalse(player.isPlaying());
+            assertEquals(4321,player.getCurrentPosition());
+            pauseOnly(service,2);
+            assertTrue("Arming the mic cannot toggle a paused recitation on",app.recitationPaused);
+            assertSame("Repeated pause retains the loaded source",player,field(service,"player"));
+            assertEquals(4321,player.getCurrentPosition());
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void microphonePauseRevokesAnEarlierTransientFocusAutoResume() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=playingRecitation(service,app);
+            AudioFocusRequest focus=(AudioFocusRequest)field(service,"focus");
+            focus.getOnAudioFocusChangeListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            assertFalse(player.isPlaying());assertTrue((Boolean)field(service,"resumeAfterTransientFocusLoss"));
+            pauseOnly(service,1);
+            focus.getOnAudioFocusChangeListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+            assertTrue(app.recitationPaused);
+            assertFalse("Transient focus recovery must not play into an explicitly armed microphone",player.isPlaying());
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void queuedCompletionCannotAdvanceOrRepeatAfterTheUserPauses() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=playingRecitation(service,app);
+            app.getSharedPreferences("recitation",0).edit().putInt("repeat",2).commit();
+            MediaPlayer.OnCompletionListener completion=Shadows.shadowOf(player).getOnCompletionListener();assertNotNull(completion);
+            // Exercise the existing notification action so this race is independent of the
+            // separate microphone PAUSE_ONLY contract.
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,1);pump();
+            assertTrue(app.recitationPaused);assertFalse(player.isPlaying());
+            completion.onCompletion(player);pump();
+            assertTrue("A queued decoder completion cannot undo an explicit pause",app.recitationPaused);
+            assertSame(player,field(service,"player"));assertEquals(0,field(service,"repeatCompleted"));
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void repeatedTransientLossStillResumesWhenFocusActuallyReturns() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=playingRecitation(service,app);
+            AudioFocusRequest focus=(AudioFocusRequest)field(service,"focus");
+            focus.getOnAudioFocusChangeListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            focus.getOnAudioFocusChangeListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK);
+            assertTrue(app.recitationPaused);
+            focus.getOnAudioFocusChangeListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+            assertTrue("Stacked transient interruptions retain the original play intent",player.isPlaying());
+            assertFalse(app.recitationPaused);
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void notificationPauseActionStillTogglesPlayback() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=playingRecitation(service,app);
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,1);pump();
+            assertTrue(app.recitationPaused);assertFalse(player.isPlaying());
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,2);pump();
+            assertFalse(app.recitationPaused);assertTrue(player.isPlaying());
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void headsetDisconnectCancelsAQueuedRecitationStartAsWellAsCurrentAudio() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();MediaPlayer player=playingRecitation(service,app);
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                .putExtra("surah",1).putExtra("ayah",1),0,1);
+            // Deliver the route change before app.ready's queued callback is dispatched.
+            BroadcastReceiver noisy=(BroadcastReceiver)field(service,"noisy");
+            noisy.onReceive(service,new Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY));pump();
+            assertTrue(app.recitationPaused);assertFalse(player.isPlaying());
+            assertSame("The disconnected route must not allow queued Play to replace the paused player",player,field(service,"player"));
+        }finally{host.destroy();}
+    }
+
+    private static MediaPlayer playingRecitation(RecitationService service,QuranApp app)throws Exception{
+        app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0])
+            .putInt("repeat",1).putBoolean("continuous",false).commit();
+        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
+        Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+        service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+            .putExtra("surah",1).putExtra("ayah",1),0,0);pump();
+        app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump();
+        MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull("Verified local fixture was opened without network",player);
+        Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());return player;
+    }
+    private static void pauseOnly(RecitationService service,int startId){
+        service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE_ONLY),0,startId);pump();
+    }
+    private static QuranApp readyApplication()throws Exception{
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();AtomicBoolean ready=new AtomicBoolean();app.ready(()->ready.set(true));
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        while(!ready.get()&&System.nanoTime()<deadline){pump();Thread.sleep(10);}
+        assertTrue("Actual Quran content opened",ready.get());assertNull(app.loadError);return app;
+    }
+    private ShadowAudioManager audio(){return Shadows.shadowOf(context.getSystemService(AudioManager.class));}
+    private static void pump(){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ZERO);}
+    private static Object field(Object object,String name)throws Exception{Field f=object.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(object);}
+
+    private static ContentStore.Word word(int position){
+        try(MatrixCursor cursor=new MatrixCursor(new String[]{"id","ayah","position","start","end","arabic","surface","en","hi","ur","transliteration","source","state"})){
+            cursor.addRow(new Object[]{"W:1:1:"+position,"Q:1:1",position,0,7,"fixture","fixture","fixture","fixture","fixture","fixture","test","SOURCE_ALIGNED"});
+            assertTrue(cursor.moveToFirst());return new ContentStore.Word(cursor);
+        }
+    }
+    @SuppressWarnings("unchecked")
+    private static void installSyntheticClips(QuranAudioStore store)throws Exception{
+        // The tiny source fixtures test file ownership, never recording correctness. Production
+        // source/catalog files are unchanged; only this test's temporary in-memory catalog differs.
+        byte[] index="1\t1\t0\t64\n1\t2\t64\t64\n".getBytes(StandardCharsets.US_ASCII);
+        File staged=new File(store.root(),"fixture.aqp");
+        try(DataOutputStream out=new DataOutputStream(new FileOutputStream(staged))){
+            out.write("AARISQW1\n".getBytes(StandardCharsets.US_ASCII));out.writeInt(index.length);out.write(index);
+            for(int i=0;i<2;i++){out.write("OggS".getBytes(StandardCharsets.US_ASCII));out.write(new byte[60]);}
+        }
+        Map<Integer,QuranAudioStore.PackMeta> catalog=(Map<Integer,QuranAudioStore.PackMeta>)field(store,"catalog");
+        catalog.put(1,new QuranAudioStore.PackMeta(1,2,staged.length(),ContentStore.hash(staged),"https://fixture.invalid/001.aqp"));
+        store.installDownloaded(1,staged);
+    }
+
+    @Implements(MediaPlayer.class)
+    public static class InspectMediaPlayer extends ShadowMediaPlayer {
+        static boolean rejectSource;
+        FileDescriptor descriptor;
+        @Implementation @Override protected void setDataSource(FileDescriptor fd,long offset,long length)throws IOException{
+            descriptor=fd;
+            if(rejectSource)throw new IOException("Injected decoder source failure");
+            super.setDataSource(fd,offset,length);
+        }
+    }
+}

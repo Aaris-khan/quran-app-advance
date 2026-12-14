@@ -147,6 +147,16 @@ public final class CoreChecks {
         check(offsets.tokens.size()==3,"Reading marks do not become source words");
         check(offsets.range(0,1).start==2&&offsets.range(0,1).text.equals("أَحَدٌ"),"Source ranges use code points including astral characters");
         check(offsets.range(0,3).text.equals("أَحَدٌ، كلمةٌ ۞ أُخْرَى"),"Source excerpt retains punctuation and marks between words");
+        for(String control:new String[]{"\u200c","\u200d","\u200e","\u200f","\u2067","\u2069","\ufeff"}){
+            String original="😀 وَبِحَ"+control+"مْدِكَ، أَسْتَغْفِرُكَ";
+            SourceText joined=new SourceText(original);
+            check(joined.tokens.size()==2&&joined.tokens.get(0).key.equals("وبحمدك"),
+                "Invisible source controls must not split a searchable word");
+            check(joined.range(0,1).start==2&&joined.range(0,1).text.equals("وَبِحَ"+control+"مْدِكَ"),
+                "Source highlights retain the original joiner, marks and code-point boundaries");
+        }
+        check(new SourceText("أول \u200f \u200d ثان").tokens.size()==2,
+            "Isolated formatting controls cannot become source words");
         Ayah from=doc(1,"كلمة واحدة ثانية ثالثة"," ").ayah,to=doc(2,"أخرى تالية"," ").ayah;
         AyahTransition edge=new AyahTransition(from,to);
         check(edge.ending.text.equals("واحدة ثانية ثالثة")&&edge.opening.text.equals(to.arabic),"Transition uses bounded exact source excerpts");

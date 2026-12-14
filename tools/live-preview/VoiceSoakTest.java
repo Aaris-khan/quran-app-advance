@@ -493,6 +493,11 @@ public final class VoiceSoakTest {
     private void chooseMode(int index)throws Exception {
         invoke(activity,"voiceOptions");AlertDialog options=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(options);
         assertTrue(options.getListView().performItemClick(null,index,index));advance(1);modeSwitches++;
+        // Robolectric keeps dismissed dialogs in a static history for the whole test.
+        // Release just this verified, dismissed entry so it cannot pin a retired Activity.
+        assertFalse("Voice options closed after the choice",options.isShowing());
+        assertTrue("The fixture released its own dialog history entry",
+                org.robolectric.shadows.ShadowDialog.getShownDialogs().remove(options));
     }
     private void awaitAnchor(Ayah source,boolean lastWord)throws Exception {
         long before=System.nanoTime();
@@ -575,6 +580,11 @@ public final class VoiceSoakTest {
         awaitWorkers();System.gc();advance(40);long used=usedHeap(),maximum=Runtime.getRuntime().maxMemory();
         int threads=ManagementFactory.getThreadMXBean().getThreadCount();
         if(initial){heapBaseline=used;threadBaseline=threads;}
+        System.out.printf(Locale.ROOT,
+                "VOICE_SOAK retained utc=%s elapsed_s=%.1f matrices=%d initial=%s heap_bytes=%d baseline_bytes=%d delta_bytes=%d allowed_growth_bytes=%d maximum_bytes=%d ninety_percent_bytes=%d threads=%d baseline_threads=%d dialog_history=%d%n",
+                Instant.now(),(System.nanoTime()-started)/1e9,matrices,initial,used,heapBaseline,used-heapBaseline,128*MIB,
+                maximum,maximum*9/10,threads,threadBaseline,org.robolectric.shadows.ShadowDialog.getShownDialogs().size());
+        System.out.flush();
         assertTrue("Retained heap remains below 90 percent of the configured limit",used<maximum*9/10);
         // Host-only retention budgets after the full first matrix and cold workers
         // drain. These are fixed leak alarms, not Android-device memory guarantees.

@@ -79,6 +79,15 @@ public final class SearchIntentChecks {
             {"556 bukahri","bukhari","556"},{"abu dawod 556","abudawud","556"}
         };
         for(String[] c:cases){HadithQuery q=HadithQuery.parse(c[0]);check(Objects.equals(q.collectionId,c[1].isEmpty()?null:c[1])&&c[2].equals(q.number),"Reference intent: "+c[0]);}
+        for(String value:new String[]{"Bukhari -1","Bukhari +556","Bukhari 1.2","Bukhari 1-2",
+                "Bukhari 1/2","Bukhari 1,2","Bukhari 1. 2","Bukhari ½","Bukhari £1",
+                "Bukhari 5%","Bukhari ۵۵۶٫","Bukhari [556]","Bukhari [4] 1","2:3"}){
+            HadithQuery malformed=HadithQuery.parse(value);
+            check(malformed.invalidReference&&malformed.number==null&&!malformed.isCollectionBrowse(),
+                "Numeric punctuation must not manufacture a different Hadith number or browse: "+value);
+            try{malformed.lookup();throw new AssertionError("Malformed number obtained a source lookup: "+value);}
+            catch(IllegalStateException expected){}
+        }
         HadithQuery q=HadithQuery.parse("Bukhari إنما الأعمال بالنيات");
         check(q.collectionId.equals("bukhari")&&q.number==null&&q.text.equals("انما الاعمال بالنيات"),"Collection text intent");
         check(HadithQuery.parse("55 6").number==null,"Do not concatenate ambiguous groups of numbers");
@@ -92,6 +101,18 @@ public final class SearchIntentChecks {
             check(!UnifiedQuery.parse(value,UnifiedQuery.ALL).quran,"Collection titles must not turn into Quran pronunciation guesses");
         }
         check(HadithQuery.parse("sahih 556").sahihCollections,"Ambiguous Sahih reference searches both collections");
+        for(String original:new String[]{"Bukhari remembered source words","Sahih Muslim remembered source words",
+                "Muwatta Malik remembered source words","Musnad Ahmad remembered source words","sahih","ordinary remembered words"}){
+            HadithQuery intent=HadithQuery.parse(original);
+            for(String words:new String[]{"1 2 3","صحيح البخاري","Muslim 556"}){
+                HadithQuery probe=intent.textProbe(words);
+                check(Objects.equals(probe.collectionId,intent.collectionId)&&probe.sahihCollections==intent.sahihCollections,
+                    "An extracted probe changed the original collection scope: "+original+" / "+words);
+                check(!probe.isReference()&&!probe.isCollectionBrowse()&&!probe.invalidReference
+                        &&probe.text.equals(TextMatch.normalize(words)),
+                    "An extracted source fragment became a new command or lost literal words: "+words);
+            }
+        }
         check(!HadithQuery.parse("حدثنا قتيبة بن سعيد حدثنا").isHadithIntent(),"Narration text is not a fuzzy collection title");
         check(!HadithQuery.parse("قال مسلم حدثنا").isHadithIntent(),"Names within prose do not change the scope");
         for(String value:new String[]{"Muslim prayer after fard","मुस्लिम नमाज के बाद","مسلم قال الصلاة","Ahmad narrated this","Malik said this"}){

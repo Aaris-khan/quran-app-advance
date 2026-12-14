@@ -555,22 +555,20 @@ public final class VoiceFollowTracker {
         if (original == null || spoken == null || original.isEmpty() || spoken.trim().isEmpty()) return null;
         SourceText source = new SourceText(original);
         List<String> query = new ArrayList<>(TextMatch.tokens(spoken));
-        // The reader may already have reduced a rolling phrase to ten words plus
-        // one protected boundary word. Such a leading word cannot become ignored
-        // ASR noise merely because this matcher's own larger cutoff is not reached.
-        boolean retainedBoundaryWord = !query.isEmpty() && VoiceTranscript.preserveBoundaryWord(query.get(0));
+        // The reader may already have retained a boundary particle outside a
+        // ten-word phrase. It still needs its own source witness below.
         if (query.size() > MAX_QUERY_TOKENS) {
-            int first = query.size() - MAX_QUERY_TOKENS;
-            // VoiceTranscript may retain one adjacent negative outside its normal
-            // rolling window. A second cutoff here must not discard that witness.
-            retainedBoundaryWord = false;
-            if (first > 0 && VoiceTranscript.preserveBoundaryWord(query.get(first - 1))) {
-                first--;
-                retainedBoundaryWord = true;
-            }
-            query = new ArrayList<>(query.subList(first, query.size()));
-            retainedBoundaryWord |= VoiceTranscript.preserveBoundaryWord(query.get(0));
+            // Keep the whole bounded negative run before the ordinary window.
+            // An excessive run abstains instead of dropping context or growing
+            // the alignment matrix without a bound.
+            int from = QueryContext.start(query, query.size() - MAX_QUERY_TOKENS, MAX_QUERY_TOKENS);
+            if (from < 0) return null;
+            // Ambiguous particles such as ما are deliberately not global negatives.
+            // Retain the adjacent one too, including before a protected negative run.
+            if (from > 0 && VoiceTranscript.preserveBoundaryWord(query.get(from - 1))) from--;
+            query = new ArrayList<>(query.subList(from, query.size()));
         }
+        boolean retainedBoundaryWord = !query.isEmpty() && VoiceTranscript.preserveBoundaryWord(query.get(0));
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
         String[] keys = new String[n];

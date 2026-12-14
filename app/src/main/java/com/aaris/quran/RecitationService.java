@@ -13,27 +13,48 @@ import java.util.concurrent.RejectedExecutionException;
 /** Whole-ayah playback with one owner, audio focus and Android background controls. */
 public final class RecitationService extends Service {
     static final String PLAY="recitation.play",PAUSE="recitation.pause",NEXT="recitation.next",PREVIOUS="recitation.previous",STOP="recitation.stop";
+    // Notification/reader PAUSE is a play/pause toggle; microphone startup needs an idempotent pause.
+    static final String PAUSE_ONLY="recitation.pause_only";
+    private static final String PLAYBACK_GENERATION="recitation.playback_generation";
     static final String OPEN_READER="recitation.open_reader",OPEN_SURAH="recitation.open_surah",OPEN_AYAH="recitation.open_ayah";
     private QuranApp app;private MediaPlayer player;private MediaSession session;private AudioManager audio;private AudioFocusRequest focus;
     private final Handler main=new Handler(Looper.getMainLooper());private Future<?> pending;private int generation,mediaCommandGeneration;private boolean destroyed,resumeAfterTransientFocusLoss,noisyReceiverRegistered;
     private int surah=1,ayah=1,repeatCompleted;private boolean paused,buffering;private String reciter;
+    private long playbackGeneration;
     private final BroadcastReceiver noisy=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())&&!paused)pause();
+            if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())){
+                // A media command can still be queued behind content readiness. Disconnecting
+                // a private route also cancels that intent, even if playback is already paused.
+                mediaCommandGeneration++;pause();
+            }
         }
     };
-    static void command(Context context,String action,int surah,int ayah){Intent intent=new Intent(context,RecitationService.class).setAction(action).putExtra("surah",surah).putExtra("ayah",ayah);context.startForegroundService(intent);}
+    static void command(Context context,String action,int surah,int ayah){
+        QuranApp app=(QuranApp)context.getApplicationContext();
+        Intent intent=new Intent(context,RecitationService.class).setAction(action)
+            .putExtra("surah",surah).putExtra("ayah",ayah)
+            .putExtra(PLAYBACK_GENERATION,app.recitationPlaybackGeneration());
+        context.startForegroundService(intent);
+    }
     @Override public void onCreate(){super.onCreate();app=(QuranApp)getApplication();audio=getSystemService(AudioManager.class);
         NotificationManager notifications=getSystemService(NotificationManager.class);notifications.createNotificationChannel(new NotificationChannel("recitation","Quran recitation",NotificationManager.IMPORTANCE_LOW));
-        session=new MediaSession(this,"AarisRecitation");session.setCallback(new MediaSession.Callback(){public void onPlay(){runMediaWhenReady(RecitationService.this::resume);}public void onPause(){mediaCommandGeneration++;pause();}public void onStop(){mediaCommandGeneration++;stopSelf();}public void onSkipToNext(){runMediaWhenReady(()->move(1));}public void onSkipToPrevious(){runMediaWhenReady(()->move(-1));}});session.setActive(true);
+        session=new MediaSession(this,"AarisRecitation");session.setCallback(new MediaSession.Callback(){public void onPlay(){runMediaWhenReady(()->{app.prepareExplicitRecitationPlayback();resume();});}public void onPause(){mediaCommandGeneration++;pause();}public void onStop(){mediaCommandGeneration++;stopSelf();}public void onSkipToNext(){runMediaWhenReady(()->move(1));}public void onSkipToPrevious(){runMediaWhenReady(()->move(-1));}});session.setActive(true);
         AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
         focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setOnAudioFocusChangeListener(change->{
             if(change==AudioManager.AUDIOFOCUS_GAIN){
-                if(resumeAfterTransientFocusLoss&&paused){resumeAfterTransientFocusLoss=false;resume();}
+                if(resumeAfterTransientFocusLoss&&paused){
+                    resumeAfterTransientFocusLoss=false;
+                    if(playbackGeneration==app.recitationPlaybackGeneration())resume();
+                }
                 return;
             }
-            if(paused){resumeAfterTransientFocusLoss=false;return;}
             boolean transientLoss=change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT||change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK;
+            if(!transientLoss&&change!=AudioManager.AUDIOFOCUS_LOSS)return;
+            // Another transient loss can arrive while a call/navigation prompt already holds
+            // focus. Keep the existing resume intent; only a permanent loss or explicit pause
+            // cancels it. A manually paused session never gains resume intent from this path.
+            if(paused){if(!transientLoss)resumeAfterTransientFocusLoss=false;return;}
             resumeAfterTransientFocusLoss=transientLoss;pausePlayback(!transientLoss);
         },main).build();
         IntentFilter noisyFilter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
@@ -41,31 +62,60 @@ public final class RecitationService extends Service {
         noisyReceiverRegistered=true;
         reciter=getSharedPreferences("recitation",0).getString("reciter",RecitationDownloads.IDS[0]);startForeground(42,notification("Preparing recitation"));
     }
-    @Override public int onStartCommand(Intent intent,int flags,int startId){if(intent==null){stopSelf();return START_NOT_STICKY;}String action=intent.getAction();final int commandToken=++mediaCommandGeneration;
-        if(STOP.equals(action)){stopSelf();return START_NOT_STICKY;}
-        app.ready(()->{if(destroyed||commandToken!=mediaCommandGeneration)return;if(app.content==null){fail("Quran content is unavailable");return;}if(PLAY.equals(action)){
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if(intent==null){stopSelf();return START_NOT_STICKY;}
+        String action=intent.getAction();
+        if(STOP.equals(action)){mediaCommandGeneration++;stopSelf();return START_NOT_STICKY;}
+        // A Play intent can already be in Android's service queue when Mic is tapped. Checking
+        // only recitationActive misses it: that flag is set later, after content readiness.
+        final long commandGeneration=intent.getLongExtra(PLAYBACK_GENERATION,app.recitationPlaybackGeneration());
+        if(commandGeneration!=app.recitationPlaybackGeneration()){
+            if(!app.recitationActive)stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        final int commandToken=++mediaCommandGeneration;
+        app.ready(()->{
+            if(destroyed||commandToken!=mediaCommandGeneration)return;
+            if(commandGeneration!=app.recitationPlaybackGeneration()){
+                if(!app.recitationActive)stopSelf(startId);
+                return;
+            }
+            if(app.content==null){fail("Quran content is unavailable");return;}
+            if(PLAY.equals(action)){
+            app.prepareExplicitRecitationPlayback();
             surah=Math.max(1,Math.min(114,intent.getIntExtra("surah",1)));ayah=Math.max(1,Math.min(app.content.surah(surah).count,intent.getIntExtra("ayah",1)));
             reciter=RecitationDownloads.valid(getSharedPreferences("recitation",0).getString("reciter",RecitationDownloads.IDS[0]));
             resetRepeat();play();
-        }else if(PAUSE.equals(action)){if(paused)resume();else pause();}else if(NEXT.equals(action))move(1);else if(PREVIOUS.equals(action))move(-1);});return START_NOT_STICKY;
+        }else if(PAUSE.equals(action)){if(paused){app.prepareExplicitRecitationPlayback();resume();}else pause();}else if(PAUSE_ONLY.equals(action))pause();else if(NEXT.equals(action))move(1);else if(PREVIOUS.equals(action))move(-1);});return START_NOT_STICKY;
     }
     private void runMediaWhenReady(Runnable action){
         final int token=++mediaCommandGeneration;
-        app.ready(()->{if(destroyed||token!=mediaCommandGeneration)return;if(app.content==null){fail("Quran content is unavailable");return;}action.run();});
+        final long commandGeneration=app.recitationPlaybackGeneration();
+        app.ready(()->{
+            if(destroyed||token!=mediaCommandGeneration)return;
+            if(commandGeneration!=app.recitationPlaybackGeneration()){
+                if(!app.recitationActive)stopSelf();
+                return;
+            }
+            if(app.content==null){fail("Quran content is unavailable");return;}action.run();
+        });
+    }
+    private boolean ownsPlayback(int token){
+        return !destroyed&&token==generation&&playbackGeneration==app.recitationPlaybackGeneration();
     }
     private void play(){
-        resumeAfterTransientFocusLoss=false;int token=++generation;app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);releasePlayer();paused=false;buffering=true;app.recitationActive=true;
+        resumeAfterTransientFocusLoss=false;int token=++generation;playbackGeneration=app.recitationPlaybackGeneration();app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);releasePlayer();paused=false;buffering=true;app.recitationActive=true;
         if(app.audio!=null)app.audio.stop();Ayah record=app.content.ayah("Q:"+surah+":"+ayah);if(record==null){stopSelf();return;}
         update();String voice=reciter;
         pending=null;
         try{
-            pending=app.recitationWorker.submit(()->{try{File local=app.recitationDownloads.obtain(voice,record);main.post(()->{if(token!=generation)return;try{
+            pending=app.recitationWorker.submit(()->{try{File local=app.recitationDownloads.obtain(voice,record);main.post(()->{if(!ownsPlayback(token))return;try{
                 if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){fail("Audio focus unavailable");return;}
                 MediaPlayer next=new MediaPlayer();player=next;next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());next.setDataSource(local.getAbsolutePath());
-                next.setOnPreparedListener(p->{if(token!=generation||player!=p)return;buffering=false;p.start();paused=false;update();});
-                next.setOnErrorListener((p,what,extra)->{if(token==generation)fail("Audio could not play");return true;});
-                next.setOnCompletionListener(p->{if(token!=generation)return;if(++repeatCompleted<repeatPreference())play();else if(continuousPreference()&&ayah<app.content.surah(surah).count){ayah++;resetRepeat();play();}else stopSelf();});next.prepareAsync();
-            }catch(Exception e){fail("Audio could not play");}});}catch(Exception e){main.post(()->{if(token==generation)fail("Audio unavailable · downloaded reading remains available");});}});
+                next.setOnPreparedListener(p->{if(!ownsPlayback(token)||player!=p)return;buffering=false;p.start();paused=false;update();});
+                next.setOnErrorListener((p,what,extra)->{if(ownsPlayback(token)&&player==p)fail("Audio could not play");return true;});
+                next.setOnCompletionListener(p->{if(!ownsPlayback(token)||player!=p||paused)return;if(++repeatCompleted<repeatPreference())play();else if(continuousPreference()&&ayah<app.content.surah(surah).count){ayah++;resetRepeat();play();}else stopSelf();});next.prepareAsync();
+            }catch(Exception e){fail("Audio could not play");}});}catch(Exception e){main.post(()->{if(ownsPlayback(token))fail("Audio unavailable · downloaded reading remains available");});}});
         }catch(RejectedExecutionException rejected){
             buffering=false;
             fail("Audio could not start");
@@ -87,14 +137,21 @@ public final class RecitationService extends Service {
         if(surah>1){surah--;ayah=app.content.surah(surah).count;return true;}
         return false;
     }
-    private void move(int delta){if(step(delta)){resetRepeat();play();}}
-    private void pause(){resumeAfterTransientFocusLoss=false;pausePlayback(true);}
+    private void move(int delta){if(step(delta)){app.prepareExplicitRecitationPlayback();resetRepeat();play();}}
+    private void pause(){
+        resumeAfterTransientFocusLoss=false;
+        // Repeated microphone/media pause commands must preserve an already paused player's
+        // position. They still revoke automatic resume after a transient focus interruption.
+        if(paused){abandonFocus();update();return;}
+        pausePlayback(true);
+    }
     private void pausePlayback(boolean releaseFocus){
         if(player!=null)try{if(player.isPlaying()){player.pause();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();return;}}catch(IllegalStateException ignored){}
         generation++;app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){
         resumeAfterTransientFocusLoss=false;
+        playbackGeneration=app.recitationPlaybackGeneration();
         if(player!=null)try{
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){buffering=false;paused=true;update();return;}
             buffering=false;player.start();paused=false;update();return;
@@ -110,7 +167,11 @@ public final class RecitationService extends Service {
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,message).build());
         int state=buffering?PlaybackState.STATE_BUFFERING:paused?PlaybackState.STATE_PAUSED:PlaybackState.STATE_PLAYING;
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==PlaybackState.STATE_PLAYING?1:0).build());getSystemService(NotificationManager.class).notify(42,notification(message));}
-    private PendingIntent action(String action,int request){return PendingIntent.getService(this,request,new Intent(this,RecitationService.class).setAction(action),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
+    private PendingIntent action(String action,int request){
+        Intent intent=new Intent(this,RecitationService.class).setAction(action)
+            .putExtra(PLAYBACK_GENERATION,app.recitationPlaybackGeneration());
+        return PendingIntent.getService(this,request,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
     private Notification notification(String message){
         Intent home=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if(app!=null&&app.recitationActive)home.putExtra(OPEN_READER,true).putExtra(OPEN_SURAH,surah).putExtra(OPEN_AYAH,ayah);

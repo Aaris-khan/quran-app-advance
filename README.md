@@ -32,6 +32,9 @@ Persistent microphone, unified search, Arabic reader following and current verif
 The [13 December live-recitation update](docs/LIVE_RECITATION_UPGRADE_2026_12_13.md)
 adds source-only reader retrieval, segmented-ayah continuity, clearer live feedback,
 and explicit phrase boundaries between search and following.
+The [14 December combined integration audit](docs/MIC_SEARCH_INTEGRATION_2026_12_14.md)
+records the reconciled microphone, search and download fixes, preserved historical
+reader inputs, and completed local validation of the combined source.
 The generated SQLite pack is not checked in; its archived sources and deterministic builder are.
 
 Offline verification (without CI or an APK build):

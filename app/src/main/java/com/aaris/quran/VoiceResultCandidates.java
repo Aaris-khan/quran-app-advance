@@ -85,10 +85,9 @@ final class VoiceResultCandidates {
     private static Map<String,Integer> negatives(String value) {
         Map<String,Integer> result = new HashMap<>();
         for (String token : TextMatch.tokens(value)) {
-            // These extra ambiguous forms are retained conservatively, as at
-            // rolling-transcript boundaries; this is not a semantic classifier.
-            if (TextMatch.negative(token) || token.equals("ما") || token.equals("ना")
-                    || token.equals("wala") || token.equals("walam") || token.equals("walan"))
+            // Optional spans and rolling windows preserve the same heard boundary
+            // words, including ambiguous attached particles, without classifying them globally.
+            if (VoiceTranscript.preserveBoundaryWord(token))
                 result.put(token, result.getOrDefault(token, 0) + 1);
         }
         return result;

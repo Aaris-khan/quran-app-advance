@@ -20,7 +20,7 @@ public final class NegationChecks {
     }
     public static int run(){
         checks=0;
-        for(String raw:Arrays.asList("don't","DON'T","don’t","DONT","न","ना")){
+        for(String raw:Arrays.asList("don't","DON'T","don’t","DONT","न","ना","نہیں","نہيں","نهيں")){
             List<String> tokens=TextMatch.tokens(raw);
             check(tokens.size()==1&&TextMatch.negative(tokens.get(0)),"A normalized explicit negative is unprotected: "+raw);
             String query=raw+" alpha beta";
@@ -35,7 +35,7 @@ public final class NegationChecks {
         check(TextMatch.distance("dont","done",1)>1,"An English negative was repaired into a positive source word");
         check(TextMatch.distance("न","ना",1)>1,"Different explicit negatives require a curated witness, not spelling repair");
 
-        for(String query:Arrays.asList("don't alpha beta","DONT alpha beta","don’t alpha beta","न alpha beta","ना alpha beta")){
+        for(String query:Arrays.asList("don't alpha beta","DONT alpha beta","don’t alpha beta","न alpha beta","ना alpha beta","نہیں alpha beta")){
             TextMatch bridged=compare(query,"not alpha beta",aliases(query));
             check(bridged.accepted&&bridged.matched==3&&bridged.exact==2&&!bridged.phrase,
                 "A closed negative alias lost its source witness or claimed literal equivalence: "+query);
@@ -78,6 +78,15 @@ public final class NegationChecks {
             check(hits.stream().noneMatch(hit->hit.ayah.number==5),"A Hindi negative query admitted the positive-only source: "+query);
             check(!hits.isEmpty()&&hits.get(0).match.phrase&&hits.get(0).match.exact==4,
                 "A Hindi negative's exact original quotation disappeared: "+query);
+        }
+        SearchEngine urdu=new SearchEngine(Arrays.asList(fixture(1,"نہیں alpha beta"),
+            fixture(2,"alpha beta"),fixture(3,"نهيں alpha beta")));
+        for(String query:Arrays.asList("نہیں alpha beta","نہيں alpha beta","نهيں alpha beta")){
+            List<SearchEngine.Result> hits=urdu.search(query,20).results;
+            check(hits.stream().noneMatch(hit->hit.ayah.number==2),
+                "Canonical Urdu negation admitted a positive-only source: "+query);
+            check(!hits.isEmpty()&&hits.get(0).match.phrase&&hits.get(0).match.exact==3,
+                "Canonical Urdu negation lost its original literal negative source witness: "+query);
         }
         for(String query:Arrays.asList("prayer dont","न नमाज","ना सब्र"))
             check(!HadithTopicQuery.plan(query).eligible,"A noun-topic lane cannot assert a negative query: "+query);

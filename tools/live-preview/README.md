@@ -109,11 +109,11 @@ provider or validate microphone hardware.
 Keyboard and microphone lifecycle checks can run separately or together:
 
 ```sh
-python3 tools/live_preview.py --check-layout --check-input --check-lifecycle --check-voice-recovery --check-snippets --check-search
+python3 tools/live_preview.py --check-layout --check-input --check-lifecycle --check-voice-recovery --check-snippets --check-search --check-startup-state
 ```
 
 The combined command runs layout, input, lifecycle, reader-follow, voice recovery,
-dispatch, source/snippet and smart-search checks. Individual flags run the selected
+dispatch, source/snippet, smart-search and startup-state checks. Individual flags run the selected
 families. Each family runs in a fresh JVM so native resources and temporary source
 pack copies do not accumulate across families. Complete per-family logs, a combined
 summary, and the exact copied app/core Java hashes remain in the generation directory.
@@ -148,6 +148,16 @@ search workers, verify unchanged input and source highlights, and reject the
 observed positive-only results for a joined negative query.
 An earlier reordered word group cannot replace the attested phrase in a repaired
 match's excerpt, highlights or initial full-source scroll position.
+An archived zero-width joiner stays inside its original highlighted word. A
+canceled record request cannot carry its search highlight into another record.
+
+`--check-startup-state` holds source-readiness delivery while the actual Activity
+is recreated repeatedly. It checks that the saved search, source selections and
+reader anchor survive the splash, that later saves use current UI state, and
+that completed document-picker results and a deferred timer intent remain
+current. Back exits the pending splash on its first press, and a late readiness
+callback cannot reopen that Activity. These checks use the real source stores;
+their readiness latch controls only completion order.
 
 `--check-search` exercises exact references without a full-text index, incomplete
 and out-of-range coordinates, independent Quran/Hadith completion, stale-result

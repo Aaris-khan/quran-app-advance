@@ -10,6 +10,7 @@ public final class VoiceSessionPolicy {
 
     private boolean enabled, foreground = true, closed;
     private long epoch, sequence, request, nextStart = Long.MAX_VALUE;
+    private long retryNotBefore = Long.MIN_VALUE;
     private int failures;
 
     public void start(long now) {
@@ -18,6 +19,7 @@ public final class VoiceSessionPolicy {
         enabled = true;
         request = 0;
         failures = 0;
+        retryNotBefore = Long.MIN_VALUE;
         nextStart = foreground ? now : Long.MAX_VALUE;
     }
 
@@ -26,6 +28,7 @@ public final class VoiceSessionPolicy {
         enabled = false;
         request = 0;
         failures = 0;
+        retryNotBefore = Long.MIN_VALUE;
         nextStart = Long.MAX_VALUE;
     }
 
@@ -36,8 +39,11 @@ public final class VoiceSessionPolicy {
         if (!isEnabled()) return;
         epoch++;
         request = 0;
-        failures = 0;
-        nextStart = foreground ? now + 300 : Long.MAX_VALUE;
+        // A new phrase changes transcript ownership, not the provider's retry policy.
+        // Keep both its accumulated failures and its pending cooldown. Recording the
+        // release gap here also prevents a foreground change from bypassing it.
+        retryNotBefore = Math.max(retryNotBefore, deadline(now, 300));
+        nextStart = foreground ? retryNotBefore : Long.MAX_VALUE;
     }
 
     public void setForeground(boolean value, long now) {
@@ -45,13 +51,16 @@ public final class VoiceSessionPolicy {
         epoch++;
         foreground = value;
         request = 0;
-        nextStart = enabled && foreground ? now : Long.MAX_VALUE;
+        // Releasing capture does not erase a provider's pending cooldown. An
+        // interrupted active request has no pending retry and can resume at once.
+        nextStart = enabled && foreground ? Math.max(now, retryNotBefore) : Long.MAX_VALUE;
     }
 
     /** Returns a nonzero request id exactly once when the next request is due. */
     public long begin(long now) {
         if (closed || !enabled || !foreground || request != 0 || now < nextStart) return 0;
         request = ++sequence;
+        retryNotBefore = Long.MIN_VALUE;
         nextStart = Long.MAX_VALUE;
         return request;
     }
@@ -68,6 +77,7 @@ public final class VoiceSessionPolicy {
         if (reason == End.FATAL) {
             enabled = false;
             epoch++;
+            retryNotBefore = Long.MIN_VALUE;
             nextStart = Long.MAX_VALUE;
             return true;
         }
@@ -81,7 +91,7 @@ public final class VoiceSessionPolicy {
             long ceiling = reason == End.RATE_LIMIT ? 30000 : 10000;
             delay = Math.min(ceiling, base << Math.min(failures - 1, 6));
         }
-        nextStart = now + delay;
+        retryNotBefore = nextStart = deadline(now, delay);
         return true;
     }
 
@@ -90,8 +100,12 @@ public final class VoiceSessionPolicy {
         if (!accepts(expectedEpoch, expectedRequest)) return false;
         request = 0;
         failures = 0;
-        nextStart = now + 300;
+        retryNotBefore = nextStart = deadline(now, 300);
         return true;
+    }
+
+    private static long deadline(long now, long delay) {
+        return now > Long.MAX_VALUE - delay ? Long.MAX_VALUE : now + delay;
     }
 
     public boolean isEnabled() { return enabled && !closed; }

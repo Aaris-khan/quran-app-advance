@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
     private QuranApp app;
     private ContentStore content;
     private LearningStore learning;
+    private Bundle pendingStartupState;
     private Typeface arabicFont;
     private Appearance appearance;
     private String translationId=EasyHindiStore.ID;
@@ -47,8 +48,10 @@ public final class MainActivity extends Activity {
     private static final class VoiceResumeIntent {
         final boolean followMode;
         final String hadithId,quranAnchorId;
-        VoiceResumeIntent(boolean followMode,String hadithId,String quranAnchorId){
+        final long explicitRecitationSequence;
+        VoiceResumeIntent(boolean followMode,String hadithId,String quranAnchorId,long explicitRecitationSequence){
             this.followMode=followMode;this.hadithId=hadithId;this.quranAnchorId=quranAnchorId;
+            this.explicitRecitationSequence=explicitRecitationSequence;
         }
     }
     private int voiceInsetRight,voiceInsetBottom;
@@ -77,8 +80,6 @@ public final class MainActivity extends Activity {
     /** Accepted speech can advance while manual navigation temporarily holds the visible reader. */
     private VoiceFollowTracker.Candidate voiceDeferredTarget;
     private HadithStore.Record voiceDeferredHadith;
-    private String pendingHadithHighlight="";
-    private boolean pendingHadithHighlightContiguous;
     private TranslationSpeech translationSpeech;
     private FrameLayout root,overlay;
     private LinearLayout layout,body,header,bottom;
@@ -127,8 +128,13 @@ public final class MainActivity extends Activity {
     private FrameLayout wordAudioReaderButton,readerListenButton;
     private FrameLayout recitationBannerToggle,recitationControlsToggle;
     private View recitationBannerPrevious,recitationBannerNext,recitationControlsPrevious,recitationControlsNext,recitationControlsStop;
-    private ProgressBar searchProgress;
-    private Runnable recitationListener,hadithListener,operationListener,researchPdfListener,preparedExportListener,restoreImportListener,activeSearchRefresh;
+    private ProgressBar searchProgress,operationDownloadProgress,recitationDownloadProgress,wordAudioDownloadProgress;
+    private TextView recitationCurrentDownloadStatus,recitationCurrentDownloadButton;
+    private LinearLayout recitationSurahDownloadList;
+    private String recitationPanelReciter;
+    private int recitationPanelSurah,recitationPanelAyahCount;
+    private DownloadProgress recitationPanelProgress;
+    private Runnable recitationListener,recitationPlaybackListener,hadithListener,operationListener,researchPdfListener,preparedExportListener,restoreImportListener,activeSearchRefresh;
     private final LinkedHashSet<String> selectedEvidence=new LinkedHashSet<>();
     private final Map<String,JSONObject> selectionTrace=new LinkedHashMap<>();
     private final Map<String,List<TextView>> evidenceControls=new HashMap<>();
@@ -254,10 +260,15 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);app=(QuranApp)getApplication();
+        pendingStartupState=savedStartupState(state);
         Object retained=getLastNonConfigurationInstance();
         if(retained instanceof VoiceResumeIntent)voiceResumeIntent=(VoiceResumeIntent)retained;
+        // Notification/headset playback is an explicit choice even while this Activity is
+        // paused or waiting for content. Register before asynchronous startup can resume Mic.
+        recitationPlaybackListener=this::prepareForExplicitRecitationPlayback;
+        app.addExplicitRecitationListener(recitationPlaybackListener);
         if(state!=null)hadithQuery=state.getString("hadith_query","");
-        if(state!=null){pendingAmbient=state.getBoolean("pending_ambient");previewAmbient=state.getBoolean("preview_ambient");ambientResumePending=state.getBoolean("ambient_resume_pending");openOtherAppsAfterAmbientStart=state.getBoolean("ambient_open_other_apps");}
+        if(state!=null){pendingAmbient=state.getBoolean("pending_ambient");previewAmbient=state.getBoolean("preview_ambient");ambientResumePending=state.getBoolean("ambient_resume_pending");openOtherAppsAfterAmbientStart=state.getBoolean("ambient_open_other_apps");ambientSheetRequested=state.getBoolean("ambient_sheet_requested");}
         if(state!=null&&ExportStaging.validToken(state.getString("pending_export")))pendingExport=state.getString("pending_export");
         appearance=Appearance.load(this);Glass.apply(appearance);arabicFont=appearance.typeface(this);
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
@@ -308,7 +319,7 @@ public final class MainActivity extends Activity {
                 ArrayList<String> hadithIds=state.getStringArrayList("hadith_evidence");if(hadithIds!=null)for(String id:hadithIds)if(id!=null&&!id.isEmpty()&&selectedHadith.size()<ResearchExport.MAX_RECORDS)selectedHadith.add(id);
                 try{JSONObject traces=new JSONObject(state.getString("selection_trace","{}"));for(String id:selectedEvidence)selectionTrace.put(id,traces.has(id)?traces.getJSONObject(id):selectionOrigin("RESTORED_SELECTION_WITHOUT_TRACE"));}catch(JSONException ignored){}
             }
-            readingPosition=content.readingPosition(state==null?learning.get("reader_anchor",""):state.getString("reader_anchor",""));
+            readingPosition=content.readingPosition(state==null||!state.containsKey("reader_anchor")?learning.get("reader_anchor",""):state.getString("reader_anchor",""));
             if(readingPosition!=null){
                 Ayah anchor=content.ayah(readingPosition.anchorId);
                 if(anchor!=null){
@@ -319,8 +330,10 @@ public final class MainActivity extends Activity {
                 readerSurah=Math.max(1,Math.min(114,readerSurah));
                 readerStart=readerPageStart(Math.max(1,Math.min(content.surah(readerSurah).count,readerStart)));
             }
+            pendingStartupState=null;
             if(openRecitationIntent(getIntent())){voiceUiReady=true;resumeVoiceAfterConfiguration();return;}
             if(getIntent().getBooleanExtra("open_ambient",false)){tab=3;ambientSheetRequested=true;getIntent().removeExtra("open_ambient");}
+            if(ambientSheetRequested)tab=3;
             tab=Math.max(0,Math.min(3,tab));
             boolean reopenSearch=state!=null&&state.getBoolean("search_open",false)&&!ambientSheetRequested;
             if(reopenSearch){applyWindowAppearance();searchScreen();}else show();
@@ -330,13 +343,45 @@ public final class MainActivity extends Activity {
     }
     private static float clamp(float x,float min,float max){return Math.max(min,Math.min(max,x));}
     private static float parseFloat(String value,float fallback){try{return Float.parseFloat(value);}catch(Exception e){return fallback;}}
-    @Override protected void onSaveInstanceState(Bundle state){captureReaderPosition();super.onSaveInstanceState(state);state.putBoolean("pending_ambient",pendingAmbient);state.putBoolean("ambient_resume_pending",ambientResumePending);state.putBoolean("preview_ambient",previewAmbient);state.putBoolean("ambient_open_other_apps",openOtherAppsAfterAmbientStart);state.putString("pending_export",pendingExport);state.putInt("tab",tab);state.putBoolean("reading",reading);state.putBoolean("quiet_reader",quietReader);state.putInt("surah",readerSurah);state.putInt("start",readerStart);if(readingPosition!=null)state.putString("reader_anchor",readingPosition.encode());state.putString("query",displayedSearchQuery());state.putBoolean("search_open",searching);state.putInt("search_scope",searchScope);state.putString("hadith_query",hadithQuery);state.putStringArrayList("hadith_evidence",new ArrayList<>(selectedHadith));state.putStringArrayList("evidence",new ArrayList<>(selectedEvidence));String trace=new JSONObject(selectionTrace).toString();if(trace.length()<=64000)state.putString("selection_trace",trace);}
+    private static Bundle savedStartupState(Bundle source){
+        Bundle saved=new Bundle();if(source==null)return saved;
+        // Only application UI state is deferred. Android's current framework state and
+        // permission/export results must not be overwritten by a previous Activity.
+        for(String key:new String[]{"tab","surah","start","search_scope"})
+            if(source.containsKey(key))saved.putInt(key,source.getInt(key));
+        for(String key:new String[]{"reading","quiet_reader","search_open"})
+            if(source.containsKey(key))saved.putBoolean(key,source.getBoolean(key));
+        for(String key:new String[]{"reader_anchor","query","hadith_query","selection_trace"})
+            if(source.containsKey(key))saved.putString(key,source.getString(key));
+        for(String key:new String[]{"evidence","hadith_evidence"})if(source.containsKey(key)){
+            ArrayList<String> values=source.getStringArrayList(key);
+            saved.putStringArrayList(key,values==null?null:new ArrayList<>(values));
+        }
+        return saved;
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        captureReaderPosition();super.onSaveInstanceState(state);
+        if(pendingStartupState!=null)state.putAll(pendingStartupState);
+        else{
+            state.putInt("tab",tab);state.putBoolean("reading",reading);state.putBoolean("quiet_reader",quietReader);
+            state.putInt("surah",readerSurah);state.putInt("start",readerStart);
+            if(readingPosition!=null)state.putString("reader_anchor",readingPosition.encode());
+            state.putString("query",displayedSearchQuery());state.putBoolean("search_open",searching);state.putInt("search_scope",searchScope);
+            state.putString("hadith_query",hadithQuery);state.putStringArrayList("hadith_evidence",new ArrayList<>(selectedHadith));
+            state.putStringArrayList("evidence",new ArrayList<>(selectedEvidence));
+            String trace=new JSONObject(selectionTrace).toString();if(trace.length()<=64000)state.putString("selection_trace",trace);
+        }
+        // These requests can finish while the content pack is still opening.
+        state.putBoolean("pending_ambient",pendingAmbient);state.putBoolean("ambient_resume_pending",ambientResumePending);
+        state.putBoolean("preview_ambient",previewAmbient);state.putBoolean("ambient_open_other_apps",openOtherAppsAfterAmbientStart);
+        state.putBoolean("ambient_sheet_requested",ambientSheetRequested);state.putString("pending_export",pendingExport);
+    }
     @Override public Object onRetainNonConfigurationInstance(){
         if(voiceEnabled())return new VoiceResumeIntent(voiceFollowMode,voiceHadithRecord==null?"":voiceHadithRecord.id,
-            resumed?visibleVoiceResumeAnchor():pausedVoiceAnchorId);
+            resumed?visibleVoiceResumeAnchor():pausedVoiceAnchorId,app.explicitRecitationSequence());
         return voiceResumeIntent;
     }
-    @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();if(voiceController!=null)voiceController.setForeground(true);resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
+    @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();if(voiceController!=null){if(voiceController.isEnabled())prepareAudioForVoiceCapture();voiceController.setForeground(true);}resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
     private String displayedSearchQuery(){
         return searching&&searchField!=null?searchField.getText().toString():searchQuery;
     }
@@ -348,7 +393,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){pausedVoiceAnchorId=visibleVoiceResumeAnchor();resumed=false;if(voiceController!=null)voiceController.setForeground(false);cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();}
     @Override protected void onStop(){if(learning!=null&&readingPosition!=null)learning.setReadingPosition(readingPosition.anchorId,readingPosition.encode());super.onStop();}
-    @Override protected void onDestroy(){if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;wordAudioPlayGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null&&app.recitationChanged==recitationListener)app.recitationChanged=null;if(app!=null&&app.hadithChanged==hadithListener)app.hadithChanged=null;if(app!=null&&app.operationChanged==operationListener)app.operationChanged=null;if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
+    @Override protected void onDestroy(){if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;wordAudioPlayGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null&&app.recitationChanged==recitationListener)app.recitationChanged=null;if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null&&app.hadithChanged==hadithListener)app.hadithChanged=null;if(app!=null&&app.operationChanged==operationListener)app.operationChanged=null;if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
     private boolean openRecitationIntent(Intent intent){
         if(intent==null||content==null||!intent.getBooleanExtra(RecitationService.OPEN_READER,false))return false;
         int surah=intent.getIntExtra(RecitationService.OPEN_SURAH,app==null?1:app.recitationSurah);
@@ -390,10 +435,10 @@ public final class MainActivity extends Activity {
         voiceSearchLanguage=null;captureReaderPosition();hideKeyboard();activeScroll=null;readerScroll=null;restoringReader=null;readerListenButton=null;readerVerses.clear();readerPlayButtons.clear();readerBookmarkButtons.clear();evidenceControls.clear();searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();if(debounce!=null)ui.removeCallbacks(debounce);hidePeek();layout.removeAllViews();searching=false;activeSearchRefresh=null;searchProgress=null;
         header=row(this);pad(header,20,10);layout.addView(header,new LinearLayout.LayoutParams(-1,-2));
         body=column(this);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        recitationBanner=recitationMiniPlayer();LinearLayout.LayoutParams playerSize=new LinearLayout.LayoutParams(-1,-2);playerSize.setMargins(dp(this,16),dp(this,4),dp(this,16),dp(this,5));layout.addView(recitationBanner,playerSize);refreshRecitation();
-        operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);layout.addView(operationBanner);refreshOperationUi();
+        recitationBanner=recitationMiniPlayer();observeVoiceDockFooter(recitationBanner);LinearLayout.LayoutParams playerSize=new LinearLayout.LayoutParams(-1,-2);playerSize.setMargins(dp(this,16),dp(this,4),dp(this,16),dp(this,5));layout.addView(recitationBanner,playerSize);refreshRecitation();
+        addOperationStatus();
         bottom=row(this);pad(bottom,6,5);
-        bottom.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->scheduleVoiceDockPosition());
+        observeVoiceDockFooter(bottom);
         LinearLayout.LayoutParams navSize=new LinearLayout.LayoutParams(-1,-2);
         if(appearance.isIvoryPaper()){
             bottom.setBackgroundColor(appearance.surface);
@@ -831,7 +876,7 @@ public final class MainActivity extends Activity {
         c.addView(ar);gap(c,8);
         List<String> grades=metadata==null?Collections.emptyList():metadata.grades;if(!grades.isEmpty())caption(c,String.join(" · ",grades));
         c.setFocusable(true);c.setContentDescription((info==null?"Hadith":info.nameEn)+" "+record.number);
-        c.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);pendingHadithHighlight=matchedQuery;pendingHadithHighlightContiguous=contiguous;hadithRecord(record.id);});Glass.cardMotion(c);
+        c.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);hadithRecord(record.id,null,null,null,matchedQuery,contiguous);});Glass.cardMotion(c);
     }
 
     private int beginHadithBrowse(){
@@ -985,8 +1030,11 @@ public final class MainActivity extends Activity {
     }
 
     private void hadithRecord(String id,String bookId,String chapterId,Runnable back){
+        hadithRecord(id,bookId,chapterId,back,"",false);
+    }
+    private void hadithRecord(String id,String bookId,String chapterId,Runnable back,String highlightQuery,boolean highlightContiguous){
         HadithStore store=app.hadith;
-        if(store!=null)new HadithRecordReader(store,bookId,chapterId,back).load(id);
+        if(store!=null)new HadithRecordReader(store,bookId,chapterId,back).load(id,highlightQuery,highlightContiguous);
     }
     private void hadithRecord(String id){hadithRecord(id,null,null,null);}
     private final class HadithPage {
@@ -1119,6 +1167,11 @@ public final class MainActivity extends Activity {
             if(id!=null)load(id);
         }
         private void load(String id){
+            load(id,"",false);
+        }
+        private void load(String id,String highlightQuery,boolean highlightContiguous){
+            // The source request owns its search evidence. A canceled/failed record load
+            // cannot leave a global highlight behind for the next unrelated navigation.
             startManualVoicePassage();
             markManualVoiceNavigation();
             int generation=beginHadithBrowse();
@@ -1133,7 +1186,7 @@ public final class MainActivity extends Activity {
                             if(!liveHadithBrowse(generation,page))return;
                             loading=false;
                             if(detail==null)showFailure("This Hadith record is not available in the installed edition.");
-                            else render(detail);
+                            else render(detail,highlightQuery,highlightContiguous);
                         });
                     }catch(Exception error){
                         android.util.Log.w("AarisHadith","Hadith record could not open",error);
@@ -1160,7 +1213,7 @@ public final class MainActivity extends Activity {
             next.setEnabled(hasNext);
             next.setAlpha(hasNext?1f:.36f);
         }
-        private void render(HadithDetailMeta detail){
+        private void render(HadithDetailMeta detail,String highlightQuery,boolean highlightContiguous){
             page.removeAllViews();
             HadithStore.Record record=detail.record;
             HadithStore.CollectionInfo info=store.collection(record.collectionId);
@@ -1196,7 +1249,6 @@ public final class MainActivity extends Activity {
             refreshVoiceUi();
             VoiceFollowTracker.Candidate target=pendingVoiceTarget;pendingVoiceTarget=null;
             final int targetGeneration=voiceGeneration.get();
-            String highlightQuery=pendingHadithHighlight;boolean highlightContiguous=pendingHadithHighlightContiguous;pendingHadithHighlight="";pendingHadithHighlightContiguous=false;
             source.post(()->{
                 if(voiceHadithRecord!=record||!source.isAttachedToWindow())return;
                 positionHadithVoiceDock();
@@ -1683,7 +1735,7 @@ public final class MainActivity extends Activity {
     private LinearLayout recitationMiniPlayer(){
         LinearLayout bar=row(this);pad(bar,8,6);bar.setBackground(new Surface(this,Surface.Kind.PANEL,highContrast));
         recitationBannerPrevious=iconButton("skip-previous","Previous ayah",()->{
-            if(app!=null&&app.recitationActive)RecitationService.command(this,RecitationService.PREVIOUS,app.recitationSurah,app.recitationAyah);
+            if(app!=null&&app.recitationActive)commandRecitation(RecitationService.PREVIOUS,app.recitationSurah,app.recitationAyah);
         });
         bar.addView(recitationBannerPrevious,new LinearLayout.LayoutParams(dp(this,48),dp(this,48)));
 
@@ -1700,12 +1752,12 @@ public final class MainActivity extends Activity {
         Glass.motion(info);LinearLayout.LayoutParams infoSize=new LinearLayout.LayoutParams(0,-2,1);infoSize.setMarginStart(dp(this,4));infoSize.setMarginEnd(dp(this,4));bar.addView(info,infoSize);
 
         recitationBannerToggle=(FrameLayout)primaryIconButton("pause","Pause recitation",()->{
-            if(app!=null&&app.recitationActive)RecitationService.command(this,RecitationService.PAUSE,app.recitationSurah,app.recitationAyah);
+            if(app!=null&&app.recitationActive)commandRecitation(RecitationService.PAUSE,app.recitationSurah,app.recitationAyah);
         });
         LinearLayout.LayoutParams toggleSize=new LinearLayout.LayoutParams(dp(this,52),dp(this,52));toggleSize.setMarginStart(dp(this,4));toggleSize.setMarginEnd(dp(this,4));bar.addView(recitationBannerToggle,toggleSize);
 
         recitationBannerNext=iconButton("skip-next","Next ayah",()->{
-            if(app!=null&&app.recitationActive)RecitationService.command(this,RecitationService.NEXT,app.recitationSurah,app.recitationAyah);
+            if(app!=null&&app.recitationActive)commandRecitation(RecitationService.NEXT,app.recitationSurah,app.recitationAyah);
         });
         bar.addView(recitationBannerNext,new LinearLayout.LayoutParams(dp(this,48),dp(this,48)));
         bar.setVisibility(View.GONE);return bar;
@@ -1753,19 +1805,42 @@ public final class MainActivity extends Activity {
                 }
             }else if(wasVisible){
                 Glass.dismiss(recitationBanner,()->{
-                    if(app==null||!app.recitationActive)recitationBanner.setVisibility(View.GONE);
+                    if(app==null||!app.recitationActive){recitationBanner.setVisibility(View.GONE);scheduleVoiceDockPosition();}
                 });
             }
         }
         refreshReaderPlaybackUi();
         refreshAyahActionPlaybackUi();
         refreshRecitationControlsUi();
+        scheduleVoiceDockPosition();
+    }
+    private void commandRecitation(String action,int surah,int ayah){
+        if(voiceEnabled())stopVoice(false);
+        wordAudioPlayGeneration++;
+        if(translationSpeech!=null)translationSpeech.stop();
+        if(app!=null&&app.audio!=null)app.audio.stop();
+        RecitationService.command(this,action,surah,ayah);
+    }
+    private void prepareForExplicitRecitationPlayback(){
+        if(isDestroyed())return;
+        // stopVoice also cancels a permission/configuration restart that has not captured yet.
+        stopVoice(false);
+        wordAudioPlayGeneration++;
+        if(translationSpeech!=null)translationSpeech.stop();
+        if(app!=null&&app.audio!=null)app.audio.stop();
+    }
+    private void prepareDeviceVoice(){
+        if(voiceEnabled())stopVoice(false);
+        wordAudioPlayGeneration++;
+        app.cancelPendingRecitationPlayback();
+        stopService(new Intent(this,RecitationService.class));
+        if(app.audio!=null)app.audio.stop();
     }
     private void toggleReaderPlayback(Ayah a){
         if(voiceEnabled())stopVoice(false);
         if(a==null||app==null)return;
         if(app.recitationActive&&app.recitationSurah==a.surah&&app.recitationAyah==a.number){
-            RecitationService.command(this,RecitationService.PAUSE,a.surah,a.number);
+            commandRecitation(RecitationService.PAUSE,a.surah,a.number);
             return;
         }
         playAyah(a);
@@ -1942,9 +2017,59 @@ public final class MainActivity extends Activity {
     private void pauseWordAudioDownload(){
         if(app!=null&&app.audioDownloads!=null&&app.audioDownloads.busy()){app.audioDownloads.cancel();refreshOperationUi();}
     }
+    private void toggleRecitationDownload(){
+        if(app==null||app.recitationDownloads==null)return;
+        RecitationDownloads downloads=app.recitationDownloads;
+        if(downloads.busy){pauseRecitationDownload();return;}
+        RecitationDownloads.Request request=downloads.lastRequest();
+        if(downloads.snapshot().resumable()&&request!=null)downloadRecitation(request.reciter,request.first,request.last);
+    }
+    private void toggleWordAudioDownload(){
+        if(app==null||app.audioDownloads==null)return;
+        QuranAudioDownloadManager downloads=app.audioDownloads;
+        if(downloads.busy()){pauseWordAudioDownload();return;}
+        if(downloads.snapshot().resumable()){
+            int surah=downloads.lastRequestedSurah();
+            downloads.resume(new WordAudioDownloadUi(this,surah,surah==0));
+        }
+    }
+    private ProgressBar downloadProgressBar(){
+        ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(MINT));
+        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(MINT));
+        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.argb(40,128,128,128)));
+        bar.setPadding(0,0,0,0);bar.setVisibility(View.GONE);return bar;
+    }
+    private void addDownloadProgress(LinearLayout parent,ProgressBar bar){
+        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,dp(this,6));
+        size.topMargin=dp(this,8);size.bottomMargin=dp(this,10);parent.addView(bar,size);
+    }
+    private void bindDownloadProgress(ProgressBar bar,DownloadProgress progress){
+        if(bar==null)return;
+        bar.setVisibility(progress.visible()?View.VISIBLE:View.GONE);
+        int value=progress.percent();bar.setIndeterminate(value<0);
+        if(value>=0)bar.setProgress(value);
+        bar.setContentDescription(progress.text());
+        if(Build.VERSION.SDK_INT>=30)bar.setStateDescription(progress.summary());
+    }
+    private void bindDownloadAction(TextView action,DownloadProgress progress,boolean busy,String subject){
+        // These are the currently owned panel controls, including its first pre-attachment
+        // binding. Dismissal clears the fields; asynchronous captured views stay guarded.
+        if(action==null)return;
+        action.setVisibility(busy||progress.resumable()?View.VISIBLE:View.GONE);
+        boolean pausing=progress.phase==DownloadProgress.Phase.PAUSING;
+        action.setText(pausing?"Pausing…":busy?"Pause "+subject:progress.phase==DownloadProgress.Phase.PAUSED?"Resume "+subject:"Retry "+subject);
+        action.setEnabled(!pausing);action.setAlpha(pausing?.6f:1f);
+    }
+    private void addOperationStatus(){
+        operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);layout.addView(operationBanner);
+        operationDownloadProgress=downloadProgressBar();addDownloadProgress(layout,operationDownloadProgress);
+        observeVoiceDockFooter(operationBanner);observeVoiceDockFooter(operationDownloadProgress);
+        refreshOperationUi();
+    }
     private void openOperationStatus(){
-        boolean reciterBusy=app!=null&&app.recitationDownloads!=null&&app.recitationDownloads.busy;
-        boolean wordBusy=app!=null&&app.audioDownloads!=null&&app.audioDownloads.busy();
+        boolean reciterBusy=app!=null&&app.recitationDownloads!=null&&(app.recitationDownloads.busy||app.recitationDownloads.snapshot().resumable());
+        boolean wordBusy=app!=null&&app.audioDownloads!=null&&(app.audioDownloads.busy()||app.audioDownloads.snapshot().resumable());
         if(reciterBusy||wordBusy){
             Ayah current=content==null?null:content.ayah(readingPosition==null?"Q:"+readerSurah+":"+readerStart:readingPosition.anchorId);
             if(current==null&&content!=null)current=content.ayah("Q:"+readerSurah+":"+readerStart);
@@ -1959,38 +2084,62 @@ public final class MainActivity extends Activity {
         QuranAudioDownloadManager words=app.audioDownloads;
         boolean reciterBusy=app.recitationDownloads!=null&&app.recitationDownloads.busy;
         boolean wordBusy=words!=null&&words.busy();
+        DownloadProgress reciterProgress=app.recitationDownloads==null?DownloadProgress.IDLE:app.recitationDownloads.snapshot();
+        DownloadProgress wordProgress=words==null?DownloadProgress.IDLE:words.snapshot();
+        boolean reciterVisible=reciterBusy||reciterProgress.resumable(),wordVisible=wordBusy||wordProgress.resumable();
         boolean pdfBusy=app.researchPdfBusy.get(),exportBusy=app.exportPrepareBusy.get()||app.exportWriteBusy.get();
         int active=(reciterBusy?1:0)+(wordBusy?1:0)+(pdfBusy?1:0)+(exportBusy?1:0)+(wordAudioSummaryPending?1:0);
         String status="";
-        if(active>1)status=active+" background tasks active · Tap for details";
-        else if(reciterBusy)status=app.recitationDownloads.progress==null||app.recitationDownloads.progress.isEmpty()?"Preparing reciter audio…":app.recitationDownloads.progress;
-        else if(wordBusy)status=words.progress()==null||words.progress().isEmpty()?"Preparing word audio…":words.progress();
+        if(reciterVisible&&wordVisible)status="Reciter audio · "+reciterProgress.summary()+"\nWord audio · "+wordProgress.summary()+" · Tap for details";
+        else if(reciterVisible)status="Reciter audio · "+reciterProgress.summary()+"\n"+reciterProgress.detail();
+        else if(wordVisible)status=wordProgress.text();
+        else if(active>1)status=active+" background tasks active · Tap for details";
         else if(pdfBusy)status="Preparing research PDF on your phone…";
         else if(exportBusy)status="Preparing or saving export on your phone…";
         else if(wordAudioSummaryPending)status="Checking downloaded word audio…";
         // Initialise before attachment too: otherwise a cold start leaves an empty clickable banner.
         if(operationBanner!=null){
             operationBanner.setText(status);operationBanner.setContentDescription(status);
-            operationBanner.setVisibility(active>0&&!quietReader?View.VISIBLE:View.GONE);
+            operationBanner.setVisibility((active>0||reciterVisible||wordVisible)&&!quietReader?View.VISIBLE:View.GONE);
         }
-        if(recitationDownloadStatus!=null&&recitationDownloadStatus.isAttachedToWindow()){
+        bindDownloadProgress(operationDownloadProgress,reciterVisible?reciterProgress:wordVisible?wordProgress:DownloadProgress.IDLE);
+        if(operationDownloadProgress!=null&&(quietReader||reciterVisible&&wordVisible))operationDownloadProgress.setVisibility(View.GONE);
+        if(recitationDownloadStatus!=null){
             String value=app.recitationDownloads==null?"":app.recitationDownloads.progress;
             recitationDownloadStatus.setText(value==null||value.isEmpty()?"Reciter downloads are ready.":value);
         }
-        if(recitationPauseButton!=null&&recitationPauseButton.isAttachedToWindow())recitationPauseButton.setVisibility(reciterBusy?View.VISIBLE:View.GONE);
-        if(wordAudioDownloadStatus!=null&&wordAudioDownloadStatus.isAttachedToWindow()){
+        bindDownloadProgress(recitationDownloadProgress,reciterProgress);
+        bindDownloadAction(recitationPauseButton,reciterProgress,reciterBusy,"reciter download");
+        refreshRecitationDownloadInventory(reciterProgress,reciterBusy);
+        if(wordAudioDownloadStatus!=null){
             String value=wordAudioSummaryPending?"Checking downloaded word audio…":words==null?"Word audio downloads are unavailable.":words.progress();
             wordAudioDownloadStatus.setText(value==null||value.isEmpty()?"Word audio downloads are ready.":value);
         }
-        if(wordAudioPauseButton!=null&&wordAudioPauseButton.isAttachedToWindow())wordAudioPauseButton.setVisibility(wordBusy?View.VISIBLE:View.GONE);
+        bindDownloadProgress(wordAudioDownloadProgress,wordProgress);
+        bindDownloadAction(wordAudioPauseButton,wordProgress,wordBusy,"word-audio download");
         if(wordAudioReaderButton!=null&&wordAudioReaderButton.isAttachedToWindow()){
             if(wordBusy&&words.activeSurah()==readerSurah){
                 int value=words.percent();updateWordAudioReaderButton(wordAudioReaderButton,value>=0?"Word audio download · "+value+"%":"Downloading word audio");
             }else if(!wordBusy)updateWordAudioReaderButton(wordAudioReaderButton,wordAudioReaderLabel(readerSurah));
         }
+        scheduleVoiceDockPosition();
+    }
+    private void refreshRecitationDownloadInventory(DownloadProgress progress,boolean busy){
+        if(recitationPanelReciter==null||recitationCurrentDownloadStatus==null||!recitationCurrentDownloadStatus.isAttachedToWindow())return;
+        int state=app.recitationDownloads.markedCompleteState(recitationPanelReciter,recitationPanelSurah,recitationPanelAyahCount);
+        if(state>=0)updateCurrentRecitationStatus(recitationCurrentDownloadStatus,recitationCurrentDownloadButton,state>0);
+        RecitationDownloads.Request request=app.recitationDownloads.lastRequest();
+        if(!busy&&progress!=recitationPanelProgress&&request!=null&&request.reciter.equals(recitationPanelReciter)
+                &&recitationSurahDownloadList!=null&&recitationSurahDownloadList.isAttachedToWindow()){
+            // The original Activity's completion callback may be gone after rotation. Application
+            // progress is the source of truth for Resume/Retry and the currently open panel too.
+            fillRecitationSurahDownloads(recitationSurahDownloadList,recitationPanelReciter);
+        }
+        recitationPanelProgress=progress;
     }
     private void playAyah(Ayah a){
         if(a==null)return;
+        if(voiceEnabled())stopVoice(false);
         playAyah(a,++wordAudioPlayGeneration,null,null);
     }
     private void playAyah(Ayah a,int generation){
@@ -2042,26 +2191,38 @@ public final class MainActivity extends Activity {
         // The large "Quran audio" download is the verified isolated-word pack. If it is present,
         // the ayah play button must actually work offline instead of failing on a remote reciter.
         if(!reciterOffline&&wordFallbackReady){
+            app.cancelPendingRecitationPlayback();
             stopService(new Intent(this,RecitationService.class));
             if(app.audio.playSequence(words)){toast("Playing downloaded word audio");return;}
         }
 
         if(!preferences.getBoolean("chosen",false)){audioControls(a);return;}
         if(app.audio!=null)app.audio.stop();
-        RecitationService.command(this,RecitationService.PLAY,a.surah,a.number);
+        commandRecitation(RecitationService.PLAY,a.surah,a.number);
     }
     private void audioControls(Ayah a){
         if(a==null)return;LinearLayout page=sheet("Recitation & audio");Dialog dialog=activeDialog;recitationControlsDialog=dialog;
-        dialog.setOnDismissListener(d->{recitationListGeneration++;if(recitationControlsDialog==dialog){recitationControlsDialog=null;recitationControlsTransport=null;recitationControlsStatus=null;recitationControlsToggle=null;recitationControlsPrevious=null;recitationControlsNext=null;recitationControlsStop=null;}if(activeDialog==dialog){activeDialog=null;if(tab==1&&reading&&!isFinishing()&&!isDestroyed())show();}});
+        dialog.setOnDismissListener(d->{
+            recitationListGeneration++;
+            if(recitationControlsDialog==dialog){
+                recitationControlsDialog=null;recitationControlsTransport=null;recitationControlsStatus=null;
+                recitationControlsToggle=null;recitationControlsPrevious=null;recitationControlsNext=null;recitationControlsStop=null;
+                recitationCurrentDownloadStatus=null;recitationCurrentDownloadButton=null;recitationSurahDownloadList=null;
+                recitationPanelReciter=null;recitationPanelProgress=null;recitationDownloadCompletion=null;
+                recitationDownloadStatus=null;recitationDownloadProgress=null;recitationPauseButton=null;
+                wordAudioDownloadStatus=null;wordAudioDownloadProgress=null;wordAudioPauseButton=null;
+            }
+            if(activeDialog==dialog){activeDialog=null;if(tab==1&&reading&&!isFinishing()&&!isDestroyed())show();}
+        });
         recitationControlsStatus=text(this,"",13,INK);
         recitationControlsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(recitationControlsStatus);
         LinearLayout transport=row(this);pad(transport,0,6);
         transport.setGravity(Gravity.CENTER);recitationControlsTransport=transport;
-        recitationControlsPrevious=iconButton("skip-previous","Previous ayah",()->{if(app.recitationActive)RecitationService.command(this,RecitationService.PREVIOUS,app.recitationSurah,app.recitationAyah);});
-        recitationControlsToggle=(FrameLayout)primaryIconButton("pause","Pause recitation",()->{if(app.recitationActive)RecitationService.command(this,RecitationService.PAUSE,app.recitationSurah,app.recitationAyah);});
-        recitationControlsNext=iconButton("skip-next","Next ayah",()->{if(app.recitationActive)RecitationService.command(this,RecitationService.NEXT,app.recitationSurah,app.recitationAyah);});
-        recitationControlsStop=iconButton("stop","Stop recitation",()->{if(app.recitationActive)stopService(new Intent(this,RecitationService.class));});
+        recitationControlsPrevious=iconButton("skip-previous","Previous ayah",()->{if(app.recitationActive)commandRecitation(RecitationService.PREVIOUS,app.recitationSurah,app.recitationAyah);});
+        recitationControlsToggle=(FrameLayout)primaryIconButton("pause","Pause recitation",()->{if(app.recitationActive)commandRecitation(RecitationService.PAUSE,app.recitationSurah,app.recitationAyah);});
+        recitationControlsNext=iconButton("skip-next","Next ayah",()->{if(app.recitationActive)commandRecitation(RecitationService.NEXT,app.recitationSurah,app.recitationAyah);});
+        recitationControlsStop=iconButton("stop","Stop recitation",()->{wordAudioPlayGeneration++;app.cancelPendingRecitationPlayback();if(app.recitationActive)stopService(new Intent(this,RecitationService.class));});
         LinearLayout.LayoutParams previousSize=new LinearLayout.LayoutParams(dp(this,52),dp(this,52));previousSize.setMarginEnd(dp(this,10));transport.addView(recitationControlsPrevious,previousSize);
         transport.addView(recitationControlsToggle,new LinearLayout.LayoutParams(dp(this,56),dp(this,56)));
         LinearLayout.LayoutParams nextSize=new LinearLayout.LayoutParams(dp(this,52),dp(this,52));nextSize.setMarginStart(dp(this,10));transport.addView(recitationControlsNext,nextSize);
@@ -2074,15 +2235,25 @@ public final class MainActivity extends Activity {
         caption(page,"Choose a reciter. During playback, changing it restarts the current ayah; your choice is remembered.");gap(page,12);
         for(int i=0;i<RecitationDownloads.IDS.length;i++){
             String id=RecitationDownloads.IDS[i],name=RecitationDownloads.NAMES[i];boolean current=id.equals(selected);
-            TextView choice=button((current?"✓ ":"")+name,()->{if(id.equals(selected))return;preferences.edit().putString("reciter",id).putBoolean("chosen",true).apply();if(app.recitationActive)RecitationService.command(this,RecitationService.PLAY,app.recitationSurah,app.recitationAyah);audioControls(a);});
+            TextView choice=button((current?"✓ ":"")+name,()->{if(id.equals(selected))return;preferences.edit().putString("reciter",id).putBoolean("chosen",true).apply();if(app.recitationActive)commandRecitation(RecitationService.PLAY,app.recitationSurah,app.recitationAyah);audioControls(a);});
             choice.setSelected(current);choice.setContentDescription(name+(current?", selected":""));page.addView(choice);gap(page,8);
         }
         Switch mode=new Switch(this);mode.setText("Continue to the end of this Surah");mode.setTextColor(INK);mode.setMinHeight(dp(this,48));mode.setChecked(preferences.getBoolean("continuous",true));mode.setOnCheckedChangeListener((b,v)->preferences.edit().putBoolean("continuous",v).apply());page.addView(mode);
-        LinearLayout repeats=row(this);int[] repeatOptions={1,3,5};int selectedRepeat=preferences.getInt("repeat",1);
-        for(int i=0;i<repeatOptions.length;i++){int n=repeatOptions[i];boolean current=selectedRepeat==n;TextView repeat=button("Repeat "+n+(current?" ✓":""),()->{preferences.edit().putInt("repeat",n).apply();audioControls(a);});repeat.setSelected(current);repeat.setContentDescription("Repeat "+n+(current?", selected":""));LinearLayout.LayoutParams repeatSize=new LinearLayout.LayoutParams(0,-2,1);if(i>0)repeatSize.setMarginStart(dp(this,6));repeats.addView(repeat,repeatSize);}page.addView(repeats);gap(page,12);
+        boolean stackRepeats=getResources().getConfiguration().fontScale>=1.5f;
+        LinearLayout repeats=stackRepeats?column(this):row(this);int[] repeatOptions={1,3,5};int selectedRepeat=preferences.getInt("repeat",1);
+        for(int i=0;i<repeatOptions.length;i++){
+            int n=repeatOptions[i];boolean current=selectedRepeat==n;
+            TextView repeat=button("Repeat "+n+(current?" ✓":""),()->{preferences.edit().putInt("repeat",n).apply();audioControls(a);});
+            repeat.setSelected(current);repeat.setContentDescription("Repeat "+n+(current?", selected":""));
+            LinearLayout.LayoutParams repeatSize=stackRepeats?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1);
+            if(i>0){if(stackRepeats)repeatSize.topMargin=dp(this,6);else repeatSize.setMarginStart(dp(this,6));}
+            repeats.addView(repeat,repeatSize);
+        }
+        page.addView(repeats);gap(page,12);
         page.addView(primary("Listen from "+a.surah+":"+a.number,()->{preferences.edit().putBoolean("chosen",true).apply();dialog.dismiss();playAyah(a);}));gap(page,8);
         gap(page,12);recitationDownloadStatus=text(this,app.recitationDownloads.progress,13,MUTED);page.addView(recitationDownloadStatus);
-        recitationPauseButton=button("Pause reciter download",this::pauseRecitationDownload);page.addView(recitationPauseButton);
+        recitationDownloadProgress=downloadProgressBar();addDownloadProgress(page,recitationDownloadProgress);
+        recitationPauseButton=button("Pause reciter download",this::toggleRecitationDownload);page.addView(recitationPauseButton);
         int currentAyahCount=content.surah(a.surah).count;
         int offlineState=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount);
         boolean offline=offlineState>0;
@@ -2103,6 +2274,9 @@ public final class MainActivity extends Activity {
         });
         if(offlineState<0){currentDownload[0].setEnabled(false);currentDownload[0].setAlpha(.62f);}
         page.addView(currentDownload[0]);gap(page,8);
+        recitationCurrentDownloadStatus=currentRecitationStatus;recitationCurrentDownloadButton=currentDownload[0];
+        recitationSurahDownloadList=surahDownloads;recitationPanelReciter=selected;recitationPanelSurah=a.surah;
+        recitationPanelAyahCount=currentAyahCount;recitationPanelProgress=app.recitationDownloads.snapshot();
         if(offlineState<0)verifyCurrentRecitationState(selected,a.surah,currentAyahCount,dialog,currentRecitationStatus,currentDownload[0]);
 
         page.addView(button("Download all Surahs · "+RecitationDownloads.NAMES[RecitationDownloads.index(selected)],()->{
@@ -2120,7 +2294,8 @@ public final class MainActivity extends Activity {
         page.addView(button("Word audio · This Surah",()->audioSurahPrompt(a.surah)));gap(page,8);
         page.addView(button("Word audio · Download All",this::downloadAllAudio));
         gap(page,8);wordAudioDownloadStatus=text(this,"",13,MUTED);page.addView(wordAudioDownloadStatus);
-        wordAudioPauseButton=button("Pause word-audio download",this::pauseWordAudioDownload);page.addView(wordAudioPauseButton);
+        wordAudioDownloadProgress=downloadProgressBar();addDownloadProgress(page,wordAudioDownloadProgress);
+        wordAudioPauseButton=button("Pause word-audio download",this::toggleWordAudioDownload);page.addView(wordAudioPauseButton);
         refreshOperationUi();
     }
     private void updateCurrentRecitationStatus(TextView status,TextView download,boolean offline){
@@ -2210,16 +2385,17 @@ public final class MainActivity extends Activity {
     private void downloadRecitation(String reciter,int first,int last){downloadRecitation(reciter,first,last,null);}
     private void downloadRecitation(String reciter,int first,int last,Runnable finished){
         final RecitationDownloads downloads=app.recitationDownloads;
-        if(!downloads.reserveDownload()){toast("A download is already running");return;}
+        if(!downloads.reserveDownload(reciter,first,last)){toast("A download is already running");return;}
         final int token=++recitationDownloadGeneration;
         recitationDownloadCompletion=finished;app.notifyOperationChanged();
         final WeakReference<MainActivity> owner=new WeakReference<>(this);
         final ContentStore source=content;
+        final QuranApp application=app;
         toast("Download started. Keep Aaris open for this download.");
         try{
-            app.recitationDownloadWorker.execute(()->{
+            application.recitationDownloadWorker.execute(()->{
                 try{
-                    downloads.runReservedDownload(source,reciter,first,last,app::notifyOperationChanged);
+                    downloads.runReservedDownload(source,reciter,first,last,application::notifyOperationChanged);
                 }catch(Exception ignored){}
                 MainActivity activity=owner.get();
                 if(activity==null||activity.isDestroyed()||activity.isFinishing())return;
@@ -2227,7 +2403,7 @@ public final class MainActivity extends Activity {
                     MainActivity current=owner.get();
                     if(current==null||current.isDestroyed()||current.isFinishing()||current.recitationDownloadGeneration!=token)return;
                     Runnable completion=current.recitationDownloadCompletion;current.recitationDownloadCompletion=null;
-                    app.notifyOperationChanged();current.toast(downloads.progress);
+                    application.notifyOperationChanged();current.toast(downloads.progress);
                     if(completion!=null)completion.run();
                 });
             });
@@ -2273,7 +2449,7 @@ public final class MainActivity extends Activity {
             gap(page,8);
         }
         gap(page,8);
-        page.addView(button("Translation voice · Hear sample",()->{stopService(new Intent(this,RecitationService.class));translationSpeech.chooseVoice(this,app.translations.get(translationId,"Q:1:1"));}));
+        page.addView(button("Translation voice · Hear sample",()->{prepareDeviceVoice();translationSpeech.chooseVoice(this,app.translations.get(translationId,"Q:1:1"));}));
         gap(page,12);caption(page,"Reading script · Hindi देवनागरी · Urdu اردو · English Roman");
     }
     private void captureReaderPosition(){
@@ -2359,6 +2535,11 @@ public final class MainActivity extends Activity {
         peek.announceForAccessibility(word.gloss(language));
     }
     private void playWordAudio(ContentStore.Word word,boolean explicit){
+        if(voiceEnabled()){
+            if(!explicit)return;
+            stopVoice(false);
+        }
+        if(explicit){wordAudioPlayGeneration++;app.cancelPendingRecitationPlayback();if(translationSpeech!=null)translationSpeech.stop();}
         if(explicit&&app.recitationActive)stopService(new Intent(this,RecitationService.class));
         if(app.audio!=null&&app.audio.play(word))return;
         if(explicit)toast(app.wordAudioLoadError==null?"Download this Surah's audio first":app.wordAudioLoadError);
@@ -2478,7 +2659,7 @@ public final class MainActivity extends Activity {
         LinearLayout titles=column(this);
         TextView heading=text(this,title,22,INK);
         heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        heading.setMaxLines(subtitle==null?1:2);heading.setEllipsize(TextUtils.TruncateAt.END);
+        heading.setMaxLines(subtitle==null&&getResources().getConfiguration().fontScale<1.5f?1:2);heading.setEllipsize(TextUtils.TruncateAt.END);
         if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
         titles.addView(heading);
         if(subtitle!=null)titles.addView(text(this,subtitle,13,MUTED));
@@ -2604,8 +2785,7 @@ public final class MainActivity extends Activity {
         addGroupRow(study,settingsRow("speaker","Reciter & audio",()->audioControls(a)));
         if(app.translations!=null){
             addGroupRow(study,actionRow("speaker","Listen to translation · Device voice",()->{
-                stopService(new Intent(this,RecitationService.class));
-                if(app.audio!=null)app.audio.stop();
+                prepareDeviceVoice();
                 translationSpeech.speak(app.translations.get(translationId,a.id));
             }));
         }
@@ -2700,9 +2880,18 @@ public final class MainActivity extends Activity {
     }
     private boolean voiceEnabled(){return voiceController!=null&&voiceController.isEnabled();}
     private boolean voiceReaderVisible(){return voiceHadithRecord!=null||(!searching&&tab==1&&reading&&readerScroll!=null);}
+    private void observeVoiceDockFooter(View footer){
+        footer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->scheduleVoiceDockPosition());
+    }
+    private int voiceDockBottomAbove(View footer,int current){
+        if(footer==null||footer.getParent()!=layout||footer.getVisibility()!=View.VISIBLE||footer.getHeight()<=0)return current;
+        // These direct layout children reserve their final measured area even while a
+        // decorative reveal/dismiss animation changes their translation or opacity.
+        return Math.max(current,root.getHeight()-layout.getTop()-footer.getTop()+dp(this,16));
+    }
     private void scheduleVoiceDockPosition(){
         if(root==null||isDestroyed())return;
-        // Coalesce changes and measure after the current traversal, when navigation has its final height.
+        // Coalesce changes; footer layout callbacks follow up with their final measured positions.
         root.removeCallbacks(voiceDockPosition);root.post(voiceDockPosition);
     }
     private void positionVoiceDock(){
@@ -2711,6 +2900,12 @@ public final class MainActivity extends Activity {
         int navigation=!searching&&bottom!=null&&bottom.getVisibility()==View.VISIBLE?bottom.getHeight()+dp(this,12):0;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)voiceDock.getLayoutParams();
         int right=voiceInsetRight+dp(this,16),bottomEdge=voiceInsetBottom+navigation+dp(this,16);
+        if(!searching){
+            bottomEdge=voiceDockBottomAbove(bottom,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(operationDownloadProgress,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(operationBanner,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(recitationBanner,bottomEdge);
+        }
         if(lp.getMarginEnd()!=right||lp.bottomMargin!=bottomEdge){lp.setMarginEnd(right);lp.bottomMargin=bottomEdge;voiceDock.setLayoutParams(lp);}
         if(readerGlide!=null&&readerScroll!=null){
             int[] scrollAt=new int[2],micAt=new int[2];readerScroll.getLocationInWindow(scrollAt);voiceDock.getLocationInWindow(micAt);
@@ -2867,6 +3062,9 @@ public final class MainActivity extends Activity {
     private void resumeVoiceAfterConfiguration(){
         if(voiceResumeIntent==null||!resumed||!voiceUiReady||voiceController==null||isFinishing()||isDestroyed())return;
         VoiceResumeIntent retained=voiceResumeIntent;voiceResumeIntent=null;
+        // A user can press a media control between the old Activity's destruction and this
+        // one's creation. Its newer playback choice supersedes the retained microphone intent.
+        if(retained.explicitRecitationSequence!=app.explicitRecitationSequence())return;
         SharedPreferences preferences=getSharedPreferences("voice_session",0);
         String selected=preferences.getString("language","");
         int provider=preferences.getInt("provider_policy",0);
@@ -2919,6 +3117,14 @@ public final class MainActivity extends Activity {
         beginVoiceSetup();
     }
     private void startVoiceSession(){startVoiceSession(true);}
+    private void prepareAudioForVoiceCapture(){
+        wordAudioPlayGeneration++; // Reject Play checks that were queued before capture resumes.
+        if(translationSpeech!=null)translationSpeech.stop();
+        if(app==null)return;
+        if(app.audio!=null)app.audio.stop();
+        app.cancelPendingRecitationPlayback();
+        if(app.recitationActive)RecitationService.command(this,RecitationService.PAUSE_ONLY,app.recitationSurah,app.recitationAyah);
+    }
     private void startVoiceSession(boolean openSearch){
         pendingVoiceStart=false;voiceResumeIntent=null;if(voiceController==null||isDestroyed())return;
         resetVoiceFollowPosition();
@@ -2930,8 +3136,7 @@ public final class MainActivity extends Activity {
             refreshVoiceUi();
             return;
         }
-        if(translationSpeech!=null)translationSpeech.stop();if(app.audio!=null)app.audio.stop();
-        if(app.recitationActive)RecitationService.command(this,RecitationService.PAUSE,app.recitationSurah,app.recitationAyah);
+        prepareAudioForVoiceCapture();
         if(openSearch&&!voiceFollowMode&&!searching){searchScope=UnifiedQuery.ALL;searchScreen();}
         SharedPreferences preferences=getSharedPreferences("voice_session",0);
         voiceController.setForeground(resumed);
@@ -3167,6 +3372,7 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private void showSearchShortcut(LinearLayout list,boolean hadith,String query){
+        if(hadith&&(app.hadith==null||HadithQuery.parse(query).invalidReference))return;
         String id=learning.confirmedSearch(hadith?"hadith":"quran",hadith?app.hadith.packHash:content.packHash,query);
         if(id.isEmpty())return;
         // Hadith shortcuts are namespaced by the immutable pack hash, so an extra SQLite existence
@@ -3475,7 +3681,7 @@ public final class MainActivity extends Activity {
             if(!hasQuran)shareResearch(true);else if(!hasHadith)shareResearch(false);
             else new AlertDialog.Builder(this).setTitle("Share results").setItems(new String[]{"Quran results","Hadith results"},(dialog,index)->shareResearch(index==1)).show();
         }));
-        operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);layout.addView(operationBanner);refreshOperationUi();
+        addOperationStatus();
         LinearLayout fieldContainer=column(this);pad(fieldContainer,20,0);layout.addView(fieldContainer);
         EditText query=new SearchInput(this);query.setTextColor(INK);query.setHintTextColor(MUTED);query.setTextSize(17);
         query.setHint(searchScope==UnifiedQuery.HADITH?(app.hadith==null?"Hadith words, a topic or reference":app.hadith.searchHint()):"Words, a topic, or 25, 32");query.setMinLines(1);query.setMaxLines(4);
@@ -3818,7 +4024,7 @@ public final class MainActivity extends Activity {
                         SearchEngine.Response primary=round.quran.responses.get(0);
                         if(primary.fragments!=null)showFragments(replacement,primary,round.field);
                     }
-                    if(visible.isEmpty())caption(replacement,round.waiting>0?"Searching the remaining source… You can keep typing.":!round.quranError.isEmpty()||!round.hadithError.isEmpty()?"Some sources could not finish. Retry the search to load their matches.":"No supported source match found. Try a few distinctive words, a reference, or a different topic. Quran translations and the installed Arabic Hadith edition have different language coverage.");
+                    if(visible.isEmpty())caption(replacement,round.waiting>0?"Searching the remaining source… You can keep typing.":!round.quranError.isEmpty()||!round.hadithError.isEmpty()?"Some sources could not finish. Retry the search to load their matches.":HadithQuery.parse(round.query).invalidReference?"Use a collection name and one whole Hadith number, for example Bukhari 556. Decimals, signed numbers and number ranges are not supported.":"No supported source match found. Try a few distinctive words, a reference, or a different topic. Quran translations and the installed Arabic Hadith edition have different language coverage.");
                     renderUnifiedBatch(round,version,pageStart,replacement,visible,translations,hadithMetadata,0);
                 });
             }catch(CancellationException|OperationCanceledException ignored){}
@@ -4047,9 +4253,9 @@ public final class MainActivity extends Activity {
 
         page.addView(label("ARABIC SIZE"));gap(page,6);
         ArabicText sample=arabic(content.ayah("Q:1:1").arabic,arabicSize);page.addView(sample);
-        SeekBar slider=new SeekBar(this);slider.setMax(22);slider.setProgress((int)arabicSize-24);page.addView(slider);
+        SeekBar slider=new SeekBar(this);slider.setMax(30);slider.setProgress((int)arabicSize-24);page.addView(slider);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar s,int p,boolean user){arabicSize=24+p;sample.setTextSize(arabicSize);}
+            public void onProgressChanged(SeekBar s,int p,boolean user){if(user){arabicSize=24+p;sample.setTextSize(arabicSize);}}
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){learning.set("arabic_size",""+arabicSize);appearance.arabicSize=(int)arabicSize;appearance.save(MainActivity.this);}
         });
@@ -4171,7 +4377,16 @@ public final class MainActivity extends Activity {
                 }catch(Exception error){ui.post(()->{if(!isDestroyed()&&!isFinishing())toast("Restore failed; existing data is safe");});}});}
                 catch(RejectedExecutionException rejected){toast("Restore could not start. Try again.");}
             }).create();
-        restorePrompt=prompt;prompt.setOnDismissListener(d->{if(restorePrompt==prompt)restorePrompt=null;});prompt.show();
+        restorePrompt=prompt;
+        prompt.setOnCancelListener(d->app.clearRestoreImportResult(result));
+        prompt.setOnDismissListener(d->{
+            if(restorePrompt!=prompt)return;
+            restorePrompt=null;
+            // A second file can finish validating while this confirmation is visible. Its
+            // result owns a separate confirmation; dismissing the older one must not hide it.
+            // Lifecycle teardown clears restorePrompt first and preserves the pending result.
+            if(app.peekRestoreImportResult()!=result)deliverRestoreImportResult();
+        });prompt.show();
     }
     private void restorePicker(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");try{startActivityForResult(intent,IMPORT);}catch(ActivityNotFoundException e){toast("No document picker is available to open the backup");}}
     @Override protected void onActivityResult(int request,int result,Intent data){
@@ -4196,7 +4411,7 @@ public final class MainActivity extends Activity {
             catch(RejectedExecutionException rejected){app.publishRestoreImportFailure("Backup could not be read. Try again.");}
         }
     }
-    @Override public void onBackPressed(){if((activeLinkedTranslation!=null&&activeLinkedTranslation.hasSelection())||overlay.getChildCount()>0){hidePeek();return;}if(searching){startManualVoicePassage();searchGeneration.incrementAndGet();cancelSearchWork();show();return;}if(quietReader){quietReader=false;show();return;}if(tab==1&&reading){reading=false;show();return;}if(tab!=1){tab=1;reading=true;show();return;}super.onBackPressed();}
+    @Override public void onBackPressed(){if(content==null){super.onBackPressed();return;}if((activeLinkedTranslation!=null&&activeLinkedTranslation.hasSelection())||overlay.getChildCount()>0){hidePeek();return;}if(searching){startManualVoicePassage();searchGeneration.incrementAndGet();cancelSearchWork();show();return;}if(quietReader){quietReader=false;show();return;}if(tab==1&&reading){reading=false;show();return;}if(tab!=1){tab=1;reading=true;show();return;}super.onBackPressed();}
 
     private JSONObject selectionOrigin(String origin){
         try{return new JSONObject().put("selection_origin",origin);}catch(JSONException e){throw new IllegalStateException(e);}

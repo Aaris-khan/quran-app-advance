@@ -233,6 +233,7 @@ jobs:
           set -euo pipefail
           python3 tools/live_preview.py \
             --state-dir "$RUNNER_TEMP/search-soak" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --search-soak-seconds "$SOAK_SECONDS"
       - name: Preserve elapsed-time, source-identity and resource evidence
         if: always()
@@ -261,8 +262,11 @@ jobs:
           set -euo pipefail
           python3 tools/live_preview.py \
             --state-dir "$RUNNER_TEMP/search-ui" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --check-search --check-voice-recovery --check-snippets \
-            --check-layout --check-input --check-lifecycle --voice-soak-seconds 0
+            --check-layout --check-input --check-lifecycle \
+            --check-downloads --check-audio --check-storage --check-startup-state \
+            --voice-soak-seconds 0
       - name: Preserve search UI source hashes, logs and layout snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -319,8 +323,10 @@ jobs:
       - name: Run the complete Para 1 reader review
         run: |
           set -euo pipefail
+          python3 docs/easy-hindi-reviews/juz-01-word-review-2026-12-10/test_native_runner.py
+          python3 tools/test_run_para1_current.py
           python3 docs/easy-hindi-reviews/native-reader/para-one-current/test_native_runner.py
-          python3 docs/easy-hindi-reviews/native-reader/para-one-current/run_native_review.py \
+          python3 tools/run_para1_current.py \
             --repo "$PWD" --workdir "$RUNNER_TEMP/native-reader" \
             --results-dir "$RUNNER_TEMP/para-one-native-results" \
             --maven-arg=-s \

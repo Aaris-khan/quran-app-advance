@@ -1,12 +1,17 @@
 package com.aaris.quran.core;
 
+import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Collection intent and edition-aware reference lookup, independent of UI and SQLite. */
 public final class HadithQuery {
     private static final Map<String,String> ALIASES=new LinkedHashMap<>();
     private static final Set<String> AMBIGUOUS_PREFIX_COLLECTIONS=
         new HashSet<>(Arrays.asList("muslim","malik","ahmad"));
+    private static final Pattern NUMERIC_FOOTNOTE=Pattern.compile("\\[[0-9]+\\]");
+    private static final Set<String> NUMBER_LABELS=new HashSet<>(Arrays.asList(
+        "no","num","number","नं","नंबर","नम्बर","رقم","نمبر"));
     static {
         aliases("bukhari","sahih al bukhari","sahih bukhari","sahi bukhari","bukhari",
             "صحيح البخاري","صحيح بخاري","صحیح بخاری","البخاري","بخاري",
@@ -26,12 +31,13 @@ public final class HadithQuery {
         aliases("darimi","sunan ad darimi","sunan darimi","darimi","سنن الدارمي","الدارمي","سنن دارمی","दारिमी");
     }
     public final String raw,collectionId,text,number;
-    public final boolean corrected,sahihCollections;
+    public final boolean corrected,sahihCollections,invalidReference;
     private HadithQuery(String raw,String collection,String text,String number){
-        this(raw,collection,text,number,false,false);
+        this(raw,collection,text,number,false,false,false);
     }
-    private HadithQuery(String raw,String collection,String text,String number,boolean corrected,boolean sahih){
+    private HadithQuery(String raw,String collection,String text,String number,boolean corrected,boolean sahih,boolean invalidReference){
         this.raw=raw;collectionId=collection;this.text=text;this.number=number;this.corrected=corrected;sahihCollections=sahih;
+        this.invalidReference=invalidReference;
     }
     private static void aliases(String id,String... names){
         ALIASES.put(TextMatch.normalize(id),id);
@@ -91,7 +97,74 @@ public final class HadithQuery {
             }
         }
         String number=reference(query);
-        return new HadithQuery(raw,id,number==null?query:"",number,corrected,sahih);
+        // Text normalization deliberately drops punctuation and numeric footnotes. It is
+        // useful for remembered wording, but cannot prove the identity of a citation:
+        // "1.2", "1-2" and "1/2" must never become Hadith 12, or "[556]" a book browse.
+        String numericSource=number!=null||query.isEmpty()?numericSource(raw):"";
+        boolean invalid=number!=null&&!sameNumberSource(numericSource,number)
+            ||query.isEmpty()&&NUMERIC_FOOTNOTE.matcher(numericSource).find();
+        if(invalid)number=null;
+        return new HadithQuery(raw,id,number==null?query:"",number,corrected,sahih,invalid);
+    }
+    /** Compatibility/digit folding without erasing numerical signs or separators. */
+    private static String numericSource(String raw){
+        String compatible=Normalizer.normalize(raw,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        StringBuilder out=new StringBuilder(compatible.length());
+        for(int at=0;at<compatible.length();){
+            int cp=compatible.codePointAt(at);at+=Character.charCount(cp);
+            if(Character.getType(cp)==Character.FORMAT||Arabic.searchMark(cp))continue;
+            int digit=Character.digit(cp,10);
+            if(digit>=0)out.append((char)('0'+digit));
+            else if(Character.isWhitespace(cp)||Character.isSpaceChar(cp))out.append(' ');
+            else out.appendCodePoint(cp);
+        }
+        return out.toString();
+    }
+    private static boolean sameNumberSource(String source,String expected){
+        int first=-1,end=-1;
+        for(int at=0;at<source.length();at++)if(source.charAt(at)>='0'&&source.charAt(at)<='9'){
+            if(first<0)first=at;end=at+1;
+        }
+        if(first<0)return false;
+        StringBuilder digits=new StringBuilder();
+        for(int at=first;at<end;at++){
+            char cp=source.charAt(at);
+            if(cp>='0'&&cp<='9')digits.append(cp);else if(cp!=' ')return false;
+        }
+        char suffix=expected.charAt(expected.length()-1);
+        if(suffix>='a'&&suffix<='z'){
+            if(end>=source.length()||source.charAt(end)!=suffix)return false;
+            digits.append(suffix);end++;
+        }
+        if(!digits.toString().replaceFirst("^0+(?!$|[a-z]$)","").equals(expected))return false;
+        for(int at=0;at<source.length();){
+            int cp=source.codePointAt(at),width=Character.charCount(cp);
+            if(Character.isLetterOrDigit(cp)||letterPart(cp)||cp==' '){at+=width;continue;}
+            // A title may contain al-Bukhari, but a sign next to its number is not a title.
+            if(Character.getType(cp)==Character.DASH_PUNCTUATION){
+                if(!betweenLetters(source,at,width))return false;
+            }else if(cp=='.'){
+                if(at<first&&!betweenLetters(source,at,width)){
+                    String preceding=source.substring(0,at).trim();
+                    if(!NUMBER_LABELS.contains(preceding.substring(preceding.lastIndexOf(' ')+1)))return false;
+                }
+            }else if(!TextMatch.apostrophe(cp)&&" :#(),!?[]{}\"“”«»،؛؟۔।॥。".indexOf(cp)<0){
+                return false;
+            }
+            at+=width;
+        }
+        return true;
+    }
+    private static boolean betweenLetters(String source,int at,int width){
+        int left=at,right=at+width;
+        while(left>0&&source.charAt(left-1)==' ')left--;
+        while(right<source.length()&&source.charAt(right)==' ')right++;
+        return left>0&&right<source.length()&&letterPart(source.codePointBefore(left))
+            &&letterPart(source.codePointAt(right));
+    }
+    private static boolean letterPart(int cp){
+        int type=Character.getType(cp);
+        return Character.isLetter(cp)||type==Character.NON_SPACING_MARK||type==Character.COMBINING_SPACING_MARK;
     }
     private static String titleKey(String value){
         // Title-only aliases permit mixed-script prefixes and common transliterations.
@@ -106,8 +179,15 @@ public final class HadithQuery {
         return q.replaceFirst("^0+(?!$|[a-z]$)","");
     }
     public boolean isReference(){return number!=null;}
-    public boolean isHadithIntent(){return collectionId!=null||sahihCollections||number!=null||raw.startsWith("H:");}
-    public boolean isCollectionBrowse(){return (collectionId!=null||sahihCollections)&&text.isEmpty()&&number==null;}
+    public boolean isHadithIntent(){return collectionId!=null||sahihCollections||number!=null||invalidReference||raw.startsWith("H:");}
+    public boolean isCollectionBrowse(){return !invalidReference&&(collectionId!=null||sahihCollections)&&text.isEmpty()&&number==null;}
+    /** Extracted memory anchors keep the original scope; they cannot create a new citation. */
+    public HadithQuery textProbe(String value){
+        String text=TextMatch.normalize(value);
+        if(text.isEmpty())throw new IllegalArgumentException("A text probe needs source words");
+        String scoped=collectionId!=null?collectionId+" "+text:sahihCollections?"sahih "+text:text;
+        return new HadithQuery(scoped,collectionId,text,null,false,sahihCollections,false);
+    }
     /** Bare 556 includes 556a/556b; an explicit 556a remains exact. Never includes 5560. */
     public List<String> referenceValues(){
         if(number==null)return Collections.emptyList();
@@ -125,6 +205,7 @@ public final class HadithQuery {
         private Lookup(String where,List<String> args){this.where=where;this.args=Collections.unmodifiableList(args);}
     }
     public Lookup lookup(){
+        if(invalidReference)throw new IllegalStateException("Malformed Hadith number is not a reference lookup");
         List<String> args=new ArrayList<>();String where;
         if(number!=null){
             List<String> values=referenceValues();args.addAll(values);args.add(raw);args.addAll(values);

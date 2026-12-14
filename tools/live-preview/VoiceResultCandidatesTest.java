@@ -100,6 +100,62 @@ public final class VoiceResultCandidatesTest {
                 Collections.singletonList("لا ريب لا خوف"),VoiceResultCandidates.read(result));
     }
 
+    @Test public void spanCannotRemoveBareMaBoundary() {
+        assertBoundaryRemovalRejected("ما");
+    }
+
+    @Test public void spanCannotRemoveWaMaBoundary() {
+        assertBoundaryRemovalRejected("وما");
+    }
+
+    @Test public void spanCannotRemoveFaMaBoundary() {
+        assertBoundaryRemovalRejected("فما");
+    }
+
+    @Test public void spanCannotLoseARepeatedBareMaBoundary() {
+        assertBoundaryOccurrenceLossRejected("ما");
+    }
+
+    @Test public void spanCannotLoseARepeatedWaMaBoundary() {
+        assertBoundaryOccurrenceLossRejected("وما");
+    }
+
+    @Test public void spanCannotLoseARepeatedFaMaBoundary() {
+        assertBoundaryOccurrenceLossRejected("فما");
+    }
+
+    @Test public void ordinarySpanCorrectionsKeepAmbiguousBoundariesAndPrimaryText() {
+        for(String particle:Arrays.asList("ما","وما","فما")){
+            String heard=particle+" رب العلمين";
+            Bundle result=result(heard);
+            spans(result,new AlternativeSpan(heard.indexOf("العلمين"),heard.length(),
+                    Collections.singletonList("العالمين")));
+            List<String> candidates=VoiceResultCandidates.read(result);
+            assertEquals(particle+" does not prevent an ordinary provider correction",
+                    Arrays.asList(heard,particle+" رب العالمين"),candidates);
+            VoiceTranscript.Update update=new VoiceTranscript().accept(1,candidates,false,100);
+            assertEquals("The visible primary remains exactly what was heard",heard,update.displayText);
+            assertEquals("The retained-boundary alternative still reaches matching",2,update.hypotheses.size());
+        }
+    }
+
+    private static void assertBoundaryRemovalRejected(String particle) {
+        String heard=particle+" رب العلمين";
+        Bundle result=result(heard);
+        spans(result,new AlternativeSpan(0,(particle+" رب").length(),Collections.singletonList("رب")));
+        assertEquals("An optional span cannot remove the heard boundary "+particle,
+                Collections.singletonList(heard),VoiceResultCandidates.read(result));
+    }
+
+    private static void assertBoundaryOccurrenceLossRejected(String particle) {
+        String heard=particle+" رب "+particle+" العلمين";
+        Bundle result=result(heard);
+        spans(result,new AlternativeSpan(heard.lastIndexOf(particle),heard.length(),
+                Collections.singletonList("العلمين")));
+        assertEquals("One retained "+particle+" cannot stand for both original occurrences",
+                Collections.singletonList(heard),VoiceResultCandidates.read(result));
+    }
+
     @Test public void independentSpanAlternativesDoNotCreateUnattestedCombinations() {
         Bundle result=result("alpha beta");
         spans(result,

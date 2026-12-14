@@ -391,8 +391,10 @@ public final class VoiceLifecycleTest {
 
             // Positive control: render synchronously into the real attached dialog,
             // leaving only its existing source.post callback in the paused main queue.
+            // This reader was opened without a search; keep its request-owned
+            // highlight arguments empty while testing the actual posted target.
             set(activity,"pendingVoiceTarget",target);
-            invoke(reader,"render",new Class<?>[]{detailType},detail);
+            invoke(reader,"render",new Class<?>[]{detailType,String.class,boolean.class},detail,"",false);
             VoiceArabicText first=(VoiceArabicText)field(activity,"hadithVoiceText");
             assertTrue("The real source view is attached before its posted target runs",first.isAttachedToWindow());
             assertNull("The renderer has captured and consumed its pending target",field(activity,"pendingVoiceTarget"));
@@ -412,7 +414,7 @@ public final class VoiceLifecycleTest {
 
             invoke(activity,"resetVoiceFollowPosition");awaitVoiceWorker(activity);
             set(activity,"pendingVoiceTarget",target);
-            invoke(reader,"render",new Class<?>[]{detailType},detail);
+            invoke(reader,"render",new Class<?>[]{detailType,String.class,boolean.class},detail,"",false);
             VoiceArabicText sameSource=(VoiceArabicText)field(activity,"hadithVoiceText");
             assertTrue(sameSource.isAttachedToWindow());assertSame(record,field(activity,"voiceHadithRecord"));
             int postedGeneration=((AtomicInteger)field(activity,"voiceGeneration")).get();

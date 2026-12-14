@@ -15,6 +15,7 @@ public final class SearchNoiseChecks {
         checks=0;
         punctuationAndNegation();
         punctuatedPassages();
+        plannedTextCannotBecomeCoordinates();
         boundedDistance();
         return checks;
     }
@@ -94,6 +95,30 @@ public final class SearchNoiseChecks {
             check(tokens.size()<=28&&original.containsAll(tokens),
                 "Window planning exceeded its token budget or manufactured a partial source token: "+window);
         }
+    }
+
+    private static void plannedTextCannotBecomeCoordinates(){
+        SearchEngine search=new SearchEngine(Arrays.asList(document(255,"independent fixture"),
+            document(256,"another independent fixture")));
+        for(String raw:Arrays.asList("2 255 ".repeat(40),"2 255 ".repeat(400),
+                "chapter 2 verse 255 ".repeat(150),"٢ ٢٥٥ ".repeat(60))){
+            check(LongQuery.plan(raw).segmented,"The numeric-prose fixture must exercise window planning");
+            SearchEngine.Response result=search.search(raw,10);
+            check(result.results.stream().noneMatch(hit->hit.reference),
+                "Compacted numeric prose manufactured an exact Quran coordinate");
+            check(result.intent.equals("LONG_TEXT")&&result.query.equals(raw),
+                "A sampled numeric window replaced the original long-query intent");
+            SearchEngine.Response supplied=search.search("unrelated memory",
+                Collections.singletonList(new SearchEngine.Query(raw,SearchEngine.Origin.AI)),10);
+            check(supplied.results.stream().noneMatch(hit->hit.reference),
+                "An external long formulation manufactured an exact coordinate after planning");
+        }
+        check(search.search("2:255",10).results.stream().anyMatch(hit->hit.reference&&hit.ayah.number==255),
+            "A complete original coordinate must retain its exact reference path");
+        SearchEngine.Response explicit=search.search("2:255",
+            Collections.singletonList(new SearchEngine.Query("2:256",SearchEngine.Origin.AI)),10);
+        check(explicit.results.stream().filter(hit->hit.reference).count()==2,
+            "Explicit independent formulations lost their own complete-coordinate intent");
     }
 
     private static void boundedDistance(){

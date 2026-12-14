@@ -719,6 +719,111 @@ public final class VoiceRecoveryTest {
         assertNull("A permission failure cannot be worked around with another provider",ShadowSpeechRecognizer.getLatestSpeechRecognizer());
     }
 
+    @Test public void providerChangesAfterBackgroundDiscardOldLanguageCapabilities() throws Exception {
+        installPhoneService();
+        voice.start("ar",true,true);pump(0);
+        SpeechRecognizer offline=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        Shadows.shadowOf(offline).triggerSupportResult(new RecognitionSupport.Builder()
+            .setInstalledOnDeviceLanguages(Arrays.asList("ar-SA","hi-IN")).build());pump(0);
+        assertEquals("ar-SA",Shadows.shadowOf(offline).getLastRecognizerIntent()
+            .getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+        assertTrue(Shadows.shadowOf(offline).getLastRecognizerIntent()
+            .hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+        RecognitionListener obsolete=listener(offline);
+        voice.setForeground(false);pump(0);
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false);
+        voice.setForeground(true);pump(0);
+        SpeechRecognizer phone=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(offline,phone);assertFalse(voice.isOnDevice());
+        assertNull("A different provider must check its own capabilities before capture",
+            Shadows.shadowOf(phone).getLastRecognizerIntent());
+        obsolete.onResults(words("obsolete offline text"));
+        Shadows.shadowOf(phone).triggerSupportResult(new RecognitionSupport.Builder().build());pump(0);
+        Intent phoneRequest=Shadows.shadowOf(phone).getLastRecognizerIntent();
+        assertEquals("The user's language is restored instead of the old provider's regional model",
+            "ar",phoneRequest.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+        assertFalse("Old downloaded models do not establish the new provider's switching support",
+            phoneRequest.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+        listener(phone).onResults(words("phone provider phrase"));pump(300);
+        assertEquals(1,updates.size());
+        // The reverse availability change must be handled even though suspension destroyed the old instance.
+        voice.setForeground(false);ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
+        voice.setForeground(true);pump(0);
+        SpeechRecognizer replacement=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(phone,replacement);assertTrue(voice.isOnDevice());
+        assertNull(Shadows.shadowOf(replacement).getLastRecognizerIntent());
+        Shadows.shadowOf(replacement).triggerSupportResult(new RecognitionSupport.Builder()
+            .setInstalledOnDeviceLanguages(Collections.singletonList("ar-EG")).build());pump(0);
+        assertEquals("ar-EG",Shadows.shadowOf(replacement).getLastRecognizerIntent()
+            .getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+    }
+
+    @Test public void hintsChangedDuringCapabilityDiscoveryApplyOnlyToTheNextRequest() throws Exception {
+        voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+        voice.start("ar",false,false);pump(0);
+        SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        voice.setBiasingPhrases(Collections.singletonList("إنما الأعمال بالنيات"));
+        Shadows.shadowOf(recognizer).triggerSupportResult(new RecognitionSupport.Builder()
+            .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        assertEquals("Support discovery and listening share one immutable hint snapshot",
+            Collections.singletonList("الحمد لله"),Shadows.shadowOf(recognizer).getLastRecognizerIntent()
+                .getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+        listener(recognizer).onResults(words("recognized actual words"));pump(300);
+        assertSame(recognizer,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        assertEquals(Collections.singletonList("إنما الأعمال بالنيات"),
+            Shadows.shadowOf(recognizer).getLastRecognizerIntent()
+                .getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+        assertEquals("recognized actual words",updates.get(0).displayText);
+    }
+
+    @Test public void changingFutureHintsCannotDisableCurrentRequestBasicFallback() throws Exception {
+        voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+        SpeechRecognizer original=start(true);
+        voice.setBiasingPhrases(Collections.emptyList());
+        listener(original).onError(SpeechRecognizer.ERROR_CLIENT);pump(300);
+        SpeechRecognizer basic=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame("The request that actually carried hints gets its basic fallback",original,basic);
+        assertFalse(Shadows.shadowOf(basic).getLastRecognizerIntent()
+            .hasExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+        listener(basic).onResults(words("basic provider result"));pump(300);
+        assertTrue(voice.isEnabled());assertEquals(1,updates.size());
+    }
+
+    @Test public void hintsForFutureRequestCannotInventOptionalExtrasOnTheCurrentOne() throws Exception {
+        SpeechRecognizer original=start(true);
+        voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+        listener(original).onError(SpeechRecognizer.ERROR_CLIENT);pump(300);
+        assertSame("A real service fault keeps its bounded retry instead of an unrelated basic retry",
+            original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        pump(200);
+        SpeechRecognizer retried=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(original,retried);
+        assertEquals("The next request still receives the newly supplied hints",
+            Collections.singletonList("الحمد لله"),Shadows.shadowOf(retried).getLastRecognizerIntent()
+                .getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+    }
+
+    @Test public void rateLimitCooldownSurvivesBackgroundAndCannotStartCaptureEarly() throws Exception {
+        SpeechRecognizer original=start(true);
+        RecognitionListener obsolete=listener(original);
+        obsolete.onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+        pump(1000);voice.setForeground(false);pump(1000);
+        voice.setForeground(true);pump(0);
+        assertTrue(voice.isEnabled());
+        assertEquals("Foreground return still respects the provider cooldown",
+            PersistentVoiceController.State.RETRYING,voice.state());
+        assertSame("Resuming the app cannot issue an early rate-limited request",original,
+            ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        obsolete.onResults(words("stale rejected request"));
+        pump(2999);assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        pump(1);
+        SpeechRecognizer replacement=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(original,replacement);
+        assertTrue(updates.isEmpty());
+        listener(replacement).onReadyForSpeech(new Bundle());
+        assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+    }
+
     private void installPhoneService(){
         ResolveInfo resolved=new ResolveInfo();resolved.serviceInfo=new ServiceInfo();
         resolved.serviceInfo.packageName="com.aaris.test.speech";resolved.serviceInfo.name="PhoneSpeechService";

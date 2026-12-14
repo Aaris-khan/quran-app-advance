@@ -10,14 +10,20 @@ public final class SearchEngine {
     public static final class Query {
         public final String text;
         public final Origin origin;
+        private final boolean referenceEligible;
         public Query(String text, Origin origin) {
+            this(text,origin,true);
+        }
+        private Query(String text, Origin origin, boolean referenceEligible) {
             this.text=Objects.requireNonNull(text); this.origin=Objects.requireNonNull(origin);
+            this.referenceEligible=referenceEligible;
         }
     }
     /** Non-destructive query lattice. Original wording is never replaced by a repair. */
     public static final class Variant {
         public final String original, safe, tolerant,retrievalText;
         public final boolean spacingRepaired;
+        private final boolean referenceEligible;
         public final Origin origin;
         public final double normalizationCost;
         Variant(Query q) {
@@ -26,6 +32,7 @@ public final class SearchEngine {
         Variant(Query q,String retrievalText) {
             original=q.text.trim();origin=q.origin;this.retrievalText=retrievalText;
             spacingRepaired=!original.equals(retrievalText);
+            referenceEligible=q.referenceEligible&&!spacingRepaired;
             safe=Arabic.safe(retrievalText);tolerant=Arabic.tolerant(retrievalText);
             normalizationCost=(safe.equals(tolerant)?0:0.2)+(spacingRepaired?.15:0);
         }
@@ -260,7 +267,7 @@ public final class SearchEngine {
         String raw=input==null?"":input;
         LongQuery.Plan userPlan=LongQuery.plan(raw);
         List<Query> all=new ArrayList<>();
-        for(String window:userPlan.windows)all.add(new Query(window,Origin.USER));
+        for(String window:userPlan.windows)all.add(new Query(window,Origin.USER,!userPlan.segmented));
         return searchQueries(raw,all,limit,userPlan.segmented,userPlan.sourceWindows,false);
     }
     /**
@@ -272,7 +279,7 @@ public final class SearchEngine {
     public Response searchRecitation(String input,int limit) {
         String raw=input==null?"":input;
         LongQuery.Plan plan=LongQuery.plan(raw);List<Query> queries=new ArrayList<>();
-        for(String window:plan.windows)if(arabicOnly(window))queries.add(new Query(window,Origin.USER));
+        for(String window:plan.windows)if(arabicOnly(window))queries.add(new Query(window,Origin.USER,!plan.segmented));
         return searchQueries(raw,queries,limit,plan.segmented,plan.sourceWindows,true);
     }
     /** Exact coordinate results can be prepared without building or waiting for a text index. */
@@ -296,7 +303,7 @@ public final class SearchEngine {
         LongQuery.Plan userPlan=LongQuery.plan(raw);
         List<Query> all=new ArrayList<>();
         if(userPlan.segmented){
-            for(String window:userPlan.windows)all.add(new Query(window,Origin.USER));
+            for(String window:userPlan.windows)all.add(new Query(window,Origin.USER,false));
         }else{
             // Preserve the historical explicit multi-formulation API: callers using this
             // overload may intentionally place independent user formulations on separate lines.
@@ -311,7 +318,7 @@ public final class SearchEngine {
             if(query==null||query.text==null||query.text.trim().isEmpty())continue;
             LongQuery.Plan planned=LongQuery.plan(query.text);
             for(String window:planned.windows){
-                all.add(new Query(window,query.origin));
+                all.add(new Query(window,query.origin,query.referenceEligible&&!planned.segmented));
                 if(all.size()>=24)break;
             }
             if(all.size()>=24)break;
@@ -329,16 +336,16 @@ public final class SearchEngine {
             if(v.original.length()>LongQuery.SHORT_CHARS||Arabic.tokens(v.tolerant).size()>LongQuery.SHORT_TOKENS){
                 LongQuery.Plan nested=LongQuery.plan(v.original);
                 for(String window:nested.windows){
-                    Variant piece=new Variant(new Query(window,v.origin));
-                    Variant previous=distinct.get(piece.tolerant);
-                    if(previous==null||(previous.origin==Origin.AI&&piece.origin==Origin.USER))distinct.put(piece.tolerant,piece);
+                    Variant piece=new Variant(new Query(window,v.origin,v.referenceEligible&&!nested.segmented));
+                    String key=variantKey(piece);Variant previous=distinct.get(key);
+                    if(previous==null||(previous.origin==Origin.AI&&piece.origin==Origin.USER))distinct.put(key,piece);
                     if(distinct.size()>=24)break;
                 }
                 if(distinct.size()>=24)break;
                 continue;
             }
-            Variant previous=distinct.get(v.tolerant);
-            if(previous==null||(previous.origin==Origin.AI&&v.origin==Origin.USER))distinct.put(v.tolerant,v);
+            String key=variantKey(v);Variant previous=distinct.get(key);
+            if(previous==null||(previous.origin==Origin.AI&&v.origin==Origin.USER))distinct.put(key,v);
             if(distinct.size()>=24)break;
         }
         variants.addAll(distinct.values());
@@ -348,8 +355,8 @@ public final class SearchEngine {
         for(Variant source:originals){
             if(variants.size()>=24)break;
             for(String repaired:spacingForms(source.retrievalText)){
-                Variant candidate=new Variant(new Query(source.original,source.origin),repaired);
-                if(distinct.putIfAbsent(candidate.tolerant,candidate)==null)variants.add(candidate);
+                Variant candidate=new Variant(new Query(source.original,source.origin,false),repaired);
+                if(distinct.putIfAbsent(variantKey(candidate),candidate)==null)variants.add(candidate);
                 if(variants.size()>=24)break;
             }
         }
@@ -357,7 +364,10 @@ public final class SearchEngine {
         Set<Integer> candidates=new HashSet<>();String intent=variants.isEmpty()?"EMPTY":longUser?"LONG_TEXT":originals.size()>1?"MULTI_QUERY":"TEXT";
         for(int v=0;v<variants.size();v++) {
             Variant variant=variants.get(v);
-            QuranReference coordinate=QuranReference.parse(variant.retrievalText);
+            // A sampled/compacted passage is a lexical probe, never a user's coordinate.
+            // Planning may leave only "2 255" after dropping repetitions or prose. It must
+            // not give those extracted numbers an actionable reference label.
+            QuranReference coordinate=QuranReference.parse(variant.referenceEligible?variant.retrievalText:null);
             List<Result> lane;
             if(coordinate.isReference()) {
                 if(variants.size()==1)intent="COORDINATE";
@@ -391,6 +401,11 @@ public final class SearchEngine {
         if(partial!=null){trace.put("fragments",partial.fragments.size());trace.put("fragment_matched_words",partial.matchedTokens);trace.put("fragment_query_words",partial.totalTokens);}
         int count=Math.min(Math.max(1,Math.min(6236,limit)),results.size());
         return new Response(raw,intent,new ArrayList<>(results.subList(0,count)),variants,trace,started,partial);
+    }
+    private static String variantKey(Variant variant){
+        // A complete explicit formulation and an extracted text window can normalize to
+        // the same words while having different reference intent and provenance.
+        return (variant.referenceEligible?"reference:":"text:")+variant.tolerant;
     }
     private List<Result> retrieve(Variant variant,Set<Integer> allCandidates,Map<String,Integer> trace,boolean sourceOnly) {
         if(variant.spacingRepaired&&arabicOnly(variant.original))return retrieveArabicSpacing(variant,allCandidates,trace);

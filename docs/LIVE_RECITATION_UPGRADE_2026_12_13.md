@@ -1,5 +1,10 @@
 # Live recitation and search reliability
 
+> Historical branch report. The [14 December combined integration audit](MIC_SEARCH_INTEGRATION_2026_12_14.md)
+> supersedes this report's final source identities and reader-harness repair notes.
+> The integrated version preserves the sealed Para 1 archive byte for byte and
+> derives its current-runtime adapter in a temporary test workspace.
+
 Baseline: `c5022e8` (the previously merged search upgrade). Work started on
 13 December 2026 at 22:48:44 IST. This change improves the Android speech-session
 integration and the source-grounded matching that follows it. It does not install
