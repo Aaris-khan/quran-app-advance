@@ -1,9 +1,12 @@
 package com.aaris.quran;
 
 import android.Manifest;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -77,6 +80,7 @@ public final class PersistentVoiceController implements AutoCloseable {
     private final VoiceSessionPolicy policy = new VoiceSessionPolicy();
     private final VoiceTranscript transcript = new VoiceTranscript();
     private SpeechRecognizer recognizer;
+    private BroadcastReceiver muteReceiver;
     private Runnable retry, startupWatchdog, resultWatchdog, supportFallback, progressWatchdog;
     private State state = State.OFF;
     private String detail = "Microphone off", languageTag = "hi-IN", detectedLanguage = "";
@@ -205,6 +209,7 @@ public final class PersistentVoiceController implements AutoCloseable {
             inputUnsupported = false;
             policy.start(now(), retained);
         }
+        startMuteMonitor();
         if (!policy.isForeground()) changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
         else if (reconfiguring || policy.nextStartAt() > now()) {
             changeState(State.RETRYING, policy.consecutiveFailures() > 0
@@ -217,6 +222,7 @@ public final class PersistentVoiceController implements AutoCloseable {
     public void stop() {
         requireMainThread();
         policy.stop();
+        stopMuteMonitor();
         removeScheduledWork();
         releaseRecognizer();
         transcript.reset();
@@ -262,6 +268,8 @@ public final class PersistentVoiceController implements AutoCloseable {
         requireMainThread();
         if (policy.isClosed() || policy.isForeground() == foreground) return;
         policy.setForeground(foreground, now());
+        if (foreground) startMuteMonitor();
+        else stopMuteMonitor();
         fastEmptyRequests = 0;
         removeScheduledWork();
         releaseRecognizer();
@@ -290,6 +298,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         requireMainThread();
         if (policy.isClosed()) return;
         policy.close();
+        stopMuteMonitor();
         removeScheduledWork();
         releaseRecognizer();
         transcript.reset();
@@ -465,20 +474,67 @@ public final class PersistentVoiceController implements AutoCloseable {
     // Mute or permission can change in the background, during a provider cooldown
     // or while the asynchronous model check is pending. Do not retry a user mute.
     private boolean captureAllowed(long epoch, long request) {
+        String restriction = captureRestriction();
+        if (restriction == null) return true;
+        unavailable(epoch, request, restriction);
+        return false;
+    }
+
+    private String captureRestriction() {
         try {
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                unavailable(epoch, request, "Microphone permission is required. Tap the microphone to allow it.");
-                return false;
+                return "Microphone permission is required. Tap the microphone to allow it.";
             }
-            android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
+            AudioManager audio = context.getSystemService(AudioManager.class);
             if (audio != null && audio.isMicrophoneMute()) {
-                unavailable(epoch, request, "Mic muted. Turn on microphone access in your phone settings, then tap the mic.");
-                return false;
+                return "Mic muted. Turn on microphone access in your phone settings, then tap the mic.";
             }
-            return true;
+            return null;
         } catch (RuntimeException failure) {
-            unavailable(epoch, request, "Could not check microphone access. Check phone settings, then tap the mic.");
-            return false;
+            return "Could not check microphone access. Check phone settings, then tap the mic.";
+        }
+    }
+
+    /** A mute during quiet capture or a retry gap must take effect before the next endpoint. */
+    private void startMuteMonitor() {
+        if (Build.VERSION.SDK_INT < 28 || muteReceiver != null || !policy.isEnabled()
+                || !policy.isForeground() || policy.isClosed()) return;
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context ignored, Intent intent) {
+                if (intent == null || !AudioManager.ACTION_MICROPHONE_MUTE_CHANGED.equals(intent.getAction())
+                        || !policy.isEnabled() || !policy.isForeground() || policy.isClosed()) return;
+                // This protected broadcast has no state payload. Re-read the actual device
+                // state so an unmute notification can neither stop nor restart capture.
+                String restriction = captureRestriction();
+                if (restriction == null) return;
+                // A cooldown has no active request token. Revoke the whole user session
+                // before cancel() can report late words; unmute always needs another tap.
+                policy.stop();
+                stopMuteMonitor();
+                removeScheduledWork();
+                releaseRecognizer();
+                transcript.reset();
+                listener.onLevel(0f);
+                changeState(State.UNAVAILABLE, restriction);
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else context.registerReceiver(receiver, filter);
+            muteReceiver = receiver;
+        } catch (RuntimeException ignored) {
+            // Boundary permission/mute checks remain authoritative if an OEM cannot
+            // register this optional live notification. Never create a polling loop.
+        }
+    }
+
+    private void stopMuteMonitor() {
+        BroadcastReceiver previous = muteReceiver;
+        muteReceiver = null;
+        if (previous != null) {
+            try { context.unregisterReceiver(previous); }
+            catch (RuntimeException ignored) { }
         }
     }
 
@@ -487,7 +543,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         if (!captureAllowed(epoch, request)) return;
         listeningStarted = true;
         startupWatchdog = () -> {
-            if (input != null) retryStandardInput(epoch, request);
+            if (requestUsedBoost) retryStandardInput(epoch, request);
             else serviceFailed(epoch, request, "Speech service did not become ready. Reconnecting…");
         };
         main.postDelayed(startupWatchdog, STARTUP_WAIT_MS);
@@ -518,7 +574,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         } catch (SecurityException exception) {
             unavailable(epoch, request, "Microphone access was denied. Check the app permission.");
         } catch (RuntimeException exception) {
-            if (input != null) retryStandardInput(epoch, request);
+            if (requestUsedBoost || input != null) retryStandardInput(epoch, request);
             else serviceFailed(epoch, request, "Speech service could not start. Reconnecting…");
         }
     }
@@ -611,8 +667,10 @@ public final class PersistentVoiceController implements AutoCloseable {
             speechObserved = stopRequested = false;
         } else releaseRecognizer();
         listener.onLevel(0f);
-        if (reason == VoiceSessionPolicy.End.FATAL) changeState(State.UNAVAILABLE, message);
-        else {
+        if (reason == VoiceSessionPolicy.End.FATAL) {
+            stopMuteMonitor();
+            changeState(State.UNAVAILABLE, message);
+        } else {
             changeState(State.RETRYING, message);
             scheduleNext();
         }
@@ -843,6 +901,7 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     private void releaseRecognizer() {
         closeInput();
+        requestUsedBoost = false;
         SpeechRecognizer previous = recognizer;
         recognizer = null;
         listeningStarted = false;

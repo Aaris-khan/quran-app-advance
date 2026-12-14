@@ -144,7 +144,7 @@ final class QuranAudioDownloadManager {
         if(cancel)throw new IOException("Download cancelled");
         publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""));
         try{store.installDownloaded(surah,partial);}
-        catch(Exception invalid){
+        catch(QuranAudioStore.InvalidPackException invalid){
             partial.delete();
             progress.changed(0,meta.bytes);
             throw invalid;
@@ -235,9 +235,10 @@ final class QuranAudioDownloadManager {
                 if(responseLength>=0&&received!=responseLength)throw new IOException("Audio download was interrupted; retry will resume it");
                 long saved=target.length();
                 if(range!=null&&range.continuesAt(saved)&&followUps++<AudioHttpRange.MAX_FOLLOW_UPS){
-                    existing=saved;
-                    listener.changed(saved,expectedBytes);
-                    continue;
+                    // A server may satisfy only part of an open-ended Range request. Its
+                    // complete, validated interval is progress, not a failed network attempt.
+                    // Bound follow-ups even when the server returns one byte at a time.
+                    existing=saved;listener.changed(saved,expectedBytes);continue;
                 }
                 if(saved!=expectedBytes)throw new IOException("Audio download is incomplete; retry will resume it");
                 listener.changed(expectedBytes,expectedBytes);return;

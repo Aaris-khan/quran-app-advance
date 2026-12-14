@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Looper;
 import android.speech.RecognitionListener;
@@ -897,6 +898,131 @@ public final class VoiceRecoveryTest {
         assertNotSame(original,start(false));
     }
 
+    @Test public void activeMuteImmediatelyReleasesCaptureAndUnmuteNeedsAnotherTap() throws Exception {
+        SpeechRecognizer original=start(true);
+        RecognitionListener obsolete=listener(original);
+        obsolete.onBeginningOfSpeech();
+        obsolete.onPartialResults(words("unfinished old phrase"));
+        assertEquals(PersistentVoiceController.State.HEARING,voice.state());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse("A user mute ends capture without waiting for a provider endpoint",voice.isEnabled());
+            assertTrue(Shadows.shadowOf(original).isDestroyed());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+            int published=updates.size();
+            obsolete.onResults(words("late words after mute"));
+            obsolete.onReadyForSpeech(new Bundle());
+            obsolete.onError(SpeechRecognizer.ERROR_SERVER);
+            assertEquals("Muted capture cannot publish delayed text",published,updates.size());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(TEN_MINUTES);
+            assertFalse("Unmuting the device does not grant a new microphone session",voice.isEnabled());
+            assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            SpeechRecognizer replacement=start(true);
+            assertNotSame(original,replacement);
+            listener(replacement).onResults(words("explicit new phrase"));
+            assertEquals("Old provisional words stay discarded","explicit new phrase",
+                updates.get(updates.size()-1).displayText);
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void muteWhileCheckingCapabilitiesRejectsTheDelayedSupportReply() throws Exception {
+        voice.start("ar",false,false);pump(0);
+        SpeechRecognizer original=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNull(Shadows.shadowOf(original).getLastRecognizerIntent());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse("Pending model discovery cannot keep an armed muted session",voice.isEnabled());
+            assertTrue(Shadows.shadowOf(original).isDestroyed());
+            audio.setMicrophoneMute(false);
+            Shadows.shadowOf(original).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(30000);
+            assertNull("A reply captured before mute cannot open the microphone later",
+                Shadows.shadowOf(original).getLastRecognizerIntent());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void muteDuringProviderCooldownCancelsIntentBeforeItsDeadline() throws Exception {
+        SpeechRecognizer original=start(true);
+        listener(original).onError(SpeechRecognizer.ERROR_TOO_MANY_REQUESTS);
+        pump(100);
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse("Mute takes effect during a cooldown, before the scheduled retry",voice.isEnabled());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));
+            voice.setForeground(false);voice.setForeground(true);pump(30000);
+            assertSame("A short mute cannot be missed by a later retry",original,
+                ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertFalse(voice.isEnabled());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void unmutedNotificationsNeverInterruptAQuietProviderOrReenableStop() throws Exception {
+        SpeechRecognizer original=start(true);
+        for(int i=0;i<3;i++) {
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(10);
+        }
+        assertTrue("Read actual mute state rather than treating every broadcast as a mute",voice.isEnabled());
+        assertEquals(PersistentVoiceController.State.LISTENING,voice.state());
+        assertFalse(Shadows.shadowOf(original).isDestroyed());
+        voice.stop();
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertEquals("Notifications after Stop leave the user's off state unchanged",
+                PersistentVoiceController.State.OFF,voice.state());
+            voice.close();
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(TEN_MINUTES);
+            assertEquals(PersistentVoiceController.State.OFF,voice.state());
+            assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    @Test public void muteMonitorBelongsOnlyToOneLiveForegroundSession() throws Exception {
+        assertEquals(0,muteMonitorCount());
+        SpeechRecognizer original=start(true);
+        assertEquals(1,muteMonitorCount());
+        for(org.robolectric.shadows.ShadowApplication.Wrapper receiver:Shadows.shadowOf(app).getRegisteredReceivers()) {
+            if(!receiver.getIntentFilter().hasAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED))continue;
+            assertSame("The receiver registers with the application base, never a retired Activity",
+                app.getBaseContext(),receiver.getContext());
+            assertTrue("API33+ receivers explicitly remain unexported",
+                (receiver.flags&Context.RECEIVER_NOT_EXPORTED)!=0);
+        }
+        voice.start("ar",false,false);
+        voice.startNewPhrase();
+        assertEquals("Idempotent starts and phrase changes cannot accumulate receivers",1,muteMonitorCount());
+        voice.setForeground(false);assertEquals(0,muteMonitorCount());
+        voice.setForeground(true);assertEquals(1,muteMonitorCount());
+        pump(300);
+        SpeechRecognizer replacement=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(original,replacement);
+        listener(replacement).onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);
+        assertEquals("Fatal endpoints unregister the foreground observer",0,muteMonitorCount());
+        start(true);assertEquals(1,muteMonitorCount());
+        voice.stop();assertEquals(0,muteMonitorCount());
+        start(true);assertEquals(1,muteMonitorCount());
+        voice.close();assertEquals(0,muteMonitorCount());
+    }
+
+    private int muteMonitorCount() {
+        int count=0;
+        for(org.robolectric.shadows.ShadowApplication.Wrapper receiver:Shadows.shadowOf(app).getRegisteredReceivers())
+            if(receiver.getIntentFilter().hasAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED))count++;
+        return count;
+    }
+
     @Test public void rateLimitCooldownSurvivesBackgroundAndCannotStartCaptureEarly() throws Exception {
         SpeechRecognizer original=start(true);
         RecognitionListener obsolete=listener(original);
@@ -1056,6 +1182,81 @@ public final class VoiceRecoveryTest {
         assertTrue(voice.isEnabled());assertTrue(voice.isOnDevice());
         assertEquals(3,input.starts);assertEquals(3,input.closes);
         assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void boostErrorsAfterSpeechEndKeepHintsAndRetryOnlyTheCapturePath() throws Exception {
+        for(int error:new int[]{SpeechRecognizer.ERROR_CLIENT,SpeechRecognizer.ERROR_AUDIO,
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY}) {
+            TestInput input=new TestInput();withInput(()->input);
+            voice.setBiasingPhrases(Collections.singletonList("الحمد لله"));
+            SpeechRecognizer original=start(true);
+            listener(original).onEndOfSpeech();
+            assertEquals("The endpoint releases capture before final recognition",1,input.closes);
+            assertFalse(voice.usingSoftVoice());
+            listener(original).onError(error);pump(300);
+            SpeechRecognizer replacement=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            assertNotSame("An external-input error gets a fresh standard capture request",original,replacement);
+            Intent request=Shadows.shadowOf(replacement).getLastRecognizerIntent();assertNotNull(request);
+            assertFalse(request.hasExtra("test.input"));
+            assertEquals("Retrying the input must preserve source hints",Collections.singletonList("الحمد لله"),
+                request.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS));
+            assertTrue("The capture fallback retains offline-only consent",voice.isOnDevice());
+            assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isEnabled());
+            assertEquals(1,input.starts);assertEquals(1,input.closes);
+        }
+    }
+
+    @Test public void repeatedEmptyBoostEndpointsRememberTheirClosedCapturePath() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);
+        for(int i=0;i<3;i++) {
+            listener(engine).onEndOfSpeech();
+            assertFalse("Only recognition remains after the speech endpoint",voice.usingSoftVoice());
+            listener(engine).onError(SpeechRecognizer.ERROR_NO_MATCH);pump(300);
+            engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        }
+        assertTrue("Repeated immediate empty boost requests fall back to standard input",voice.softVoiceUnavailable());
+        assertTrue(voice.isOnDevice());assertTrue(voice.isEnabled());
+        assertEquals(3,input.starts);assertEquals(3,input.closes);
+        assertFalse(Shadows.shadowOf(engine).getLastRecognizerIntent().hasExtra("test.input"));
+    }
+
+    @Test public void closedBoostPipeCallbacksCannotDiscardAnAwaitedFinalResult() throws Exception {
+        TestInput input=new TestInput();withInput(()->input);
+        SpeechRecognizer engine=start(true);RecognitionListener callbacks=listener(engine);
+        callbacks.onBeginningOfSpeech();callbacks.onEndOfSpeech();
+        input.unavailable.run();input.denied.run();pump(0);
+        assertEquals("Capture shutdown cannot supersede a valid pending final",PersistentVoiceController.State.PROCESSING,voice.state());
+        assertTrue(voice.isEnabled());assertFalse(Shadows.shadowOf(engine).isDestroyed());
+        callbacks.onResults(words("الحمد لله"));
+        assertEquals(1,updates.size());assertEquals("الحمد لله",updates.get(0).displayText);
+        assertEquals(1,input.closes);
+    }
+
+    @Test public void liveMuteClosesBoostAndRevokesBothInputAndProviderCallbacks() throws Exception {
+        List<TestInput> inputs=new ArrayList<>();
+        withInput(()->{TestInput input=new TestInput();inputs.add(input);return input;});
+        SpeechRecognizer original=start(true);RecognitionListener callbacks=listener(original);
+        assertEquals(1,muteMonitorCount());assertTrue(voice.usingSoftVoice());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(0);
+            assertFalse(voice.isEnabled());assertFalse(voice.usingSoftVoice());
+            assertEquals(1,inputs.get(0).closes);assertEquals(0,muteMonitorCount());
+            assertTrue(Shadows.shadowOf(original).isDestroyed());
+            inputs.get(0).unavailable.run();inputs.get(0).denied.run();
+            callbacks.onResults(words("obsolete boosted speech"));pump(0);
+            assertTrue(updates.isEmpty());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump(30000);
+            assertFalse("Unmute grants no new boosted or standard capture",voice.isEnabled());
+            assertEquals(1,inputs.size());assertSame(original,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            SpeechRecognizer replacement=start(true);
+            assertNotSame(original,replacement);assertEquals(2,inputs.size());
+            assertTrue(voice.usingSoftVoice());assertEquals(1,muteMonitorCount());
+            assertEquals(1,inputs.get(1).starts);
+        } finally {audio.setMicrophoneMute(false);}
     }
 
     @Test public void boostedLevelsCoalesceAndStopAtTheEndpointWithoutAffectingSpeech() throws Exception {

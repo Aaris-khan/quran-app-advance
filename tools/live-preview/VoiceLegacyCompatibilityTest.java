@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import android.Manifest;
 import android.app.Application;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
@@ -98,6 +99,33 @@ public final class VoiceLegacyCompatibilityTest {
             assertFalse(voice.isEnabled());assertEquals(PersistentVoiceController.State.OFF,voice.state());
             assertTrue(provider.isDestroyed());
         }finally{voice.close();pump();}
+    }
+
+    @Test public void liveMuteStopsAndroid13CaptureWithoutRestartingOnUnmute() {
+        Application app=RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        PersistentVoiceController voice=new PersistentVoiceController(app,new PersistentVoiceController.Listener(){
+            @Override public void onStateChanged(PersistentVoiceController.State state,String detail){ }
+            @Override public void onTranscript(VoiceTranscript.Update update){ }
+        });
+        try {
+            voice.start("ar",false,false);pump();
+            SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            Shadows.shadowOf(recognizer).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump();
+            Shadows.shadowOf(recognizer).triggerOnReadyForSpeech(new Bundle());pump();
+            assertTrue(voice.isEnabled());
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump();
+            assertFalse(voice.isEnabled());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice.state());
+            assertTrue(Shadows.shadowOf(recognizer).isDestroyed());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));pump();
+            assertFalse(voice.isEnabled());
+        } finally {audio.setMicrophoneMute(false);voice.close();pump();}
     }
 
     private static Bundle words(String... values){
