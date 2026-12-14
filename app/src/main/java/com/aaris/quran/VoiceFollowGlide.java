@@ -30,7 +30,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private final Runnable afterYield = this::schedule;
     private View card;
     private TextView text;
-    private int offset = -1, bottomOcclusionPx;
+    private int offset = -1, wordIndex = -1, bottomOcclusionPx;
     private boolean enabled, posted, applyingScroll, disposed, originalKeepScreenOn;
     private boolean observing, revealTarget;
     private long lastFrameNanos;
@@ -82,11 +82,21 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     }
 
     void follow(View ayahCard, TextView arabicText, int activeUtf16Offset, boolean reposition) {
+        follow(ayahCard, arabicText, activeUtf16Offset, reposition, -1, 1);
+    }
+
+    void follow(View ayahCard, TextView arabicText, int activeUtf16Offset, boolean reposition,
+                int activeWordIndex, int matchedWords) {
         if (disposed) return;
         if (text != arabicText || offset != activeUtf16Offset) {
-            motion.onTarget(SystemClock.uptimeMillis(), reposition);
-            revealTarget = reposition || text == null;
+            int advance = text == arabicText && wordIndex >= 0
+                    ? Math.min(matchedWords, activeWordIndex - wordIndex) : matchedWords;
+            motion.onTarget(SystemClock.uptimeMillis(), reposition, advance);
+            // A newer word can arrive before layout or the first display frame.
+            // Keep the pending reveal, but always use the newest word's line.
+            revealTarget |= reposition || text == null;
         }
+        wordIndex = activeWordIndex;
         if (text != arabicText) {
             if (text != null) text.removeOnLayoutChangeListener(layoutObserver);
             text = arabicText;
@@ -102,6 +112,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         text = null;
         card = null;
         offset = -1;
+        wordIndex = -1;
         revealTarget = false;
         motion.clearPace();
         stopFrames();
@@ -184,7 +195,10 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         }
         if (posted) return;
         double distance = distanceToAnchor();
-        if (!motion.shouldStart(distance) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) return;
+        if (!motion.shouldStart(distance) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) {
+            revealTarget = false;
+            return;
+        }
         lastFrameNanos = 0;
         posted = true;
         choreographer.postFrameCallback(this);
@@ -195,6 +209,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         if (!usable() || userYield.isBlocked(SystemClock.uptimeMillis())) { schedule(); return; }
         double distance = distanceToAnchor();
         if (motion.isSettled(distance) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) {
+            revealTarget = false;
             stopFrames();
             return;
         }

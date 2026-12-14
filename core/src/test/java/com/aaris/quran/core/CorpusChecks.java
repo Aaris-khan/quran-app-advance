@@ -29,7 +29,18 @@ public final class CorpusChecks {
         if(located==null||!located.id.equals(unique.id)||!located.isReposition())
             throw new AssertionError("Distinctive distant primary did not locate 1:5 across the complete Quran");
         System.out.println("Global recitation lookup: unique location and repeated preface verified");
-        continuousReading(documents);
+        continuousReading(documents,false);
+        continuousReading(documents,true);
+        for(String[] test:new String[][]{
+                {"قل هوالله احذ","Q:112:1"},{"اهدناالصراط المستقين","Q:1:6"},
+                {"اهذناالصراط المستقيم","Q:1:6"},{"بسمالله الرحمن الرخيم","Q:1:1"},
+                {"الحمدلله رب العالمين","Q:1:2"}}){
+            SearchEngine.Result hit=engine.search(test[0],1).results.get(0);
+            if(!hit.ayah.id.equals(test[1])||!hit.match.spacingRepaired||hit.match.verifiedSpacing
+                    ||hit.match.phrase||hit.match.exact!=0||hit.reference||!hit.evidenceQuery.isEmpty())
+                throw new AssertionError("Combined spelling/spacing rank or evidence drift: "+test[0]);
+        }
+        System.out.println("Joined words with a spelling variation: five first results and labels verified");
         String[][] cases={
             {"2:255","Q:2:255"},{"٢:٢٥٥","Q:2:255"},{"۲:۲۵۵","Q:2:255"},
             {"قل هو الله أحد","Q:112:1"},{"قل هو الله احد","Q:112:1"},
@@ -139,31 +150,45 @@ public final class CorpusChecks {
             hit,cases.length,absent.length,reciprocal/cases.length,times.get((int)Math.ceil(times.size()*.95)-1)/1e6,(System.nanoTime()-started)/1e9);
     }
 
-    /** One verbatim provider final per ayah, with a fresh start at each surah. No audio input. */
-    private static void continuousReading(List<SearchEngine.Document> documents) {
+    /** Fresh start at each surah. Exercise both verbatim finals and growing, unvocalized Android callbacks. */
+    private static void continuousReading(List<SearchEngine.Document> documents,boolean partials) {
         List<Ayah> corpus=new ArrayList<>();
         for(SearchEngine.Document doc:documents)corpus.add(doc.ayah);
         VoiceFollowTracker tracker=new VoiceFollowTracker();
         VoiceTranscript transcript=new VoiceTranscript();
         Ayah current=null;
+        int early=0,eligible=0;
         for(int i=0;i<corpus.size();i++){
             Ayah expected=corpus.get(i);
             if(expected.number==1){
                 tracker.reset();transcript.reset();current=expected;
             }
-            long now=i*3000L;
-            VoiceTranscript.Update update=transcript.accept(i+1,Collections.singletonList(expected.arabic),true,now);
-            List<String> phrases=Collections.singletonList(VoiceTranscript.trailingQuery(update.primaryContextHypotheses.get(0),10));
-            Map<String,VoiceFollowTracker.Candidate> candidates=new LinkedHashMap<>();
-            List<Ayah> nearby=corpus.subList(Math.max(0,current.ordinal-VoiceFollowTracker.REVISIT_RADIUS),
-                    Math.min(corpus.size(),current.ordinal+11));
-            tracker.addLocalCandidates(candidates,nearby,phrases,update,current.id,current.ordinal);
-            VoiceFollowTracker.Candidate target=tracker.update(new ArrayList<>(candidates.values()),update,
-                    VoiceFollowTracker.evidenceKey(phrases),current.id,current.ordinal,now);
-            if(target==null||!target.id.equals(expected.id))
-                throw new AssertionError("Sequential final for "+expected.id+" selected "+(target==null?"nothing":target.id));
-            current=expected;
+            List<String> words=partials?TextMatch.tokens(expected.arabic):Collections.emptyList();
+            int prefixes=words.size()>3?3:0;
+            if(prefixes>0)eligible++;
+            for(int step=0;step<=prefixes;step++){
+                long now=i*3000L+step*450L;
+                boolean done=step==prefixes;
+                String heard=partials?String.join(" ",words.subList(0,done?words.size():step+1)):expected.arabic;
+                VoiceTranscript.Update update=transcript.accept(i+1,Collections.singletonList(heard),done,now);
+                List<String> phrases=Collections.singletonList(VoiceTranscript.trailingQuery(update.primaryContextHypotheses.get(0),10));
+                Map<String,VoiceFollowTracker.Candidate> candidates=new LinkedHashMap<>();
+                List<Ayah> nearby=corpus.subList(Math.max(0,current.ordinal-VoiceFollowTracker.REVISIT_RADIUS),
+                        Math.min(corpus.size(),current.ordinal+11));
+                tracker.addLocalCandidates(candidates,nearby,phrases,update,current.id,current.ordinal);
+                VoiceFollowTracker.Candidate target=tracker.update(new ArrayList<>(candidates.values()),update,
+                        VoiceFollowTracker.evidenceKey(phrases),current.id,current.ordinal,now);
+                if(target!=null)current=corpus.get(target.ordinal);
+                if(!done&&step==2&&target!=null){
+                    if(current!=expected)throw new AssertionError("Third word of "+expected.id+" selected "+target.id);
+                    early++;
+                }
+                if(done&&(current!=expected||!partials&&target==null))
+                    throw new AssertionError("Sequential final for "+expected.id+" selected "+(target==null?"nothing":target.id));
+            }
         }
-        System.out.println("Verbatim local reader simulation: "+corpus.size()+" ayahs in 114 consecutive sequences");
+        if(partials)System.out.println("Incremental local reader simulation: "+corpus.size()+" final positions, "
+                +early+"/"+eligible+" third-word matches");
+        else System.out.println("Verbatim local reader simulation: "+corpus.size()+" ayahs in 114 consecutive sequences");
     }
 }

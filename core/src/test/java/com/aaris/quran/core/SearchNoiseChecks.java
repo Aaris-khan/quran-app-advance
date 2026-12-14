@@ -17,6 +17,7 @@ public final class SearchNoiseChecks {
         punctuatedPassages();
         plannedTextCannotBecomeCoordinates();
         contextualTypos();
+        compoundTypos();
         boundedDistance();
         return checks;
     }
@@ -154,6 +155,46 @@ public final class SearchNoiseChecks {
         check(engine.search("straight pтxh",8).results.isEmpty(),"Mixed-script typo is not an adjacent source witness");
         check(engine.search("straight p2xh",8).results.isEmpty(),"Numbers cannot be repaired as letters by contextual search");
         check(engine.search("straight path",8).results.get(0).match.phrase,"Literal phrase retains priority");
+    }
+
+    private static void compoundTypos(){
+        Ayah target=new Ayah(1,6,"ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ","fixture",5);
+        Ayah other=new Ayah(1,7,"اهدنا فاصل الصرط المستقيم","synthetic",6);
+        SearchEngine engine=new SearchEngine(Arrays.asList(
+            SearchEngine.Document.withHintFields(target,Arrays.asList(
+                SearchEngine.HintField.source("bright golden meadow"),
+                SearchEngine.HintField.source("सीधा रास्ता दिखाना"),
+                SearchEngine.HintField.source("किताब पढ़ना सिखाना")),""),
+            SearchEngine.Document.withHintFields(other,Arrays.asList(
+                SearchEngine.HintField.source("bright golden"),
+                SearchEngine.HintField.source("meadow"),
+                SearchEngine.HintField.generated("सीधा रास्ता दिखाना")),"")));
+        for(String query:Arrays.asList("اهدناالصراط المستقين","اهذناالصراط المستقيم","اهدناالصرط المستقين")){
+            SearchEngine.Response response=engine.search(query,10);
+            SearchEngine.Result r=response.results.get(0);
+            check(r.ayah==target&&r.match.coverage==1&&r.match.spacingRepaired,"Missing combined typo: "+query);
+            check(r.strength==SearchEngine.Strength.RELATED&&r.match.exact==0&&!r.match.verifiedSpacing
+                    &&!r.match.phrase&&!r.reference&&r.evidenceQuery.isEmpty(),
+                    "A spelling variation cannot become character-verified spacing, a citation or a literal highlight");
+            check(query.equals(response.query)&&query.equals(response.variants.get(0).original),"The input must remain editable");
+            check(response.results.stream().noneMatch(hit->hit.ayah==other&&hit.match.spacingRepaired),
+                    "A missing space plus a typo cannot bridge an intervening word");
+            check(engine.searchRecitation(query,10).results.stream().noneMatch(hit->hit.match.spacingRepaired),
+                    "Approximate spacing is never microphone evidence");
+        }
+        for(String query:Arrays.asList("اهدناالصراط المستقين غير","لا اهدناالصراط المستقين","اهدناالصراط المستق2",
+                "اهدناالصراط المستقين المستقين","اهدناالصراط مصتقبن","اهدناالصراط المستقeن")){
+            check(engine.search(query,10).results.stream().noneMatch(hit->hit.match.spacingRepaired),
+                    "No manufactured combined match for negatives, extra words, mixed scripts or digits: "+query);
+        }
+        for(String query:Arrays.asList("اهدنا الصرااط المسقيم","सीधा रासता दिखानो","bright goldxn meadoz",
+                "brightgolden meadwo","किताबपढ़ना सिखानो")){
+            SearchEngine.Result r=engine.search(query,10).results.get(0);
+            check(r.ayah==target&&r.match.coverage==1&&!r.match.phrase,"Adjacent edits lost their source anchor: "+query);
+        }
+        SearchEngine.Result literal=engine.search(target.arabic,1).results.get(0);
+        check(literal.match.phrase&&!literal.match.spacingRepaired&&literal.match.exact==3,
+                "Combined repairs never outrank or relabel an exact source phrase");
     }
 
     private static void boundedDistance(){

@@ -136,6 +136,25 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void continuousProviderCanTurnBackAfterAnOrdinaryAlif() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,1,2);startMicrophone(activity);
+            VoiceTranscript speech=new VoiceTranscript();
+            String words="الحمد لله رب العالمين";
+            hearLocal(activity,speech.accept(1,Collections.singletonList(words),false,1000));pump(300);
+            assertEquals("Q:1:2",field(activity,"voiceAnchorId"));
+            words+=" الرحمن الرحيم";
+            hearLocal(activity,speech.accept(1,Collections.singletonList(words),false,1400));pump(300);
+            assertEquals("Q:1:3",field(activity,"voiceAnchorId"));
+            hearLocal(activity,speech.accept(1,Collections.singletonList(words+" الحمد لله"),false,1900));
+            assertEquals("Q:1:2",field(activity,"voiceAnchorId"));
+            assertEquals(-1,field(verse(activity,"Q:1:3"),"voiceStart"));
+            QuranText active=verse(activity,"Q:1:2");
+            assertEquals(app.content.words("Q:1:2").get(1).arabic,
+                    active.getText().toString().substring((int)field(active,"voiceStart"),(int)field(active,"voiceEnd")));
+        }
+    }
+
     @Test public void earlierAyahReplacesActiveWordOnFirstDistinctivePartial() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity activity=openFocusReader(host,1,3);startMicrophone(activity);
@@ -216,7 +235,13 @@ public final class ReaderFollowTest {
             VoiceFollowGlide glide=glide(activity);ScrollView scroll=(ScrollView)field(activity,"readerScroll");
             ContentStore.Word active=words.get(40);
             text.setVoiceRangeCodePoints(active.start,active.end,0x40338866);
-            glide.follow((View)text.getParent(),text,text.utf16OffsetForCodePoint(active.start));pump(12000);assertSettled(glide);
+            glide.follow((View)text.getParent(),text,text.utf16OffsetForCodePoint(words.get(38).start),true);
+            glide.follow((View)text.getParent(),text,text.utf16OffsetForCodePoint(active.start));
+            assertTrue("A second word before vsync preserves the pending reveal",(Boolean)field(glide,"revealTarget"));
+            pump(50);
+            assertTrue("The newest line comes into view without a long chase",
+                    Math.abs((Double)result(glide,"distanceToAnchor"))<scroll.getHeight()*.4);
+            pump(12000);assertSettled(glide);
             assertTrue("The active original word is visibly above the microphone",wordWindowY(text,active.start)>windowY(scroll)
                 &&wordWindowY(text,active.start)<windowY((View)field(activity,"voiceDock")));
             assertEquals(original,text.getText().toString());assertArrayEquals("Voice paint does not rewrap the source",lines,lineStarts(text.getLayout()));

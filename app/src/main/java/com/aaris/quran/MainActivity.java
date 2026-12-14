@@ -3332,7 +3332,8 @@ public final class MainActivity extends Activity {
             QuranText verse=readerVerses.get(target.id);if(verse==null||readerGlide==null)return;
             for(QuranText other:readerVerses.values())if(other!=verse)other.clearVoiceRange();
             verse.setVoiceRangeCodePoints(target.match.activeStart,target.match.activeEnd,voiceHighlightColor());
-            readerGlide.follow((View)verse.getParent(),verse,verse.utf16OffsetForCodePoint(target.match.activeStart),target.isReposition());
+            readerGlide.follow((View)verse.getParent(),verse,verse.utf16OffsetForCodePoint(target.match.activeStart),
+                    target.isReposition(),target.match.activeWordIndex,target.match.matched);
             if(!voiceCheckpointId.equals(target.id)){
                 voiceCheckpointId=target.id;String checkpoint=new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,target.match.activeStart,0,false).encode();
                 app.io.execute(()->learning.setReadingPosition(ayah.id,checkpoint));
@@ -3344,7 +3345,8 @@ public final class MainActivity extends Activity {
             }
             if(hadithVoiceText instanceof VoiceArabicText&&hadithGlide!=null){
                 VoiceArabicText source=(VoiceArabicText)hadithVoiceText;source.setVoiceRangeCodePoints(target.match.activeStart,target.match.activeEnd,voiceHighlightColor());
-                hadithGlide.follow(source,source,source.utf16OffsetForCodePoint(target.match.activeStart));
+                hadithGlide.follow(source,source,source.utf16OffsetForCodePoint(target.match.activeStart),
+                        false,target.match.activeWordIndex,target.match.matched);
             }
             if(!voiceCheckpointId.equals(target.id)){voiceCheckpointId=target.id;app.io.execute(()->learning.set("voice_hadith_position",target.id));}
         }
@@ -3394,11 +3396,17 @@ public final class MainActivity extends Activity {
         caption(saved,"Previously chosen by you · separate from text-match ranking");
         saved.addView(button("Open "+id,()->{if(hadith)hadithRecord(id);else{Ayah a=content.ayah(id);open(a.surah,a.number);}}));
     }
+    private static String quranMatchType(SearchEngine.Result result){
+        if(result.pronunciation)return " PRONUNCIATION MATCH";
+        if(result.meaning)return " MEANING MATCH";
+        if(result.match.spacingRepaired)return result.match.verifiedSpacing?" SPACING MATCH":" APPROXIMATE MATCH";
+        return " TEXT MATCH";
+    }
     private static String quranMatchLabel(SearchEngine.Result result){
-        return result.reference?"REFERENCE MATCH":result.match.band+(result.pronunciation?" PRONUNCIATION MATCH":result.meaning?" MEANING MATCH":result.match.spacingRepaired?" SPACING MATCH":" TEXT MATCH")+" · "+result.match.matched+" / "+result.match.total+" words";
+        return result.reference?"REFERENCE MATCH":result.match.band+quranMatchType(result)+" · "+result.match.matched+" / "+result.match.total+" words";
     }
     private static String quranMatchDescription(SearchEngine.Result result){
-        return result.reference?"AYAH REFERENCE":result.match.band+(result.pronunciation?" PRONUNCIATION MATCH":result.meaning?" MEANING MATCH":result.match.spacingRepaired?" SPACING MATCH":" TEXT MATCH")+" · "+result.match.explanation();
+        return result.reference?"AYAH REFERENCE":result.match.band+quranMatchType(result)+" · "+result.match.explanation();
     }
     private static String hadithMatchDetails(HadithStore.Hit hit){
         return hit.topic?"Related topic words occur in this original Arabic source. This is a search aid, not a translation or an authenticity assessment."

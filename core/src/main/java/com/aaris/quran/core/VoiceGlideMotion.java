@@ -17,6 +17,12 @@ public final class VoiceGlideMotion {
      * updates cannot move the target. Ignore bursts of buffered endpoints.
      */
     public void onTarget(long nowMs, boolean reposition) {
+        onTarget(nowMs, reposition, 1);
+    }
+
+    /** Some providers batch several words into one callback. Use bounded
+     * source progress so one such batch does not look like a long pause. */
+    public void onTarget(long nowMs, boolean reposition, int wordsAdvanced) {
         if (reposition) {
             reset();
             pace = 1.;
@@ -25,7 +31,8 @@ public final class VoiceGlideMotion {
             repositioning = false;
             long interval = lastTargetMs < 0 ? 0 : nowMs - lastTargetMs;
             if (interval >= 90) {
-                double observed = Math.max(.55, Math.min(2.25, 560. / interval));
+                int words = Math.max(1, Math.min(6, wordsAdvanced));
+                double observed = Math.max(.55, Math.min(2.25, 560. * words / interval));
                 pace = interval > 3000 ? .65 : .55 * pace + .45 * observed;
             }
         }

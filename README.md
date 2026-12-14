@@ -70,12 +70,26 @@ Surah name with a valid ayah number, such as `surah al baqraa ayah 255`, can
 show a suggested reference. Tap it to preview the ayah. The app keeps your
 original query until you choose the suggestion and never guesses a number.
 
+For a missing space and a spelling mistake in the same search, try
+`قل هوالله احذ` (112:1) or `اهدناالصراط المستقين` (1:6). The result card shows
+**Approximate match** and keeps the original Arabic available for comparison.
+Two adjacent misspellings can also use a nearby correctly typed word in the
+same source field. These spelling aids never supply a microphone position.
+
 In the Arabic reader, start the microphone and read 1:3, repeat `الحمد لله`
 from 1:2 and continue forward. A distinctive partial can move the highlight
 back immediately. Longer, unique Arabic phrases can also locate another page.
 When the same words occur in several places, the reader favors the current
 reading sequence or waits for more words. Scrolling adapts to the pace of
 confirmed word changes and yields to manual scrolling.
+
+You can turn back partway through an ayah without waiting for the speech
+service to end its sentence. For instance, recite `الحمد لله رب العالمين`,
+then `الرحمن الرحيم`, then repeat `الحمد لله` without stopping. The reader
+checks the words already heard against the original passage before using
+the new words to change direction. If both neighboring ayahs start alike,
+keep reciting until the wording differs. When the speech service sends
+several words together, scrolling uses the number of words advanced.
 
 Reader updates can enter matching after 45 ms of stable partial text.
 Recognition time depends on the Android speech service, the device and the
