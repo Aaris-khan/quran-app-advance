@@ -7,6 +7,27 @@ import java.util.*;
 /** Small engineering regression set, not a scholarly relevance benchmark or phone benchmark. */
 public final class CorpusChecks {
     private static String decode(String s){return new String(Base64.getDecoder().decode(s),StandardCharsets.UTF_8);}
+    /** Count every four-word span independently of the reader's posting lists. */
+    private static void checkRecitationWindows(List<SearchEngine.Document> documents,SearchEngine engine){
+        Map<String,String> positions=new HashMap<>();
+        for(SearchEngine.Document document:documents){
+            List<String> words=Arabic.tokens(Arabic.tolerant(document.ayah.arabic));
+            for(int start=0;start+4<=words.size();start++){
+                String phrase=String.join(" ",words.subList(start,start+4));
+                // A second occurrence in the very same ayah is also ambiguous.
+                positions.merge(phrase,document.ayah.id,(first,again)->"");
+            }
+        }
+        int unique=0;
+        for(Map.Entry<String,String> entry:positions.entrySet()){
+            SearchEngine.RecitationHit hit=engine.uniqueRecitation(entry.getKey());
+            if(!entry.getValue().equals(hit==null?"":hit.ayah.id))
+                throw new AssertionError("Wrong recitation destination for "+entry.getKey());
+            if(hit!=null)unique++;
+        }
+        if(unique==0||unique==positions.size())throw new AssertionError("Missing unique or repeated source spans");
+        System.out.println("Four-word Arabic phrases verified: "+unique+" unique, "+(positions.size()-unique)+" repeated");
+    }
     public static void main(String[] args)throws Exception {
         List<SearchEngine.Document> documents=new ArrayList<>();
         for(String line:Files.readAllLines(Paths.get(args[0]),StandardCharsets.UTF_8)) {
@@ -66,6 +87,7 @@ public final class CorpusChecks {
             if(!response.query.equals(test[0]))throw new AssertionError("Reader lookup rewrote recognized speech");
         }
         System.out.println("Source-only Arabic recitation: six full-corpus spelling, spacing and negation cases passed");
+        checkRecitationWindows(documents,engine);
         String[][] typos={
             {"रहमान रहीन","Q:1:3"},{"रहमाम रहीम","Q:1:3"},{"rahman rakim","Q:1:3"},
             {"rahnan raheem","Q:1:3"},{"नमजा सब्र","Q:2:45"},{"नमाज सबर","Q:2:45"},
