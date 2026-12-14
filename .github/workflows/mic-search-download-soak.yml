@@ -1,0 +1,41 @@
+name: Microphone search download endurance audit
+
+on:
+  push:
+    branches:
+      - soak/mic-search-download-20261214
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mic-search-download-endurance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  endurance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise real Activity search for three hours
+        run: |
+          set -euo pipefail
+          python3 tools/live_preview.py \
+            --state-dir "$RUNNER_TEMP/mic-search-download-soak" \
+            --search-soak-seconds 10800
+      - name: Preserve source identity and elapsed-time evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mic-search-download-endurance-${{ github.sha }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/mic-search-download-soak/generations/*/inputs.json
+            ${{ runner.temp }}/mic-search-download-soak/generations/*/compile.log
+            ${{ runner.temp }}/mic-search-download-soak/generations/*/native-*.log
+          if-no-files-found: warn
+          retention-days: 14
