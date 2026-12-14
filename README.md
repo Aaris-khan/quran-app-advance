@@ -194,8 +194,9 @@ reaches 100% after verification and installation. When the server sends only
 part of a requested range, the app validates the returned interval and asks
 for the next byte automatically.
 
-The reader shows a spinning ring around the current word pack percentage. Tap it
-for the audio panel. Pause stops the animation and interrupts any retry wait.
+The reader shows a spinning ring around the current word pack percentage. With
+reduced effects the ring stays visible and still. Tap it for the audio panel.
+Pause stops the animation and interrupts any retry wait.
 An explicit download can retry temporary network failures twice. A server wait
 longer than 30 seconds leaves the download available for manual Retry. Saved
 recitation bytes require a matching source validator before the app appends to them.

@@ -2102,10 +2102,11 @@ public final class MainActivity extends Activity {
             downloads.resume(new WordAudioDownloadUi(this,surah,surah==0));
         }
     }
-    // Use Android's circular drawable. It follows window visibility, detachment
-    // and animation settings without timers or a second progress clock.
+    // ProgressBar owns start/stop. The arc remains visible with effects disabled.
     private ProgressBar downloadSpinner(){
-        ProgressBar spinner=premiumSpinner();
+        ProgressBar spinner=new ProgressBar(this);
+        spinner.setIndeterminateDrawable(new Glass.DownloadRing(spinner));
+        spinner.setIndeterminate(true);
         spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         spinner.setContentDescription(null); // The adjacent text owns the announcement.
         return spinner;
