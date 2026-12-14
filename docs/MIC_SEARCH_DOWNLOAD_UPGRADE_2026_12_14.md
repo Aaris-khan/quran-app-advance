@@ -31,7 +31,7 @@ Pausing disconnects an active HTTP connection and wakes a word-pack retry delay.
 
 Pinned word-pack hashes remain the installation authority. Reciter files retain decoder validation and a local SHA-256 digest for subsequent corruption detection; that digest is not an upstream authenticity signature. Completion-marker publication and worker cache reads share a per-Surah lock, preventing a simultaneous inventory scan from caching a missing marker and rejecting a valid completed download. Terminal state is published before releasing the download reservation. UI notifications are coalesced, and render-only completion and installed-word lookup reads do not wait behind disk-verification monitors.
 
-Large-font audio controls stack where needed, and sheet titles can use two lines. Progress remains accessible through labels and state descriptions, and quiet reading keeps the operation banner hidden.
+Large-font audio controls stack where needed, and sheet titles can use two lines. The microphone dock stays above the measured download/status, paused-recitation and navigation controls, then releases that space when a footer disappears. Search keeps its lower-right microphone placement because its status area is near the header. Four native regressions cover 320/360 dp, 150%/200% text and RTL, including visible/removed footers and search navigation. Progress remains accessible through labels and state descriptions, and quiet reading keeps the operation banner hidden.
 
 ### Search and source evidence
 

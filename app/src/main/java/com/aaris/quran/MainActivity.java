@@ -431,10 +431,10 @@ public final class MainActivity extends Activity {
         voiceSearchLanguage=null;captureReaderPosition();hideKeyboard();activeScroll=null;readerScroll=null;restoringReader=null;readerListenButton=null;readerVerses.clear();readerPlayButtons.clear();readerBookmarkButtons.clear();evidenceControls.clear();searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();if(debounce!=null)ui.removeCallbacks(debounce);hidePeek();layout.removeAllViews();searching=false;activeSearchRefresh=null;searchProgress=null;
         header=row(this);pad(header,20,10);layout.addView(header,new LinearLayout.LayoutParams(-1,-2));
         body=column(this);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        recitationBanner=recitationMiniPlayer();LinearLayout.LayoutParams playerSize=new LinearLayout.LayoutParams(-1,-2);playerSize.setMargins(dp(this,16),dp(this,4),dp(this,16),dp(this,5));layout.addView(recitationBanner,playerSize);refreshRecitation();
+        recitationBanner=recitationMiniPlayer();observeVoiceDockFooter(recitationBanner);LinearLayout.LayoutParams playerSize=new LinearLayout.LayoutParams(-1,-2);playerSize.setMargins(dp(this,16),dp(this,4),dp(this,16),dp(this,5));layout.addView(recitationBanner,playerSize);refreshRecitation();
         addOperationStatus();
         bottom=row(this);pad(bottom,6,5);
-        bottom.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->scheduleVoiceDockPosition());
+        observeVoiceDockFooter(bottom);
         LinearLayout.LayoutParams navSize=new LinearLayout.LayoutParams(-1,-2);
         if(appearance.isIvoryPaper()){
             bottom.setBackgroundColor(appearance.surface);
@@ -1791,13 +1791,14 @@ public final class MainActivity extends Activity {
                 }
             }else if(wasVisible){
                 Glass.dismiss(recitationBanner,()->{
-                    if(app==null||!app.recitationActive)recitationBanner.setVisibility(View.GONE);
+                    if(app==null||!app.recitationActive){recitationBanner.setVisibility(View.GONE);scheduleVoiceDockPosition();}
                 });
             }
         }
         refreshReaderPlaybackUi();
         refreshAyahActionPlaybackUi();
         refreshRecitationControlsUi();
+        scheduleVoiceDockPosition();
     }
     private void commandRecitation(String action,int surah,int ayah){
         if(voiceEnabled())stopVoice(false);
@@ -2049,6 +2050,7 @@ public final class MainActivity extends Activity {
     private void addOperationStatus(){
         operationBanner=button("",this::openOperationStatus);operationBanner.setVisibility(View.GONE);layout.addView(operationBanner);
         operationDownloadProgress=downloadProgressBar();addDownloadProgress(layout,operationDownloadProgress);
+        observeVoiceDockFooter(operationBanner);observeVoiceDockFooter(operationDownloadProgress);
         refreshOperationUi();
     }
     private void openOperationStatus(){
@@ -2106,6 +2108,7 @@ public final class MainActivity extends Activity {
                 int value=words.percent();updateWordAudioReaderButton(wordAudioReaderButton,value>=0?"Word audio download · "+value+"%":"Downloading word audio");
             }else if(!wordBusy)updateWordAudioReaderButton(wordAudioReaderButton,wordAudioReaderLabel(readerSurah));
         }
+        scheduleVoiceDockPosition();
     }
     private void refreshRecitationDownloadInventory(DownloadProgress progress,boolean busy){
         if(recitationPanelReciter==null||recitationCurrentDownloadStatus==null||!recitationCurrentDownloadStatus.isAttachedToWindow())return;
@@ -2859,9 +2862,18 @@ public final class MainActivity extends Activity {
     }
     private boolean voiceEnabled(){return voiceController!=null&&voiceController.isEnabled();}
     private boolean voiceReaderVisible(){return voiceHadithRecord!=null||(!searching&&tab==1&&reading&&readerScroll!=null);}
+    private void observeVoiceDockFooter(View footer){
+        footer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->scheduleVoiceDockPosition());
+    }
+    private int voiceDockBottomAbove(View footer,int current){
+        if(footer==null||footer.getParent()!=layout||footer.getVisibility()!=View.VISIBLE||footer.getHeight()<=0)return current;
+        // These direct layout children reserve their final measured area even while a
+        // decorative reveal/dismiss animation changes their translation or opacity.
+        return Math.max(current,root.getHeight()-layout.getTop()-footer.getTop()+dp(this,16));
+    }
     private void scheduleVoiceDockPosition(){
         if(root==null||isDestroyed())return;
-        // Coalesce changes and measure after the current traversal, when navigation has its final height.
+        // Coalesce changes; footer layout callbacks follow up with their final measured positions.
         root.removeCallbacks(voiceDockPosition);root.post(voiceDockPosition);
     }
     private void positionVoiceDock(){
@@ -2870,6 +2882,12 @@ public final class MainActivity extends Activity {
         int navigation=!searching&&bottom!=null&&bottom.getVisibility()==View.VISIBLE?bottom.getHeight()+dp(this,12):0;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)voiceDock.getLayoutParams();
         int right=voiceInsetRight+dp(this,16),bottomEdge=voiceInsetBottom+navigation+dp(this,16);
+        if(!searching){
+            bottomEdge=voiceDockBottomAbove(bottom,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(operationDownloadProgress,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(operationBanner,bottomEdge);
+            bottomEdge=voiceDockBottomAbove(recitationBanner,bottomEdge);
+        }
         if(lp.getMarginEnd()!=right||lp.bottomMargin!=bottomEdge){lp.setMarginEnd(right);lp.bottomMargin=bottomEdge;voiceDock.setLayoutParams(lp);}
         if(readerGlide!=null&&readerScroll!=null){
             int[] scrollAt=new int[2],micAt=new int[2];readerScroll.getLocationInWindow(scrollAt);voiceDock.getLocationInWindow(micAt);

@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.Looper;
+import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ProgressBar;
@@ -38,6 +39,8 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowSpeechRecognizer;
 import org.robolectric.shadows.ShadowMediaPlayer;
+import org.robolectric.shadows.ShadowChoreographer;
+import org.robolectric.shadows.ShadowView;
 
 /** Download progress and related operation controls on the actual native Activity. */
 @RunWith(RobolectricTestRunner.class)
@@ -47,11 +50,13 @@ import org.robolectric.shadows.ShadowMediaPlayer;
 public final class DownloadUiTest {
     private QuranApp app;
     private ActivityController<MainActivity> host;
+    private Choreographer.FrameCallback layoutPulse;
     @Before public void ready()throws Exception{
         app=(QuranApp)RuntimeEnvironment.getApplication();AtomicBoolean ready=new AtomicBoolean();app.ready(()->ready.set(true));
         await(()->ready.get()&&!app.hadithLoading,90);assertNull(app.loadError);
     }
     @After public void close()throws Exception{
+        if(layoutPulse!=null)Choreographer.getInstance().removeFrameCallback(layoutPulse);
         if(app.audioDownloads!=null)app.audioDownloads.cancel();if(app.recitationDownloads!=null)app.recitationDownloads.cancelDownload();
         if(host!=null)host.close();app.main.removeCallbacksAndMessages(null);
         for(Field f:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(f.getType())){f.setAccessible(true);((ExecutorService)f.get(app)).shutdownNow();}
@@ -151,6 +156,81 @@ public final class DownloadUiTest {
         set(activity,"quietReader",true);invoke(activity,"show");pump(150);
         assertEquals(View.GONE,((View)field(activity,"operationBanner")).getVisibility());
         assertEquals(View.GONE,((View)field(activity,"operationDownloadProgress")).getVisibility());
+    }
+
+    @Test @Config(qualifiers="w320dp-h800dp-mdpi")
+    public void downloadAndListeningStaySeparateAt320dpAnd150PercentText()throws Exception{checkDownloadDockLayout(1.5f,"320-font150");}
+
+    @Test @Config(qualifiers="ldrtl-w320dp-h800dp-mdpi")
+    public void downloadAndListeningStaySeparateAt320dpAnd200PercentRtlText()throws Exception{checkDownloadDockLayout(2f,"320-font200-rtl");}
+
+    @Test @Config(qualifiers="w360dp-h800dp-mdpi")
+    public void downloadAndListeningStaySeparateAt360dpAnd150PercentText()throws Exception{checkDownloadDockLayout(1.5f,"360-font150");}
+
+    @Test @Config(qualifiers="w360dp-h800dp-mdpi")
+    public void downloadAndListeningStaySeparateAt360dpAnd200PercentText()throws Exception{checkDownloadDockLayout(2f,"360-font200");}
+
+    private void checkDownloadDockLayout(float fontScale,String name)throws Exception{
+        RuntimeEnvironment.setFontScale(fontScale);
+        ShadowView.setUseRealViewAnimations(true);ShadowView.setUseRealDrawTraversals(true);
+        ShadowChoreographer.setPaused(true);ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
+        layoutPulse=new Choreographer.FrameCallback(){
+            public void doFrame(long nanos){Choreographer.getInstance().postFrameCallback(this);}
+        };
+        Choreographer.getInstance().postFrameCallback(layoutPulse);
+        MainActivity activity=activity();pumpFrames(450);
+        DownloadProgress progress=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word audio · Surah 1",32768,131072,0,1,"Surah",true,"");
+        AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
+        set(app.audioDownloads,"snapshot",progress);busy.set(true);app.notifyOperationChanged();pumpFrames(300);
+        VoiceDock dock=(VoiceDock)field(activity,"voiceDock");
+        // Exercise the actual expanded listening view without opening a microphone provider.
+        dock.update(true,false,PersistentVoiceController.State.LISTENING,"Listening for Arabic, Hindi and English search. Tap Stop when finished.");pumpFrames(300);
+        assertDockClearsFooter(activity,name+" downloading");
+        snapshot(activity.getWindow().getDecorView(),"download-voice-"+name+".png");
+
+        // A paused recitation remains a real footer when capture takes over. Moving the
+        // dock above download text must not move it onto the reciter's transport buttons.
+        app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=1;app.recitationAyah=1;
+        invoke(activity,"refreshRecitation");pumpFrames(450);
+        assertDockClearsFooter(activity,name+" with paused recitation");
+        int aboveBoth=rect(dock).top;
+        snapshot(activity.getWindow().getDecorView(),"download-voice-player-"+name+".png");
+
+        set(app.audioDownloads,"snapshot",progress.phase(DownloadProgress.Phase.COMPLETE,""));busy.set(false);
+        app.notifyOperationChanged();pumpFrames(300);
+        assertEquals(View.GONE,((View)field(activity,"operationBanner")).getVisibility());
+        assertDockClearsFooter(activity,name+" after download finishes");
+        assertTrue("Removing the download footer releases its space immediately",rect(dock).top>aboveBoth);
+        int abovePlayer=rect(dock).top;
+        app.recitationActive=false;invoke(activity,"refreshRecitation");pumpFrames(600);
+        assertEquals(View.GONE,((View)field(activity,"recitationBanner")).getVisibility());
+        assertDockClearsFooter(activity,name+" after recitation closes");
+        assertTrue("The recitation dismissal callback releases its space",rect(dock).top>abovePlayer);
+
+        set(app.audioDownloads,"snapshot",progress);busy.set(true);app.notifyOperationChanged();
+        invoke(activity,"searchScreen");pumpFrames(450);
+        dock.update(true,false,PersistentVoiceController.State.LISTENING,"Listening for search");pumpFrames(300);
+        Rect root=rect((View)field(activity,"root")),voice=rect(dock),banner=rect((View)field(activity,"operationBanner"));
+        assertEquals(View.VISIBLE,((View)field(activity,"operationBanner")).getVisibility());
+        assertFalse("Search places progress near the header and voice at the lower right",Rect.intersects(banner,voice));
+        assertTrue("A header banner must not lift the search dock offscreen",voice.bottom<=root.bottom-12&&voice.bottom>=root.bottom-24);
+        assertTrue("Search keeps the entire dock inside the viewport",voice.left>=root.left&&voice.top>=root.top&&voice.right<=root.right);
+        snapshot(activity.getWindow().getDecorView(),"download-voice-search-"+name+".png");
+    }
+
+    private static void assertDockClearsFooter(MainActivity activity,String name)throws Exception{
+        View dock=(View)field(activity,"voiceDock");Rect voice=rect(dock),root=rect((View)field(activity,"root"));
+        assertTrue(name+": the full microphone dock remains visible",voice.left>=root.left&&voice.top>=root.top&&voice.right<=root.right&&voice.bottom<=root.bottom);
+        for(String field:new String[]{"bottom","operationBanner","operationDownloadProgress","recitationBanner"}){
+            View footer=(View)field(activity,field);if(footer==null||footer.getVisibility()!=View.VISIBLE)continue;
+            Rect bounds=rect(footer);
+            assertFalse(name+": microphone and "+field+" touch regions overlap "+voice+" / "+bounds,Rect.intersects(voice,bounds));
+            assertTrue(name+": microphone clears "+field+" by a readable gutter",voice.bottom<=bounds.top-12);
+        }
+    }
+    private static Rect rect(View view){int[] at=new int[2];view.getLocationInWindow(at);return new Rect(at[0],at[1],at[0]+view.getWidth(),at[1]+view.getHeight());}
+    private static void pumpFrames(long millis){
+        for(long elapsed=0;elapsed<millis;elapsed+=15)Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(Math.min(15,millis-elapsed)));
     }
 
     @Test public void reciterResumeAfterRotationUpdatesTheOpenSurahWithoutTheOldCallback()throws Exception{
