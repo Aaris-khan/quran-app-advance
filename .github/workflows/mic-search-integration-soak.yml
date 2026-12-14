@@ -1,0 +1,50 @@
+name: Mic and search integration endurance
+
+on:
+  push:
+    branches:
+      - 'soak/mic-search-integration-20261214'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mic-search-integration-endurance
+  cancel-in-progress: true
+
+jobs:
+  endurance:
+    name: ${{ matrix.surface }} endurance
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        surface: [search, voice]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise real Activity behavior for three hours
+        env:
+          SOAK_SURFACE: ${{ matrix.surface }}
+        run: |
+          set -euo pipefail
+          python3 tools/live_preview.py \
+            --state-dir "$RUNNER_TEMP/integration-$SOAK_SURFACE" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
+            --${SOAK_SURFACE}-soak-seconds 10800
+      - name: Preserve elapsed time, source identities and resource evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: integration-${{ matrix.surface }}-endurance-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/integration-${{ matrix.surface }}/generations/*/inputs.json
+            ${{ runner.temp }}/integration-${{ matrix.surface }}/generations/*/compile.log
+            ${{ runner.temp }}/integration-${{ matrix.surface }}/generations/*/native-*.log
+            ${{ runner.temp }}/integration-${{ matrix.surface }}/cache/resources/*/ready.json
+          if-no-files-found: warn
+          retention-days: 14
