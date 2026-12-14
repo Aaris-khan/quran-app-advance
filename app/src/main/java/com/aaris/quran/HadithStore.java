@@ -537,23 +537,43 @@ final class HadithStore implements AutoCloseable {
         if(probes.isEmpty())return null;
 
         Set<String> ids=new LinkedHashSet<>(),seen=new HashSet<>();
+        Set<String> verifiedPhrases=new LinkedHashSet<>();
+        int reserve=plan.splits.isEmpty()?0:Math.min(128,candidateLimit/4);
         int remaining=candidateLimit;
         for(List<String> probe:probes){
             cancelSearch(signal);
-            if(remaining<=0)break;
+            if(remaining<=reserve)break;
             String expression="\""+String.join("\" \"",probe)+"\"";
             if(!seen.add(expression))continue;
             List<String> args=new ArrayList<>();args.add(expression);intent.addScopeArgs(args);
-            args.add(Integer.toString(Math.min(remaining,128)));
+            args.add(Integer.toString(Math.min(remaining-reserve,128)));
             String sql="SELECT h.id,f.arabic FROM hadith_fts f JOIN hadith h ON h.id=f.hadith_id "+
                     "WHERE f.arabic MATCH ?"+intent.scopeSql()+" ORDER BY f.rowid LIMIT ?";
             try(Cursor c=db.rawQuery(sql,args.toArray(new String[0]),signal)){
                 while(c.moveToNext()){
                     cancelSearch(signal);remaining--;
                     List<String> words=Arrays.asList(c.getString(1).split(" "));
-                    if(spacingEvidence(intent.text,words,plan,signal)!=null||plan.approximate(words,signal)!=null)
+                    WordSpacing.Evidence evidence=spacingEvidence(intent.text,words,plan,signal);
+                    if(evidence!=null){
                         ids.add(c.getString(0));
+                        if(verifiedPhrases.size()<WordSpacing.MAX_FORMS)verifiedPhrases.add(evidence.query);
+                    }else if(plan.approximate(words,signal)!=null)ids.add(c.getString(0));
                 }
+            }
+        }
+        // A frequent anchor pair can fill a probe before reaching later collections.
+        // Once a source has supplied the true boundaries, look up that whole phrase
+        // directly. Keep its parallel narrations inside the same candidate budget.
+        for(String phrase:verifiedPhrases){
+            if(remaining<=0)break;
+            cancelSearch(signal);
+            List<String> args=new ArrayList<>();
+            args.add("\""+phrase.replace("\"","\"\"")+"\"");intent.addScopeArgs(args);
+            args.add(Integer.toString(Math.min(remaining,128)));
+            String sql="SELECT h.id FROM hadith_fts f JOIN hadith h ON h.id=f.hadith_id "+
+                    "WHERE f.arabic MATCH ?"+intent.scopeSql()+" ORDER BY f.rowid LIMIT ?";
+            try(Cursor c=db.rawQuery(sql,args.toArray(new String[0]),signal)){
+                while(c.moveToNext()){cancelSearch(signal);remaining--;ids.add(c.getString(0));}
             }
         }
         if(ids.isEmpty())return null;

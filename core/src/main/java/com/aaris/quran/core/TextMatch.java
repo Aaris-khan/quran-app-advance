@@ -175,7 +175,12 @@ public final class TextMatch {
         return compareRank(a,b);
     }
     private static int relevanceBucket(TextMatch match){return (int)Math.floor(match.score*40+1e-9);}
-    private static int sourcePriority(String source){return "bukhari".equals(source)?0:"muslim".equals(source)?1:2;}
+    // Unified ranking carries the stable H:<collection>:... key. The store has the collection itself.
+    static int sourcePriority(String source){
+        if(source==null)return 2;
+        if(source.equals("bukhari")||source.startsWith("H:bukhari:"))return 0;
+        return source.equals("muslim")||source.startsWith("H:muslim:")?1:2;
+    }
     public String explanation(){
         if(verifiedSpacing)return matched+" / "+total+" source words · Word spacing repaired · Contiguous source characters verified; check the original wording";
         if(spacingRepaired&&!pronunciation&&continuity<1)return matched+" / "+total+

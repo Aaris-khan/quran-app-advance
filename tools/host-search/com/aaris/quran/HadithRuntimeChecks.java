@@ -135,6 +135,18 @@ public final class HadithRuntimeChecks {
                 check(more.total==page.total&&SQLiteDatabase.fullRecordsRead.get()==0,
                     "Paging a verified compound must reuse the bounded cache");
             }
+            for(String[] parallel:new String[][]{
+                    {"و سلمايمارج ل اعتق","hadeethenc","64703"},
+                    {"الجنةقالوابليقال","ahmad","22050"},
+                    {"ب منيركعتينواب و بكر","darimi","1467"}}){
+                SQLiteDatabase.fullRecordsRead.set(0);
+                HadithStore.SearchPage matches=store.searchPage(parallel[0],20,0);
+                check(matches.hits.stream().anyMatch(hit->hit.record.collectionId.equals(parallel[1])
+                        &&hit.record.number.equals(parallel[2])&&hit.match.verifiedSpacing),
+                        "An early collection hid a parallel narration of the same verified phrase: "+parallel[0]);
+                check(SQLiteDatabase.fullRecordsRead.get()==matches.total
+                        &&matches.total<=HadithSearchPlan.CANDIDATE_LIMIT,"Parallel phrase lookup exceeded its payload budget");
+            }
             CancellationSignal cancelledProbe=new CancellationSignal();
             SQLiteDatabase.fullRecordsRead.set(0);
             SQLiteDatabase.queryObserver=(sql,signal)->{
