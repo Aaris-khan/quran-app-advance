@@ -3,9 +3,11 @@ package com.aaris.quran;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.text.TextUtils;
+import android.text.method.TransformationMethod;
 import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -92,8 +94,29 @@ final class VoiceDock extends LinearLayout {
         int maximum=Math.max(0,Math.min(dp(getContext(),260),available-getPaddingLeft()-getPaddingRight()-dp(getContext(),80)));
         int textWidth=Math.max(0,maximum-statusPanel.getPaddingLeft()-statusPanel.getPaddingRight());
         if(status.getMaxWidth()!=textWidth)status.setMaxWidth(textWidth);
-        if(heard.getMaxWidth()!=textWidth)heard.setMaxWidth(textWidth);
+        if(heard.getMaxWidth()!=textWidth){
+            heard.setMaxWidth(textWidth);
+            // Recompute the visible tail on rotation or font/viewport changes.
+            heard.setTransformationMethod(new HeardPreview(textWidth));
+        }
         super.onMeasure(widthMeasureSpec,heightMeasureSpec);
+    }
+
+    /** Preserve the full labelled value for Voice options. On a small screen,
+     * end ellipsis otherwise hides every new word as the utterance grows. */
+    private final class HeardPreview implements TransformationMethod {
+        private final int width;
+        HeardPreview(int width){this.width=width;}
+        @Override public CharSequence getTransformation(CharSequence source,View view){
+            if(width<=0||TextUtils.isEmpty(source)||heard.getPaint().measureText(source,0,source.length())<=width)
+                return source;
+            String label=finalTranscript?"Heard":"Hearing";
+            if(!anchor.isEmpty())label=anchor+" · "+label;
+            CharSequence title=TextUtils.ellipsize(label,heard.getPaint(),width,TextUtils.TruncateAt.END);
+            CharSequence recent=TextUtils.ellipsize(transcript,heard.getPaint(),width,TextUtils.TruncateAt.START);
+            return title+"\n"+recent;
+        }
+        @Override public void onFocusChanged(View view,CharSequence source,boolean focused,int direction,Rect previous){}
     }
 
     void update(boolean enabled,boolean follow,PersistentVoiceController.State state,String detail) {

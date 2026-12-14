@@ -3227,14 +3227,19 @@ public final class MainActivity extends Activity {
                 LinkedHashMap<String,VoiceFollowTracker.Candidate> candidates=new LinkedHashMap<>();
                 LinkedHashMap<String,HadithStore.Record> records=new LinkedHashMap<>();
                 if(currentHadith!=null){records.put(currentHadith.id,currentHadith);addVoiceCandidate(candidates,currentHadith.id,-1,currentHadith.arabic,phrases);}
-                int from=currentAyah==null?start:Math.max(1,currentAyah.number-1);
+                int from=currentAyah==null?start:Math.max(1,currentAyah.number-VoiceFollowTracker.REVISIT_RADIUS);
                 int currentSurah=currentAyah==null?surah:currentAyah.surah;
-                for(Ayah ayah:content.page(currentSurah,from,12))addLocalVoiceCandidate(candidates,ayah,phrases,update,currentId,ordinal);
-                if(currentSurah<114&&from+11>=content.surah(currentSurah).count)
-                    for(Ayah ayah:content.page(currentSurah+1,1,4))addLocalVoiceCandidate(candidates,ayah,phrases,update,currentId,ordinal);
-                boolean anchored=false;
-                for(VoiceFollowTracker.Candidate candidate:candidates.values())if((candidate.id.equals(currentId)||currentAyah!=null&&candidate.ordinal==ordinal+1)
-                    &&candidate.match.exact>=2&&candidate.match.tailTokens>=2&&candidate.match.coverage>=.75&&candidate.match.tailMatched)anchored=true;
+                List<Ayah> nearby=new ArrayList<>(content.page(currentSurah,from,14));
+                if(currentAyah!=null&&currentSurah>1&&currentAyah.number<=VoiceFollowTracker.REVISIT_RADIUS){
+                    int preceding=VoiceFollowTracker.REVISIT_RADIUS-currentAyah.number+1;
+                    nearby.addAll(content.page(currentSurah-1,Math.max(1,content.surah(currentSurah-1).count-preceding+1),preceding));
+                }
+                if(currentSurah<114&&from+13>=content.surah(currentSurah).count)
+                    nearby.addAll(content.page(currentSurah+1,1,4));
+                boolean anchored=voiceTracker.addLocalCandidates(candidates,nearby,phrases,update,currentId,ordinal);
+                VoiceFollowTracker.Candidate hadithAnchor=currentHadith==null?null:candidates.get(currentId);
+                if(hadithAnchor!=null&&hadithAnchor.match.exact>=2&&hadithAnchor.match.tailTokens>=2
+                        &&hadithAnchor.match.coverage>=.75&&hadithAnchor.match.tailMatched)anchored=true;
                 if(!anchored){
                     for(String phrase:phrases){
                         if(Thread.currentThread().isInterrupted())return;
@@ -3243,7 +3248,12 @@ public final class MainActivity extends Activity {
                         int arabicWords=0;
                         for(String word:Arabic.tokens(phrase))if(Arabic.hasArabic(word)&&++arabicWords>=2)break;
                         if(arabicWords<2)continue;
-                        SearchEngine.Response quran=app.recitationSearchIndex().searchRecitation(phrase,16);
+                        SearchEngine index=app.recitationSearchIndex();
+                        if(currentAyah!=null&&phrase.equals(phrases.get(0))){
+                            VoiceFollowTracker.Candidate located=voiceTracker.locateRecitation(index,update,currentId,ordinal);
+                            if(located!=null){candidates.put(located.id,located);break;}
+                        }
+                        SearchEngine.Response quran=index.searchRecitation(phrase,16);
                         for(SearchEngine.Result result:quran.results)addVoiceCandidate(candidates,result.ayah.id,result.ayah.ordinal,result.ayah.arabic,phrases);
                         if(app.hadith!=null){
                             HadithStore.SearchPage hadith=app.hadith.searchPage(phrase,16,0,voiceSignal);
@@ -3267,23 +3277,6 @@ public final class MainActivity extends Activity {
                 if(newest!=null&&voiceEnabled()&&voiceFollowMode&&resumed)followRecognizedSpeech(newest);
             });}
         });
-    }
-    private void addLocalVoiceCandidate(Map<String,VoiceFollowTracker.Candidate> candidates,Ayah ayah,List<String> phrases,
-                                        VoiceTranscript.Update update,String currentId,int currentOrdinal){
-        addVoiceCandidate(candidates,ayah.id,ayah.ordinal,ayah.arabic,phrases);
-        if(Thread.currentThread().isInterrupted())return;
-        VoiceFollowTracker.Match continuation=voiceTracker.continuationMatch(ayah,update,currentId,currentOrdinal);
-        // A complete local primary may be longer than the ten-word search tail.
-        // Preserve its exact whole-source proof without widening global retrieval.
-        if(ayah.id.equals(currentId)||currentOrdinal>=0&&ayah.ordinal==currentOrdinal+1){
-            VoiceFollowTracker.Match whole=VoiceFollowTracker.wholePrimaryMatch(ayah,update);
-            if(whole!=null&&(continuation==null||betterVoiceMatch(whole,continuation)))continuation=whole;
-        }
-        VoiceFollowTracker.Candidate previous=candidates.get(ayah.id);
-        if(continuation!=null&&(previous==null||betterVoiceMatch(continuation,previous.match)))
-            candidates.put(ayah.id,new VoiceFollowTracker.Candidate(ayah,continuation));
-        VoiceFollowTracker.Candidate local=candidates.get(ayah.id);
-        if(local!=null)candidates.put(ayah.id,voiceTracker.quranCandidate(ayah,local.match,phrases));
     }
     private void addVoiceCandidate(Map<String,VoiceFollowTracker.Candidate> candidates,String id,int ordinal,String original,List<String> phrases){
         if(Thread.currentThread().isInterrupted()||candidates.size()>=64&&!candidates.containsKey(id))return;
@@ -3339,7 +3332,7 @@ public final class MainActivity extends Activity {
             QuranText verse=readerVerses.get(target.id);if(verse==null||readerGlide==null)return;
             for(QuranText other:readerVerses.values())if(other!=verse)other.clearVoiceRange();
             verse.setVoiceRangeCodePoints(target.match.activeStart,target.match.activeEnd,voiceHighlightColor());
-            readerGlide.follow((View)verse.getParent(),verse,verse.utf16OffsetForCodePoint(target.match.activeStart));
+            readerGlide.follow((View)verse.getParent(),verse,verse.utf16OffsetForCodePoint(target.match.activeStart),target.isReposition());
             if(!voiceCheckpointId.equals(target.id)){
                 voiceCheckpointId=target.id;String checkpoint=new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,target.match.activeStart,0,false).encode();
                 app.io.execute(()->learning.setReadingPosition(ayah.id,checkpoint));
@@ -3355,9 +3348,12 @@ public final class MainActivity extends Activity {
             }
             if(!voiceCheckpointId.equals(target.id)){voiceCheckpointId=target.id;app.io.execute(()->learning.set("voice_hadith_position",target.id));}
         }
+        boolean newPassage=!voiceAnchorId.equals(target.id);
         voiceAnchorId=target.id;
         refreshVoiceFeedback();
-        refreshVoiceBiasHints();
+        // Hints are used only on the next recognition request. Avoid scanning
+        // and normalizing every visible card on each word of the same verse.
+        if(newPassage)refreshVoiceBiasHints();
     }
     private int voiceHighlightColor(){return Appearance.mix(appearance.effectiveSurface(),appearance.accent,.24f);}
     private void attachReaderGlide(LinearLayout page){
@@ -3750,11 +3746,13 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams progressSize=new LinearLayout.LayoutParams(dp(this,22),dp(this,22));progressSize.setMarginEnd(dp(this,10));searchState.addView(searchProgress,progressSize);
         TextView status=text(this,"Search offline, with or without Arabic vowel marks.",14,MUTED);searchStatus=status;searchState.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         results.addView(searchState);gap(results,12);
+        LinearLayout correction=column(this);results.addView(correction);
         LinearLayout list=column(this);results.addView(list);
         activeScroll.setPadding(0,0,0,dp(this,96));
         searchField=query;
         Runnable run=()->{
             if(!ownsSearchField(query))return;
+            correction.removeAllViews();
             String nextQuery=query.getText().toString();boolean sameHadithQuery=nextQuery.equals(hadithQuery);
             if(!sameHadithQuery)selectedHadith.clear();
             searchQuery=nextQuery;hadithQuery=nextQuery;
@@ -3779,6 +3777,21 @@ public final class MainActivity extends Activity {
             debounce=()->{
                 if(searchGeneration.get()!=generation||isDestroyed()||!searching){completeVoiceDispatch(voiceTicket,false);return;}
                 debounce=null;
+                if(intent.quran&&!intent.quranReference.isReference()&&nextQuery.contentEquals(query.getText())){
+                    QuranReference suggestion=QuranReference.suggestNamedAyah(nextQuery);
+                    if(suggestion.isValid()){
+                        String name=content.surah(suggestion.surah).name;
+                        TextView choice=button("Did you mean "+name+" · "+suggestion.canonical+"?",()->{
+                            if(!ownsSearchField(query)||generation!=searchGeneration.get()||selectedScope!=searchScope
+                                    ||!nextQuery.contentEquals(query.getText()))return;
+                            // A deliberate tap previews the exact lookup. A guessed
+                            // spelling alone cannot move the reader or cite a verse.
+                            query.setText(suggestion.canonical);query.setSelection(query.length());
+                        });
+                        choice.setContentDescription("Preview "+name+" "+suggestion.canonical);
+                        correction.addView(choice,new LinearLayout.LayoutParams(-1,-2));gap(correction,12);
+                    }
+                }
                 beginUnifiedSearch(new SearchRound(generation,q,phrases,selectedScope,liveVoice,list,status,query,beginSearch(generation,status),scope->scopeChips[scope].performClick()));
             };
             // VoiceDispatchQueue has already settled/coalesced speech; do not debounce it twice.
@@ -3810,7 +3823,7 @@ public final class MainActivity extends Activity {
             if(!ownsSearchField(query))return;
             // Preview words can arrive well before the worker is free to retrieve them.
             clearSearch.setVisibility(query.length()==0?View.INVISIBLE:View.VISIBLE);
-            if(voicePreviewOnly)return;
+            if(voicePreviewOnly){correction.removeAllViews();return;}
             if(!voiceTextChange){voiceHypotheses=Collections.emptyList();if(voiceEnabled())stopVoice(false);}
             run.run();
         }));

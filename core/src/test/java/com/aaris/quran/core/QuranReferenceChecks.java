@@ -43,6 +43,20 @@ public final class QuranReferenceChecks {
 
     public static int run() {
         checks = 0;
+        for(String[] example:new String[][]{
+                {"surah al baqraa ayah 255","2:255"},{"surah Baqarah ayat ٢٥٥","2:255"},
+                {"सूरह al fatiha आयत ७","1:7"},{"سورة البقوة آية ٢٥٥","2:255"},
+                {"verse 3 surah Ikhlaas","112:3"},{"सूरह बकरा आयत २५५","2:255"},
+                {"सूरह फ़ातिहा आयत ५","1:5"},{"सूरह यासीन आयत १२","36:12"},
+                {"सूरह रहमान आयत १३","55:13"}}){
+            QuranReference hint=QuranReference.suggestNamedAyah(example[0]);
+            check(hint.isValid()&&hint.canonical.equals(example[1]),"Missing named spelling suggestion: "+example[0]);
+            check(!QuranReference.parse(example[0]).isValid(),"A suggested spelling silently became a citation");
+        }
+        for(String raw:new String[]{"surah Al-Baqara ayah 255","surah al baqraa ayah 287","surah Al-Baqraa ayah 2.55",
+                "surah baqraa ayah -2","do not open surah al baqraa ayah 255","surah not baqraa ayah 1",
+                "Al baqraa 255","sura 2 ayat 255","surah baqraa ayah 255 or 256","surah baqraa ayah 255"+" ".repeat(300)})
+            check(!QuranReference.suggestNamedAyah(raw).isValid(),"Unsafe or redundant suggestion: "+raw);
         String[] coordinateForms = {
             "25, 32", "25,32", "25:32", "25/32", "25.32", "25 32", "25\t32",
             "२५, ३२", "٢٥:٣٢", "۲۵/۳۲", "२५, 32", "25:٣٢", "۲۵ ३२", "２５：３２",

@@ -62,6 +62,26 @@ depends on the speech service and installed models. The language button shows
 the active fallback when automatic recognition is unavailable. Arabic recitation
 following remains a separate mode. The app keeps no audio recordings.
 
+## Finding and following an ayah
+
+Quran search can use the neighboring words to recover a typo, or shorten a
+letter held down accidentally. Try `يغم الدين` or `الحمددددد لله`. A misspelled
+Surah name with a valid ayah number, such as `surah al baqraa ayah 255`, can
+show a suggested reference. Tap it to preview the ayah. The app keeps your
+original query until you choose the suggestion and never guesses a number.
+
+In the Arabic reader, start the microphone and read 1:3, repeat `الحمد لله`
+from 1:2 and continue forward. A distinctive partial can move the highlight
+back immediately. Longer, unique Arabic phrases can also locate another page.
+When the same words occur in several places, the reader favors the current
+reading sequence or waits for more words. Scrolling adapts to the pace of
+confirmed word changes and yields to manual scrolling.
+
+Reader updates can enter matching after 45 ms of stable partial text.
+Recognition time depends on the Android speech service, the device and the
+available language model. The reader highlights words from the installed Quran
+and keeps spelling suggestions separate from recitation tracking.
+
 ## Offline checks
 
 Offline verification (without CI or an APK build):

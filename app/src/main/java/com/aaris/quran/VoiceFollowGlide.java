@@ -32,7 +32,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private TextView text;
     private int offset = -1, bottomOcclusionPx;
     private boolean enabled, posted, applyingScroll, disposed, originalKeepScreenOn;
-    private boolean observing;
+    private boolean observing, revealTarget;
     private long lastFrameNanos;
 
     VoiceFollowGlide(ScrollView scroll) {
@@ -78,7 +78,15 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     /** A negative offset means an ayah-only match; otherwise offset is in rendered UTF-16. */
     void follow(View ayahCard, TextView arabicText, int activeUtf16Offset) {
+        follow(ayahCard, arabicText, activeUtf16Offset, false);
+    }
+
+    void follow(View ayahCard, TextView arabicText, int activeUtf16Offset, boolean reposition) {
         if (disposed) return;
+        if (text != arabicText || offset != activeUtf16Offset) {
+            motion.onTarget(SystemClock.uptimeMillis(), reposition);
+            revealTarget = reposition || text == null;
+        }
         if (text != arabicText) {
             if (text != null) text.removeOnLayoutChangeListener(layoutObserver);
             text = arabicText;
@@ -94,6 +102,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         text = null;
         card = null;
         offset = -1;
+        revealTarget = false;
+        motion.clearPace();
         stopFrames();
         scroll.removeCallbacks(afterYield);
     }
@@ -104,6 +114,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
                 userYield.touchDown(SystemClock.uptimeMillis());
+                revealTarget = false;
+                motion.clearPace();
                 stopFrames();
                 scroll.removeCallbacks(afterYield);
                 break;
@@ -125,6 +137,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     void onUserScrollCommand() {
         if (disposed) return;
         userYield.scrollCommand(SystemClock.uptimeMillis());
+        revealTarget = false;
+        motion.clearPace();
         stopFrames();
         scroll.removeCallbacks(afterYield);
         schedule();
@@ -186,7 +200,13 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         }
         double elapsed = lastFrameNanos == 0 ? 1. / 60. : (frameTimeNanos - lastFrameNanos) / 1_000_000_000.;
         lastFrameNanos = frameTimeNanos;
-        int delta = motion.step(distance, elapsed);
+        // An initial lock or an explicit repeat can be several screens away.
+        // Reveal the real line on this frame, then glide the last short distance.
+        // Sequential targets always follow the cadence-limited motion.
+        boolean reveal = revealTarget && Math.abs(distance) > readableHeight() * .38;
+        revealTarget = false;
+        int delta = reveal ? (int) (distance - Math.copySign(readableHeight() * .12, distance))
+                : motion.step(distance, elapsed);
         if (delta != 0) {
             int before = scroll.getScrollY();
             applyingScroll = true;

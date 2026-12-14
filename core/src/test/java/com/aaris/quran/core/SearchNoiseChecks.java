@@ -16,6 +16,7 @@ public final class SearchNoiseChecks {
         punctuationAndNegation();
         punctuatedPassages();
         plannedTextCannotBecomeCoordinates();
+        contextualTypos();
         boundedDistance();
         return checks;
     }
@@ -119,6 +120,40 @@ public final class SearchNoiseChecks {
             Collections.singletonList(new SearchEngine.Query("2:256",SearchEngine.Origin.AI)),10);
         check(explicit.results.stream().filter(hit->hit.reference).count()==2,
             "Explicit independent formulations lost their own complete-coordinate intent");
+    }
+
+    private static void contextualTypos(){
+        Ayah first=new Ayah(1,4,"مَٰلِكِ يَوْمِ ٱلدِّينِ","fixture",3);
+        Ayah second=new Ayah(1,5,"اختبار يوم فاصل الدين","fixture",4);
+        SearchEngine engine=new SearchEngine(Arrays.asList(
+            SearchEngine.Document.withHintFields(first,Arrays.asList(
+                SearchEngine.HintField.source("straight path"),SearchEngine.HintField.source("बड़ा मैदान"),
+                SearchEngine.HintField.source("تمام لوگوں"),SearchEngine.HintField.source("mercy kindness"),
+                SearchEngine.HintField.source("mercy gentle kindness"),SearchEngine.HintField.source("free expression"),
+                SearchEngine.HintField.source("done")),""),document(6,"not done"),
+            SearchEngine.Document.withHintFields(second,Arrays.asList(
+                SearchEngine.HintField.source("straight"),SearchEngine.HintField.source("path"),
+                SearchEngine.HintField.generated("mercy kindness"),SearchEngine.HintField.source("kindness mercy")),"")));
+        for(String query:Arrays.asList("يغم الدين","straight pth","बड़ा मेधान","बड़ा मैदााााान","تمام لوغئں",
+                "mxrcx kindness","mxrcx gentle kindnexz","merccccy kindness","freeeeee expression")){
+            SearchEngine.Response response=engine.search(query,8);
+            check(!response.results.isEmpty()&&response.results.get(0).ayah==first,"Missing context repair: "+query);
+            SearchEngine.Result r=response.results.get(0);
+            check(r.match.coverage==1&&!r.match.phrase&&!r.reference&&r.strength==SearchEngine.Strength.RELATED,
+                "A context repair became a literal quotation or reference: "+query);
+            check(response.query.equals(query)&&response.variants.get(0).original.equals(query),
+                "Repair replaced the typed input: "+query);
+        }
+        for(String query:Arrays.asList("يغم الدين","straight pth","mxrcx kindness"))
+            check(engine.search(query,8).results.stream().noneMatch(hit->hit.ayah==second&&hit.match.coverage==1),
+                "Context crossed a gap, reordered words, generated text, or a field seam: "+query);
+        check(engine.search("يغم",8).results.isEmpty(),"Isolated short word cannot guess a new source word");
+        check(engine.searchRecitation("يغم الدين",8).results.isEmpty(),"Typed contextual repairs cannot move a reader");
+        check(engine.search("not mxrcx kindness",8).results.isEmpty(),"An added negative needs a source witness");
+        check(engine.search("notttttt done",8).results.isEmpty(),"Held keys cannot supply a missing negation");
+        check(engine.search("straight pтxh",8).results.isEmpty(),"Mixed-script typo is not an adjacent source witness");
+        check(engine.search("straight p2xh",8).results.isEmpty(),"Numbers cannot be repaired as letters by contextual search");
+        check(engine.search("straight path",8).results.get(0).match.phrase,"Literal phrase retains priority");
     }
 
     private static void boundedDistance(){

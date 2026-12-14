@@ -192,6 +192,7 @@ public final class CoreChecks {
         checks+=VoiceChecks.run();
         checks+=VoiceBiasChecks.run();
         checks+=VoiceFollowChecks.run();
+        checks+=LiveReadingChecks.run();
         checks+=FederatedSearchChecks.run();
         checks+=QuranReferenceChecks.run();
         checks+=QuranSmartSearchChecks.run();
