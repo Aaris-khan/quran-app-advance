@@ -116,20 +116,26 @@ public final class VoiceDispatchTest {
             WorkerBlock blocked=new WorkerBlock(app.recitationWorker)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            CountDownLatch initialized=(CountDownLatch)field(app,"ready"),pendingReadiness=new CountDownLatch(1);
             try{
+                // A warm service handles accepted commands inline. Hold the actual
+                // initialization boundary so this Play genuinely waits for readiness.
+                set(app,"ready",pendingReadiness);assertFalse(app.isReady());
                 RecitationService.command(activity,RecitationService.PLAY,1,1);
                 Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
                 assertEquals(RecitationService.PLAY,play.getAction());
                 serviceHost.get().onStartCommand(play,0,1);
                 assertFalse("Readiness is still queued, so the active flag cannot identify this Play",app.recitationActive);
+                assertNull("Waiting for readiness cannot enqueue an audio fetch",field(serviceHost.get(),"pending"));
 
                 invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
+                pendingReadiness.countDown();app.io.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
 
                 assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
                 assertFalse("An already-dispatched Play must not start behind the microphone",app.recitationActive);
                 assertNull("Revoked playback cannot enqueue a remote audio fetch",field(serviceHost.get(),"pending"));
                 assertTrue("The unused foreground service is stopped",Shadows.shadowOf(serviceHost.get()).isStoppedBySelf());
-            }finally{serviceHost.destroy();}
+            }finally{pendingReadiness.countDown();set(app,"ready",initialized);serviceHost.destroy();}
         }
     }
 
@@ -316,13 +322,21 @@ public final class VoiceDispatchTest {
                 Shadows.shadowOf(previous).invokePreparedListener();assertTrue(previous.isPlaying());assertEquals(1,app.recitationAyah);
 
                 controls.onPause();assertFalse(previous.isPlaying());
-                controls.onPlay(); // Readiness callback remains queued, before the newer Mic tap.
-                invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
-                assertTrue("A queued older headset command cannot revoke the newer Mic",voice.isEnabled());
-                assertFalse("A queued older headset command cannot resume behind Mic",previous.isPlaying());
-                Intent pause=Shadows.shadowOf(app).getNextStartedService();assertNotNull(pause);
-                assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());service.onStartCommand(pause,0,5);pump(0);
-                assertTrue(voice.isEnabled());assertTrue(app.recitationPaused);
+                CountDownLatch initialized=(CountDownLatch)field(app,"ready"),pendingReadiness=new CountDownLatch(1);
+                try{
+                    // Exercise a genuinely queued media command as well as the warm
+                    // Play/Next/Previous paths above, which now run inline.
+                    set(app,"ready",pendingReadiness);assertFalse(app.isReady());
+                    controls.onPlay();
+                    assertFalse("Headset Play waits at the held readiness boundary",previous.isPlaying());
+                    invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
+                    pendingReadiness.countDown();app.io.submit(()->{}).get(20,TimeUnit.SECONDS);pump(0);
+                    assertTrue("A queued older headset command cannot revoke the newer Mic",voice.isEnabled());
+                    assertFalse("A queued older headset command cannot resume behind Mic",previous.isPlaying());
+                    Intent pause=Shadows.shadowOf(app).getNextStartedService();assertNotNull(pause);
+                    assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());service.onStartCommand(pause,0,5);pump(0);
+                    assertTrue(voice.isEnabled());assertTrue(app.recitationPaused);
+                }finally{pendingReadiness.countDown();set(app,"ready",initialized);}
             }finally{serviceHost.destroy();}
         }
     }

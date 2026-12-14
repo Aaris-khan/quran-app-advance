@@ -80,6 +80,29 @@ public final class SearchIntentChecks {
             {"556 bukahri","bukhari","556"},{"abu dawod 556","abudawud","556"}
         };
         for(String[] c:cases){HadithQuery q=HadithQuery.parse(c[0]);check(Objects.equals(q.collectionId,c[1].isEmpty()?null:c[1])&&c[2].equals(q.number),"Reference intent: "+c[0]);}
+        Map<String,String> longTitles=new LinkedHashMap<>();
+        longTitles.put("archive reference example sahih bukhari","bukhari");
+        longTitles.put("archive reference source example sahih bukhari","bukhari");
+        String spokenNumber="hadith number 1 2 3 4 5 6 7 8";
+        for(String value:new String[]{"archiv reference example sahih bukhari "+spokenNumber,
+                spokenNumber+" archiv reference example sahih bukhari"}){
+            HadithQuery longest=HadithQuery.parse(value,longTitles);
+            check(longest.corrected&&"bukhari".equals(longest.collectionId)&&"12345678".equals(longest.number),
+                "The longest supported fuzzy-title and spoken-number grammar stays complete: "+value);
+        }
+        HadithQuery exactLongTitle=HadithQuery.parse("archive reference source example sahih bukhari "+spokenNumber,longTitles);
+        check(!exactLongTitle.corrected&&"bukhari".equals(exactLongTitle.collectionId)&&"12345678".equals(exactLongTitle.number),
+            "Exact installed titles are not constrained by the fuzzy-title token bound");
+        String pastedMemory="remembered source wording ".repeat(20000).trim();
+        HadithQuery memory=HadithQuery.parse(pastedMemory);
+        check(memory.raw.equals(pastedMemory)&&memory.text.equals(pastedMemory)&&!memory.isHadithIntent()&&!memory.corrected,
+            "Skipping impossible fuzzy reference shapes preserves every word of a long memory");
+        HadithQuery scopedMemory=HadithQuery.parse("Sahih Muslim "+pastedMemory);
+        check("muslim".equals(scopedMemory.collectionId)&&scopedMemory.text.equals(pastedMemory)&&!scopedMemory.corrected,
+            "Long remembered wording retains the explicit exact collection scope");
+        HadithQuery ambiguousMemory=HadithQuery.parse("Muslim "+pastedMemory);
+        check(ambiguousMemory.collectionId==null&&ambiguousMemory.text.equals("muslim "+pastedMemory),
+            "The long-input shortcut cannot turn a narrator-like prefix into a collection filter");
         for(String value:new String[]{"Bukhari -1","Bukhari +556","Bukhari 1.2","Bukhari 1-2",
                 "Bukhari 1/2","Bukhari 1,2","Bukhari 1. 2","Bukhari ½","Bukhari £1",
                 "Bukhari 5%","Bukhari ۵۵۶٫","Bukhari [556]","Bukhari [4] 1","2:3",

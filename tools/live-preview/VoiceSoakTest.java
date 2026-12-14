@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -68,7 +70,7 @@ public final class VoiceSoakTest {
     private RecognitionListener obsoleteRequest;
     private final List<Long> recentLatencies=new ArrayList<>();
     private long started,telemetryAt,heapAt,heapBaseline,partials,finals,requests,staleCallbacks,modeSwitches;
-    private long silences,manualNavigations,manualSourceChanges,recreations,stops,maxLatency;
+    private long silences,manualNavigations,manualSourceChanges,recreations,stops,mutes,maxLatency;
     private int matrices,checks,threadBaseline;
 
     @Before public void ready()throws Exception {
@@ -130,16 +132,18 @@ public final class VoiceSoakTest {
             explicitSearchAndFollowBoundaries();checkpoint();
             manualNavigationDiscardsPendingSpeech();checkpoint();
             backgroundAndRecreationReleaseCapture();checkpoint();
+            muteRequiresANewExplicitSession();checkpoint();
             stopRejectsLateCallbacks();checkpoint();
             matrices++;
             if(heapBaseline==0)measureRetainedHeap(true);
             else if(System.nanoTime()-heapAt>=TimeUnit.MINUTES.toNanos(5))measureRetainedHeap(false);
         }while(System.nanoTime()-started<requested);
         awaitWorkers();measureRetainedHeap(false);telemetry(true);
-        assertTrue("The complete provider/lifecycle/source matrix ran",matrices>0&&checks>=13*matrices);
+        assertTrue("The complete provider/lifecycle/source matrix ran",matrices>0&&checks>=14*matrices);
         assertTrue("Every matrix exercised source-bearing provider results",finals>=28L*matrices);
         assertTrue("Every matrix switched both microphone modes",modeSwitches>=2L*matrices);
         assertTrue("Every matrix stopped and recreated its controller",stops>=matrices&&recreations>=matrices);
+        assertTrue("Every matrix revoked a live microphone session through device mute",mutes>=matrices);
         assertTrue("Requested duration uses real elapsed time",System.nanoTime()-started>=requested);
     }
 
@@ -458,6 +462,43 @@ public final class VoiceSoakTest {
         assertFalse(queue().isBusy());assertFalse(queue().hasPending());
     }
 
+    private void muteRequiresANewExplicitSession()throws Exception {
+        SpeechRecognizer muted=currentRecognizer();RecognitionListener old=providerListener(muted);
+        partial("unfinished voice phrase");
+        assertTrue("The live partial is waiting before the mute arrives",queue().hasPending());
+        AudioManager audio=app.getSystemService(AudioManager.class);
+        try {
+            audio.setMicrophoneMute(true);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));advance(20);mutes++;
+            awaitVoiceWorker();
+            assertFalse(voice().isEnabled());
+            assertEquals(PersistentVoiceController.State.UNAVAILABLE,voice().state());
+            assertTrue(Shadows.shadowOf(muted).isDestroyed());
+            assertNull(field(voice(),"recognizer"));
+            assertFalse("The muted reader releases its screen-on request",
+                ((android.view.View)field(activity,"root")).getKeepScreenOn());
+            assertEquals("Mute removes transient heard text","",field(activity,"voiceHeardText"));
+            assertFalse(queue().isBusy());assertFalse(queue().hasPending());
+            assertEquals("An unavailable microphone owns no live mute receiver",0,muteMonitorCount());
+            audio.setMicrophoneMute(false);
+            app.sendBroadcast(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED));advance(350);
+            old.onReadyForSpeech(new Bundle());old.onResults(words("late muted words"));staleCallbacks+=2;advance(20);
+            assertFalse("Neither unmute nor stale speech starts a new session",voice().isEnabled());
+            assertEquals("",field(activity,"voiceHeardText"));
+            assertFalse(queue().hasPending());
+            invoke(activity,"voiceSearch");readyCapture();
+            assertNotSame("Only the explicit microphone tap creates fresh capture",muted,currentRecognizer());
+            assertEquals(1,muteMonitorCount());
+        } finally {audio.setMicrophoneMute(false);}
+    }
+
+    private int muteMonitorCount() {
+        int count=0;
+        for(org.robolectric.shadows.ShadowApplication.Wrapper receiver:Shadows.shadowOf(app).getRegisteredReceivers())
+            if(receiver.getIntentFilter().hasAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED))count++;
+        return count;
+    }
+
     private void partial(String text)throws Exception {
         Shadows.shadowOf(currentRecognizer()).triggerOnPartialResults(words(text));partials++;advance(1);
         assertEquals("The app displays the provider's unchanged primary utterance",VoiceTranscript.trailingQuery(text,12),field(activity,"voiceHeardText"));
@@ -573,6 +614,8 @@ public final class VoiceSoakTest {
         checks++;assertFalse("Completed scenarios retain no pending speech",queue().hasPending());assertFalse(queue().isBusy());
         List<?> hypotheses=(List<?>)field(activity,"voiceHypotheses");assertTrue(hypotheses.size()<=VoiceTranscript.MAX_ALTERNATIVES);
         for(Object hypothesis:hypotheses)assertTrue(hypothesis.toString().length()<=VoiceTranscript.SEARCH_CHARS+VoiceTranscript.NEGATION_CONTEXT_CHARS+1);
+        assertEquals("Only the live foreground microphone owns a mute receiver",
+            voice().isEnabled()&&policy().isForeground()?1:0,muteMonitorCount());
         assertEquals(preceding.arabic,app.content.ayah(preceding.id).arabic);assertEquals(following.arabic,app.content.ayah(following.id).arabic);
         if(System.nanoTime()-telemetryAt>=TimeUnit.SECONDS.toNanos(30))telemetry(false);
     }
@@ -596,9 +639,9 @@ public final class VoiceSoakTest {
         List<Long> sorted=new ArrayList<>(recentLatencies);Collections.sort(sorted);
         long p50=sorted.isEmpty()?0:sorted.get(sorted.size()/2),p95=sorted.isEmpty()?0:sorted.get(Math.max(0,(int)Math.ceil(sorted.size()*.95)-1));
         System.out.printf(Locale.ROOT,
-                "VOICE_SOAK %s utc=%s elapsed_s=%.1f matrices=%d checkpoints=%d partials=%d finals=%d capture_requests=%d stale_callbacks=%d mode_switches=%d silences=%d manual_back=%d manual_source=%d recreations=%d stops=%d recent_n=%d p50_ms=%.1f p95_ms=%.1f max_ms=%.1f heap_mib=%.1f retained_baseline_mib=%.1f threads=%d baseline_threads=%d%n",
+                "VOICE_SOAK %s utc=%s elapsed_s=%.1f matrices=%d checkpoints=%d partials=%d finals=%d capture_requests=%d stale_callbacks=%d mode_switches=%d silences=%d manual_back=%d manual_source=%d recreations=%d stops=%d mutes=%d recent_n=%d p50_ms=%.1f p95_ms=%.1f max_ms=%.1f heap_mib=%.1f retained_baseline_mib=%.1f threads=%d baseline_threads=%d%n",
                 done?"PASS":"progress",Instant.now(),(System.nanoTime()-started)/1e9,matrices,checks,partials,finals,requests,staleCallbacks,
-                modeSwitches,silences,manualNavigations,manualSourceChanges,recreations,stops,sorted.size(),p50/1e6,p95/1e6,maxLatency/1e6,
+                modeSwitches,silences,manualNavigations,manualSourceChanges,recreations,stops,mutes,sorted.size(),p50/1e6,p95/1e6,maxLatency/1e6,
                 usedHeap()/(double)MIB,heapBaseline/(double)MIB,ManagementFactory.getThreadMXBean().getThreadCount(),threadBaseline);
         System.out.flush();telemetryAt=System.nanoTime();
     }

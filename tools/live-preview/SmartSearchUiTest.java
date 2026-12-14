@@ -375,6 +375,29 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void hadithReadinessRefreshesEveryLiveSearchWindow()throws Exception{
+        HadithStore installed=app.hadith;
+        app.hadith=null;app.hadithLoading=true;
+        try(ActivityController<MainActivity> firstHost=activity();ActivityController<MainActivity> secondHost=activity()){
+            MainActivity first=firstHost.get(),second=secondHost.get();
+            search(first).setText("Bukhari 1");search(second).setText("Bukhari 2");pump(200);
+            await(()->((TextView)field(first,"searchStatus")).isClickable()
+                &&((TextView)field(second,"searchStatus")).isClickable(),15);
+            assertTrue(((List<?>)field(first,"hadithHits")).isEmpty());
+            assertTrue(((List<?>)field(second,"hadithHits")).isEmpty());
+            app.hadith=installed;app.hadithLoading=false;
+            if(app.hadithChanged!=null)app.hadithChanged.run();pump(200);
+            await(()->!((List<?>)field(first,"hadithHits")).isEmpty()
+                &&!((List<?>)field(second,"hadithHits")).isEmpty(),15);
+            HadithStore.Hit one=(HadithStore.Hit)((List<?>)field(first,"hadithHits")).get(0);
+            HadithStore.Hit two=(HadithStore.Hit)((List<?>)field(second,"hadithHits")).get(0);
+            assertEquals("bukhari",one.record.collectionId);assertEquals("1",one.record.number);
+            assertEquals("bukhari",two.record.collectionId);assertEquals("2",two.record.number);
+            assertEquals("Bukhari 1",((EditText)field(first,"searchField")).getText().toString());
+            assertEquals("Bukhari 2",((EditText)field(second,"searchField")).getText().toString());
+        }finally{app.hadith=installed;app.hadithLoading=false;}
+    }
+
     private ActivityController<MainActivity> activity(){ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class);host.create().start().resume().visible();pump(30);return host;}
     private static EditText search(MainActivity activity)throws Exception{invoke(activity,"searchScreen");pump(30);return (EditText)field(activity,"searchField");}
     private static boolean hasAyah(MainActivity activity,String id)throws Exception{for(Object result:(List<?>)field(activity,"quranHits"))if(((SearchEngine.Result)result).ayah.id.equals(id))return true;return false;}

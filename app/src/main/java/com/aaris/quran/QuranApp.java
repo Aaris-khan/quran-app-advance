@@ -43,7 +43,13 @@ public final class QuranApp extends Application {
     private final AtomicLong recitationPlaybackGeneration=new AtomicLong();
     private final AtomicLong explicitRecitationSequence=new AtomicLong();
     private final Set<Runnable> explicitRecitationListeners=Collections.newSetFromMap(new IdentityHashMap<>());
-    Runnable recitationChanged,hadithChanged,operationChanged,researchPdfChanged,preparedExportChanged,restoreImportChanged;
+    private final Set<Runnable> recitationListeners=Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Runnable> hadithListeners=Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Runnable> operationListeners=Collections.newSetFromMap(new IdentityHashMap<>());
+    final Runnable recitationChanged=()->notifyUiListeners(recitationListeners);
+    final Runnable hadithChanged=()->notifyUiListeners(hadithListeners);
+    final Runnable operationChanged=()->notifyUiListeners(operationListeners);
+    Runnable researchPdfChanged,preparedExportChanged,restoreImportChanged;
     final ExecutorService audioWorker=worker("audio");
     final ExecutorService audioStatusWorker=worker("audio-status");
     final ExecutorService recitationDownloadWorker=worker("recitation-download");
@@ -284,6 +290,20 @@ public final class QuranApp extends Application {
     long explicitRecitationSequence(){return explicitRecitationSequence.get();}
     void addExplicitRecitationListener(Runnable listener){if(listener!=null)explicitRecitationListeners.add(listener);}
     void removeExplicitRecitationListener(Runnable listener){explicitRecitationListeners.remove(listener);}
+    // UI registration and dispatch run on the main thread. Each live Activity owns its
+    // observers; opening or destroying another window cannot replace those observers.
+    void addRecitationListener(Runnable listener){if(listener!=null)recitationListeners.add(listener);}
+    void removeRecitationListener(Runnable listener){recitationListeners.remove(listener);}
+    void addHadithListener(Runnable listener){if(listener!=null)hadithListeners.add(listener);}
+    void removeHadithListener(Runnable listener){hadithListeners.remove(listener);}
+    void addOperationListener(Runnable listener){if(listener!=null)operationListeners.add(listener);}
+    void removeOperationListener(Runnable listener){operationListeners.remove(listener);}
+    private static void notifyUiListeners(Set<Runnable> listeners){
+        for(Runnable current:new ArrayList<>(listeners)){
+            // A callback may close a window and remove another observer during dispatch.
+            if(listeners.contains(current))current.run();
+        }
+    }
     void prepareExplicitRecitationPlayback(){
         // Called synchronously on the main thread only after a service command is accepted.
         // The sequence also fences retained microphone intent while no Activity is attached.
@@ -300,6 +320,7 @@ public final class QuranApp extends Application {
             Runnable current=operationChanged;if(current!=null)current.run();
         });
     }
+    boolean isReady(){return ready.getCount()==0;}
     void ready(Runnable callback){
         if(callback==null)return;
         if(ready.getCount()==0){main.post(callback);return;}
