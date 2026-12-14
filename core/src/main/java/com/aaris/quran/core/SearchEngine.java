@@ -324,9 +324,11 @@ public final class SearchEngine {
         // pasted query merely because one formulation is long.
         if(queries!=null)for(Query query:queries){
             if(query==null||query.text==null||query.text.trim().isEmpty())continue;
+            // Compaction cannot restore citation eligibility rejected by the original input length.
+            boolean eligible=query.referenceEligible&&query.text.length()<=QuranReference.MAX_CHARS;
             LongQuery.Plan planned=LongQuery.plan(query.text);
             for(String window:planned.windows){
-                all.add(new Query(window,query.origin,query.referenceEligible&&!planned.segmented));
+                all.add(new Query(window,query.origin,eligible&&!planned.segmented));
                 if(all.size()>=24)break;
             }
             if(all.size()>=24)break;

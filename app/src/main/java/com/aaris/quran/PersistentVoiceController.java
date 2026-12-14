@@ -107,10 +107,11 @@ public final class PersistentVoiceController implements AutoCloseable {
                 && requestedAutoSwitch == autoLanguageSwitch && preferPhone == direct) return;
         // Invalidate callbacks before cancellation can emit any provider callbacks.
         // A different language or detection mode still uses the same provider.
-        // Preserve its retry deadline and failure count across that reconfiguration.
-        boolean recovering = policy.isEnabled() && policy.consecutiveFailures() > 0
+        // Preserve both a normal release gap and any provider retry deadline/failure
+        // count across that reconfiguration. Even a healthy provider needs the gap.
+        boolean reconfiguring = policy.isEnabled()
                 && this.allowSystemProvider == allowSystemProvider && preferPhone == direct;
-        if (recovering) policy.restart(now());
+        if (reconfiguring) policy.restart(now());
         else policy.stop();
         removeScheduledWork();
         releaseRecognizer();
@@ -124,10 +125,12 @@ public final class PersistentVoiceController implements AutoCloseable {
         onDeviceServiceFailures = fastEmptyRequests = 0;
         installedLanguages = Collections.emptyList();
         detectedLanguage = "";
-        if (!recovering) policy.start(now());
+        if (!reconfiguring) policy.start(now());
         if (!policy.isForeground()) changeState(State.SUSPENDED, "Microphone paused while the app is in the background");
-        else if (recovering) {
-            changeState(State.RETRYING, "Speech provider is recovering. Microphone will retry shortly…");
+        else if (reconfiguring) {
+            changeState(State.RETRYING, policy.consecutiveFailures() > 0
+                    ? "Speech provider is recovering. Microphone will retry shortly…"
+                    : "Updating speech settings… Microphone stays on");
             scheduleNext();
         } else beginRequest();
     }

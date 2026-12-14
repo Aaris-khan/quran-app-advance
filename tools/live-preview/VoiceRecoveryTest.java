@@ -475,6 +475,37 @@ public final class VoiceRecoveryTest {
         assertEquals("hi-IN",Shadows.shadowOf(third).getLastRecognizerIntent().getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
     }
 
+    @Test public void languageReconfigurationKeepsTheCompletedResultReleaseGap() throws Exception {
+        assertLanguageReconfigurationReleaseGap(true);
+    }
+
+    @Test public void languageReconfigurationReleasesActiveCaptureBeforeRearming() throws Exception {
+        assertLanguageReconfigurationReleaseGap(false);
+    }
+
+    private void assertLanguageReconfigurationReleaseGap(boolean completeFirst) throws Exception {
+        SpeechRecognizer first=start(true);
+        RecognitionListener obsolete=listener(first);
+        if(completeFirst)obsolete.onResults(words("a completed phrase"));
+        pump(100);
+        voice.startNewPhrase();
+        voice.start("hi-IN",false,false);
+        assertTrue("Reconfiguration releases the preceding capture",Shadows.shadowOf(first).isDestroyed());
+        assertSame("Changing language keeps the new phrase's full release gap",first,
+            ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        obsolete.onResults(words("obsolete provider text"));
+        obsolete.onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS);
+        assertTrue("Callbacks from the released request remain fenced",voice.isEnabled());
+        assertEquals(completeFirst?1:0,updates.size());
+        pump(299);assertSame(first,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        pump(1);SpeechRecognizer second=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(first,second);
+        Shadows.shadowOf(second).triggerSupportResult(new RecognitionSupport.Builder()
+            .setInstalledOnDeviceLanguages(Collections.singletonList("hi-IN")).build());
+        pump(0);
+        assertEquals("hi-IN",Shadows.shadowOf(second).getLastRecognizerIntent().getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+    }
+
     @Test public void normalQuietAndUnrecognizedSpokenEndpointsNeverEnterFastEmptyRecovery() throws Exception {
         SpeechRecognizer recognizer=start(true);
         for(int quiet=0;quiet<5;quiet++){
