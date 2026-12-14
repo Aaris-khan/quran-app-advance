@@ -127,6 +127,21 @@ every preflight/postflight input check passed, and no method failed, errored or
 skipped. These actual gesture results are separate from the runner fault controls
 and the final remote gates.
 
+## Reconciliation with the merged recitation work
+
+PR221 subsequently restored its sealed Para1 archive and moved its current Java
+and runner into `native-reader/para-one-current` before being merged as
+`9f1f31c5ec9cb55eac37e6c28a027f6cf165d5b4`. Its runtime sources and resources are
+identical to the already integrated `244ee29` revision. This integration preserves
+all three newly merged current-review files and their 15 runner controls, along
+with the early archive-authentication workflow step and historical evidence notes.
+
+The active combined CI path remains `tools/run_para1_current.py`, which additionally
+authenticates the exact sealed-to-current derivation and checks inputs immediately
+before each JVM. Both routes retain the same ten method identities and 97 JUnit
+assertion/fail calls. Their separate runner controls remain enabled; current app
+verification does not replace or modify the historical replay.
+
 ## Coordinated local verification
 
 The immutable application snapshot `1797222363626876572-fdd4ba39` passed **207 native
@@ -157,6 +172,28 @@ and actual elapsed time, source identities, stale-callback/cancellation checks,
 resource samples and captured source hashes. Completion is reported only after
 the actual runs finish. Audit-only workflow files do not belong in the application
 merge.
+
+The first combined voice endurance run failed its unchanged 128 MiB retained-heap
+growth alarm after roughly 84 minutes. Its failed run and artifact remain evidence
+of a failure, not a completed three-hour pass. The pinned Robolectric 4.18 dialog
+shadow records every shown dialog in a static list and does not remove dismissed
+entries. Each voice-mode choice therefore kept an otherwise retired Activity
+reachable from this test recorder.
+
+A faithful navigation/recreation diagnostic reproduced 160 retained Activities
+and 320 recorded dialogs at 366.956 MiB. Releasing only the verified closed-dialog
+recorders reduced retained heap to 187.727 MiB and left one bounded fixture owner.
+Another 160 cycles stayed bounded, finishing at 189.090 MiB with one old Activity
+and zero Toast entries. This diagnosis ran against the unchanged app runtime;
+it did not clear application callbacks or change Activity cleanup.
+
+The narrower committed repair asserts that each chosen options dialog has closed
+and removes exactly that dialog from the shadow's list. It leaves unrelated
+dialogs, both latest-dialog pointers and application state untouched. The heap,
+thread and real elapsed-time limits remain unchanged. Every post-GC measurement
+now prints its exact byte values before assertions, including the recorded-dialog
+count. A fresh complete voice endurance run is required; the PR records its
+outcome separately from the failed first run.
 
 These results cover application state, actual archived data, native text/layout,
 controlled HTTP/media/recognition boundaries and Android packaging. They do not

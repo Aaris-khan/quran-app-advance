@@ -674,7 +674,7 @@ The already accepted production commit `6120973b1fcb76fc2991ceeb79922e22b88140dd
 which predates this upgrade's baseline, removed that private flag. Both gestures
 retain selection and a hold additionally shows details.
 
-The separate harness now uses the existing full-reader `detailsVisible()` helper
+The active separate harness uses the existing full-reader `detailsVisible()` helper
 at all five obsolete reflection sites. Its three exact hold-state assertions and
 neutral-state capture/comparison remain. The helper checks both the explanation
 panel and the details child, preserving the cleared-state behavior as well.
@@ -684,6 +684,46 @@ methods, assertion-kind counts, gestures and the fixed 5,459 target count remain
 unchanged. This compatibility repair changes no application, source content,
 fixture overlay or full-reader method. The final CI run must still execute and
 pass the complete separate stage.
+
+The next run, [49211033066](https://github.com/sundamunda299-rok/quran-app-advance/actions/runs/49211033066),
+on `244ee29f3ec56e28050fdd362a92d8b6e2a07048` passed all 337 full-reader methods
+in 70 complete batches and all ten separate Para 1 methods. Both artifacts have
+exact method coverage, unchanged inputs, and zero failures, errors or skips.
+Elapsed times were 1,505.077 seconds for the full reader and 132.971 seconds for
+the separate executions. Search/voice passed 121 tests, and both historical
+offline jobs passed. The remaining `verify` job rejected the changed archived
+Para 1 Java file in `check_para1_preservation.authenticate_history()`.
+
+That Java file belongs to the sealed 2026-12-10 review. The current compatibility
+changes had been applied to the wrong location. The follow-up restores the
+archived file byte-for-byte from the accepted baseline, which matches the sealed
+`4a058cdf45e78a18c38c97396eeb0439a52830b3` publication. The already-passed current
+Java is relocated unchanged to
+`docs/easy-hindi-reviews/native-reader/para-one-current/ParaOneReviewTest.java`;
+its SHA-256 remains
+`0611565dd481e5dadb7ed12f5302b1d8d8ba2e4aef2ac37c5ec164a886917561`.
+The active runner uses that current source and records its actual inputs while
+retaining the archived fixture JSON. Historical runners, tests, evidence and
+digests remain untouched. The existing full preservation gate still authenticates
+and replays the sealed publication. An additional early authentication step
+detects an altered archive before the long offline replay begins.
+
+A bounded inventory compared all 44 then-changed paths with preservation contracts
+and all 198 archived review files with their sealed Git blobs. The misplaced Java
+file was the sole archived mismatch. Historical runtime is replayed from its own
+snapshot; current application behavior remains subject to current tests. The
+successful native receipts above establish the relocated Java's behavior, while
+the new routing and restoration require their own focused checks and a complete
+successful final CI run before merge.
+
+Focused restoration verification passed the unchanged full preservation checker
+in 10.37 seconds, including both historical and unchanged-content replays. Its
+19 negative controls, the current runner's 15 controls, the archived runner's
+eight controls and the common reader runner's 21 controls all passed. An actual
+prepared-source manifest probe covered 572 inputs and 46 copied Java/POM files;
+it uses the real common manifest, not the synthetic test stub. These checks did
+not start a JVM or claim a new native run. The new current runner and its exact
+ten-method execution remain part of the final CI gate.
 
 The final record contains 69 exact successors across 35 sealed fixture files,
 retaining all 6,777 effective cases in those files. Seventeen successors reproduce
