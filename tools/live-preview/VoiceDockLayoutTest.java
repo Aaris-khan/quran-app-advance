@@ -192,6 +192,32 @@ public final class VoiceDockLayoutTest {
         }
     }
 
+    @Test public void appearancePreviewsStayOpaqueAndStableAcrossFramesAndResize() throws Exception {
+        readyApplication();
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
+            controller.create().start().resume().visible();pump(30);
+            android.app.Dialog studio=AppearanceStudio.show(controller.get(),"","",false,()->{});
+            try{
+                View root=studio.getWindow().getDecorView();
+                for(String preset:Appearance.PRESETS){
+                    String description=preset+" appearance preset";
+                    View card=findDescription(root,description);
+                    if(card==null)card=findDescription(root,description+", selected");
+                    assertNotNull(preset,card);
+                    View scene=((ViewGroup)card).getChildAt(0);
+                    for(int width:new int[]{88,144}){
+                        scene.layout(0,0,width,62);
+                        Bitmap first=Bitmap.createBitmap(width,62,Bitmap.Config.ARGB_8888);
+                        Bitmap next=Bitmap.createBitmap(width,62,Bitmap.Config.ARGB_8888);
+                        scene.draw(new Canvas(first));scene.draw(new Canvas(next));
+                        assertEquals(preset+" has a solid base",255,android.graphics.Color.alpha(first.getPixel(width/2,31)));
+                        assertTrue(preset+" must not fade on redraw",first.sameAs(next));
+                    }
+                }
+            }finally{studio.dismiss();}
+        }
+    }
+
     private static void awaitReferencePreview(MainActivity activity,String coordinate)throws Exception{
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
         while(view(activity,"searchProgress").getVisibility()==View.VISIBLE&&System.nanoTime()<deadline){pump(30);Thread.sleep(10);}

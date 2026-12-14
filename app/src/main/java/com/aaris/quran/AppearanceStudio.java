@@ -183,9 +183,21 @@ final class AppearanceStudio {
     }
     private View presetScene(Appearance swatch){
         return new View(activity){
-            final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+            // Each card owns a fixed swatch. Record its gradients and shapes once at
+            // the measured size. A translucent final stroke must not tint the next
+            // frame's background through a reused Paint.
+            private final Picture artwork=new Picture();
+            @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+                super.onSizeChanged(w,h,oldw,oldh);
+                if(w<=0||h<=0)return;
+                Canvas recording=artwork.beginRecording(w,h);
+                try{drawScene(recording,w,h);}finally{artwork.endRecording();}
+            }
             @Override protected void onDraw(Canvas canvas){
-                float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+                canvas.drawPicture(artwork);
+            }
+            private void drawScene(Canvas canvas,float w,float h){
+                Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
                 int end=swatch.gradient?swatch.gradientEnd:swatch.surface;
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new LinearGradient(0,0,w,h,new int[]{swatch.background,end},null,Shader.TileMode.CLAMP));
