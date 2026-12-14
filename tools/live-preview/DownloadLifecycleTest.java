@@ -61,6 +61,16 @@ public final class DownloadLifecycleTest {
         DownloadProgress batch=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Reciter",500,1000,2,10,"ayahs",false,"");
         assertEquals(25,batch.percent());assertTrue(batch.detail().contains("Current ayah"));assertTrue(batch.detail().contains("2/10 ayahs saved"));
         assertEquals("",DownloadProgress.IDLE.text());
+        for(int percent=0;percent<100;percent++){
+            assertEquals(percent,new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Words",percent,100,0,1,"Surah",true,"").percent());
+            assertEquals(percent,new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Reciter",0,-1,percent,100,"ayahs",false,"").percent());
+            assertEquals(percent,new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Reciter",percent,100,0,1,"ayahs",false,"").percent());
+        }
+        for(DownloadProgress.Phase phase:DownloadProgress.Phase.values()){
+            boolean active=Arrays.asList(DownloadProgress.Phase.CHECKING,DownloadProgress.Phase.CONNECTING,
+                    DownloadProgress.Phase.DOWNLOADING,DownloadProgress.Phase.RETRYING,DownloadProgress.Phase.VERIFYING).contains(phase);
+            assertEquals(phase.name(),active,receiving.phase(phase,"").inProgress());
+        }
     }
 
     @Test public void byteRangeMustMatchStartEndTotalAndDeclaredBody()throws Exception{
@@ -302,9 +312,11 @@ public final class DownloadLifecycleTest {
         Future<?> downloading=worker.submit(()->{try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});}catch(Exception expected){}});
         await(()->recitations.snapshot().bytesDone>0&&body.blocked.getCount()==0);
         assertEquals(0,recitations.snapshot().itemsDone);assertEquals(7,recitations.snapshot().itemsTotal);
+        assertEquals(1,recitations.activeSurah());
         assertEquals(8192,recitations.snapshot().bytesDone);assertTrue(recitations.progress.contains("Current ayah"));
         recitations.cancelDownload();downloading.get(5,TimeUnit.SECONDS);
         assertFalse(recitations.busy);assertEquals(DownloadProgress.Phase.PAUSED,recitations.snapshot().phase);
+        assertEquals(0,recitations.activeSurah());
         File partial=new File(context.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/1/1.download");
         assertEquals(8192,partial.length());assertTrue(new File(partial.getParentFile(),"1.download.resume").isFile());
     }

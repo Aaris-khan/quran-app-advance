@@ -13,14 +13,33 @@ public final class VoiceSessionPolicy {
     private long retryNotBefore = Long.MIN_VALUE;
     private int failures;
 
+    /** Monotonic retry timing only. Never retain a recognition request or grant. */
+    public static final class RetryState {
+        private final long notBefore;
+        private final int failures;
+        private RetryState(long notBefore, int failures) {
+            this.notBefore = notBefore;
+            this.failures = failures;
+        }
+    }
+
+    public RetryState retryState() {
+        return isEnabled() ? new RetryState(retryNotBefore, failures) : null;
+    }
+
     public void start(long now) {
+        start(now, null);
+    }
+
+    /** Resume a live configuration change only after the owner rechecks permission. */
+    public void start(long now, RetryState retained) {
         if (closed) return;
         epoch++;
         enabled = true;
         request = 0;
-        failures = 0;
-        retryNotBefore = Long.MIN_VALUE;
-        nextStart = foreground ? now : Long.MAX_VALUE;
+        failures = retained == null ? 0 : retained.failures;
+        retryNotBefore = retained == null ? Long.MIN_VALUE : retained.notBefore;
+        nextStart = foreground ? Math.max(now, retryNotBefore) : Long.MAX_VALUE;
     }
 
     public void stop() {

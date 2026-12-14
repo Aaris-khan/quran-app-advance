@@ -119,12 +119,36 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void libraryIncludesHindiNamesAndOnlyTheRequestedNumber() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();
+            android.widget.LinearLayout rows=new android.widget.LinearLayout(activity);
+            Method fill=MainActivity.class.getDeclaredMethod("fillLibrarySurahs",android.widget.LinearLayout.class,String.class);
+            fill.setAccessible(true);
+            for(String query:new String[]{"सूरह बकरा","Baqarah","२","٠٠٢","surah 2"}){
+                fill.invoke(activity,rows,query);
+                assertEquals(query,1,rows.getChildCount());
+                assertNotNull(findText(rows,app.content.surah(2).name));
+            }
+            fill.invoke(activity,rows,"यासीन");
+            assertNotNull(findText(rows,app.content.surah(36).name));
+            for(String query:new String[]{"-2","2.5","2:5","115","०"}){
+                fill.invoke(activity,rows,query);
+                assertNotNull(findText(rows,"No Surah matches this name or number."));
+            }
+        }
+    }
+
     @Test public void misspelledNameNeedsAnExplicitFreshPreviewTap() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);
             View root=activity.getWindow().getDecorView();
             String typed="surah al baqraa ayah 255";
             String action="Preview "+app.content.surah(2).name+" 2:255";
+            String spoken="सूरह बकरा की आयत २५५ दिखाओ।";
+            query.setText(spoken);pump(180);
+            assertNotNull(findDescription(root,action));
+            assertEquals(spoken,query.getText().toString());
             query.setText(typed);pump(180);
             View stale=findDescription(root,action);assertNotNull(stale);
             assertEquals(typed,query.getText().toString());
@@ -143,7 +167,8 @@ public final class SmartSearchUiTest {
     @Test public void invalidAndIncompleteReferencesNeverClampToAnotherAyah() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);
-            for(String value:new String[]{"25,","25, 999","0:1","115:1","1:0","Quran-2:255","surah two verse two hundred eighty-seven"}){
+            for(String value:new String[]{"25,","25, 999","0:1","115:1","1:0","Quran-2:255","surah two verse two hundred eighty-seven",
+                    "सूरह २ आयत .५","surah Al-Baqara ayah .5"}){
                 query.setText(value);pump(180);query.onEditorAction(EditorInfo.IME_ACTION_SEARCH);pump(40);
                 assertTrue("Invalid coordinate remains in search: "+value,(Boolean)field(activity,"searching"));
                 assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());

@@ -196,13 +196,15 @@ public final class QuranReference {
         + ")\\s+)?सौ(?:\\s+(?:[0-9]+|" + HINDI_ATOM + "))?|" + HINDI_ATOM + "|" + ENGLISH_VALUE + ")";
     private static final String SURAH = "(?:surah|sura|surat|chapter|सूरह|सूरा|सूरत|सुरह|सुरा|सुरत|سورة|سوره|سورۃ|سورت|سورہ|السورة)";
     private static final String AYAH = "(?:ayah|aya|ayat|aayah|aayat|verse|आयत|आयात|اية|ايات|ايت|الاية)";
-    private static final String NUMBER_WORD = "(?:number|no|num|नंबर|नम्बर|संख्या|नं|رقم|نمبر)";
+    private static final String NUMBER_WORD = "(?:number|no\\.?|num\\.?|नंबर|नम्बर|संख्या|नं\\.?|رقم|نمبر)";
     private static final String CONNECTOR = "(?:of|in|and|ki|ka|ke|mein|की|का|के|में|और|كي|كا|كے|من|في|و)";
-    private static final String LABEL_GAP = "\\s*[:#.]?\\s*";
+    // A period belongs to an abbreviation ("no.", "नं."), never to a gap before
+    // a number. Otherwise a fractional value such as "ayah .5" opens ayah 5.
+    private static final String LABEL_GAP = "\\s*[:#]?\\s*";
     private static final String VALUE_GAP = LABEL_GAP + "(?:" + NUMBER_WORD + LABEL_GAP + ")?";
     private static final String BETWEEN = "\\s*(?:[,;/.-]\\s*)?(?:" + CONNECTOR + "\\s*)?";
     // A hyphen immediately before a numeric value is a sign, never a removable separator.
-    private static final String BEFORE_VALUE = "\\s*(?:[,;/.]\\s*)?(?:" + CONNECTOR + "\\s*)?";
+    private static final String BEFORE_VALUE = "\\s*(?:[,;/]\\s*)?(?:" + CONNECTOR + "\\s*)?";
     private static final String SURAH_PART = SURAH + VALUE_GAP + "(" + LABELED_VALUE + ")";
     private static final String AYAH_PART = AYAH + VALUE_GAP + "(" + LABELED_VALUE + ")";
     private static final String NUMERIC_SURAH_PART = SURAH + VALUE_GAP + "([0-9]+)";
@@ -257,10 +259,10 @@ public final class QuranReference {
     private static final Pattern SURAH_WORD = Pattern.compile("^" + SURAH + "$" );
     private static final Pattern AYAH_WORD = Pattern.compile("^" + AYAH + "$" );
     private static final Pattern COMMAND_PREFIX = Pattern.compile(
-        "^(?:(?:please\\s+)?(?:show(?:\\s+me)?|open|go\\s+to)|कृपया(?:\\s+मुझे)?|मुझे|mujhe|افتح|اعرض(?: لي)?|مجھے)\\s+");
+        "^(?:(?:please\\s+)?(?:show(?:\\s+me)?|open|go\\s+to|find|search(?:\\s+for)?)|कृपया(?:\\s+मुझे)?|मुझे|mujhe|افتح|اعرض(?: لي)?|مجھے)\\s+");
     private static final Pattern COMMAND_SUFFIX = Pattern.compile(
         "\\s+(?:please|दिखाओ|दिखाएं|दिखाएँ|दिखाइए|दिखा दो|खोलो|खोलें|खोलिए|खोल दो|बताओ|बताइए"
-        + "|dikhao|dikha do|kholo|khol do|batao|دكھائيں|دكھاؤ|كھولو)$");
+        + "|खोजो|खोजें|ढूंढो|ढूँढो|सर्च करो|dikhao|dikha do|kholo|khol do|batao|dhundo|khojo|دكھائيں|دكھاؤ|كھولو)$");
     private static final QuranReference NONE = new QuranReference(State.NOT_REFERENCE, 0, 0);
 
     public final State state;
@@ -306,7 +308,7 @@ public final class QuranReference {
      */
     public static QuranReference suggestNamedAyah(String raw) {
         if (raw == null || raw.length() > MAX_CHARS || raw.isEmpty()) return NONE;
-        String text = normalize(raw);
+        String text = stripCommand(undecorate(normalize(raw)));
         Matcher prefix = PREFIX.matcher(text);
         if (prefix.find()) text = text.substring(prefix.end()).trim();
         Matcher match = NAMED_FORWARD.matcher(text);
@@ -316,14 +318,43 @@ public final class QuranReference {
             if (!match.matches()) return NONE;
         }
         String name = match.group(reverse ? 2 : 1);
+        if (NAMED_SURAHS.containsKey(nameKey(name))) return NONE;
+        int closest = suggestedName(name);
+        int verse = number(match.group(reverse ? 1 : 2));
+        return closest > 0 && verse > 0 && verse <= ayahCount(closest) ? coordinate(closest, verse) : NONE;
+    }
+
+    /** Optional extra row in the Surah list. A spelling match never opens the reader. */
+    public static int suggestSurah(String raw) {
+        if (raw == null || raw.length() > MAX_CHARS) return 0;
+        String text = normalize(raw);
+        if (SINGLE_NUMBER.matcher(text).matches()) {
+            int id = digits(text);
+            return ayahCount(id) > 0 ? id : 0;
+        }
+        Matcher numbered = SURAH_PART_PATTERN.matcher(text);
+        if (numbered.matches()) {
+            int id = number(numbered.group(1));
+            return ayahCount(id) > 0 ? id : 0;
+        }
+        Matcher title = LIST_NAME.matcher(text);
+        if (!title.matches()) return 0;
+        String name = title.group(1);
+        int exact = namedSurah(name);
+        return exact != 0 ? exact : suggestedName(name);
+    }
+
+    private static final Pattern SURAH_PART_PATTERN = Pattern.compile(SURAH_PART);
+    private static final Pattern LIST_NAME = Pattern.compile("(?:" + SURAH + "\\s+)?" + NAME_VALUE);
+
+    private static int suggestedName(String name) {
         String key = nameKey(name);
-        if (NAMED_SURAHS.containsKey(key)) return NONE;
-        for (String word : TextMatch.tokens(name)) if (TextMatch.negative(word)) return NONE;
+        for (String word : TextMatch.tokens(name)) if (TextMatch.negative(word)) return 0;
         // Use the app's existing Hindi transliteration only for a suggestion.
         // Do not drop a mixed-script qualifier while building the comparison key.
         if (key.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.DEVANAGARI))
             key = nameKey(MeaningSearch.romanizeHindi(name)).replace("ph", "f");
-        if (key.length() < 4 || key.length() > 24) return NONE;
+        if (key.length() < 4 || key.length() > 24) return 0;
         int closest = 0, best = Integer.MAX_VALUE;
         int budget = key.length() >= 9 ? 2 : key.length() >= 5 ? 1 : 0;
         for (Map.Entry<String,Integer> entry : SuggestionNames.ALL.entrySet()) {
@@ -335,8 +366,7 @@ public final class QuranReference {
             if (edits < best) { best = edits; closest = entry.getValue(); }
             else if (edits == best && closest != entry.getValue()) closest = 0;
         }
-        int verse = number(match.group(reverse ? 1 : 2));
-        return closest > 0 && verse > 0 && verse <= ayahCount(closest) ? coordinate(closest, verse) : NONE;
+        return closest;
     }
 
     private static final class SuggestionNames {
@@ -362,13 +392,18 @@ public final class QuranReference {
     private static QuranReference parseRequest(String text) {
         QuranReference direct = parseReference(text);
         if (direct.isReference()) return direct;
+        String command = stripCommand(text);
+        return command.equals(text) ? NONE : parseReference(command);
+    }
+
+    private static String stripCommand(String text) {
         // A closed request wrapper is removable only at the edges of an otherwise whole
         // reference. No embedded-number extraction, negation deletion or prose rewriting.
         Matcher leading = COMMAND_PREFIX.matcher(text);
         String command = leading.find() ? text.substring(leading.end()) : text;
         Matcher trailing = COMMAND_SUFFIX.matcher(command);
         if (trailing.find()) command = command.substring(0, trailing.start());
-        return command.equals(text) ? NONE : parseReference(command.trim());
+        return command.trim();
     }
 
     private static String undecorate(String text) {

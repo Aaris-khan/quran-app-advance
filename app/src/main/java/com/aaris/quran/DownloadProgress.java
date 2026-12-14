@@ -28,17 +28,22 @@ final class DownloadProgress {
     }
     int percent(){
         if(phase==Phase.COMPLETE)return 100;
-        double fraction;
+        double value;
         if(byteBased){
             if(bytesTotal<=0)return -1;
-            fraction=(double)bytesDone/bytesTotal;
+            value=bytesDone*100d/bytesTotal;
         }else{
             if(itemsTotal<=0)return -1;
-            double current=bytesTotal>0?Math.min(1d,(double)bytesDone/bytesTotal):0d;
-            fraction=(itemsDone+current)/itemsTotal;
+            // Multiply first so an exact 29/100 interval cannot floor to 28%.
+            double current=bytesTotal>0?Math.min(100d,bytesDone*100d/bytesTotal):0d;
+            value=(itemsDone*100d+current)/itemsTotal;
         }
         // Receiving the last byte is not success: validation and installation must finish first.
-        return Math.max(0,Math.min(99,(int)Math.floor(fraction*100d)));
+        return Math.max(0,Math.min(99,(int)Math.floor(value)));
+    }
+    boolean inProgress(){
+        return phase==Phase.CHECKING||phase==Phase.CONNECTING||phase==Phase.DOWNLOADING
+                ||phase==Phase.VERIFYING||phase==Phase.RETRYING;
     }
     boolean resumable(){return phase==Phase.PAUSED||phase==Phase.FAILED;}
     boolean visible(){return phase!=Phase.IDLE;}
