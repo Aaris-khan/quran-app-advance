@@ -1180,10 +1180,12 @@ public final class VoiceFollowTracker {
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
         String[] keys = prepared.keys;
-        // Local alignment may skip a noisy word. If it can be a joined negative,
-        // require a complete ordered witness instead of dropping that context.
+        // Require a complete witness for a possible joined negative in every
+        // candidate. A neighbor lacking the verb must not win on the shared tail
+        // alone (7:19–20). A word already in this source can still match literally.
         for (String word : query)
-            if (WordSpacing.joinedNegativeInSource(word, prepared::containsWord)) return passageMatch(prepared, query);
+            if (WordSpacing.possibleJoinedNegative(word) && !prepared.containsWord(word))
+                return passageMatch(prepared, query);
         // A valid path must end on the final spoken word. Most nearby ayahs
         // cannot supply it, so reject them before allocating a trace or filling
         // the preceding rows. Keep the exact same spelling and polarity tests.

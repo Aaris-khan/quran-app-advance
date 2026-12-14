@@ -95,11 +95,11 @@ public final class WordSpacing {
     public static boolean hasJoinedNegative(String token,Predicate<String> known,Runnable cancelled){
         check(cancelled);return negativePrefix(token,known,cancelled)!=null;
     }
-    /** A reader has the source words in view, so only look for an intact neighbor. */
-    static boolean joinedNegativeInSource(String token,Predicate<String> present){
+    /** A partial reader alignment must not skip a possible particle and its attached word. */
+    static boolean possibleJoinedNegative(String token){
         if(token.length()<5||token.length()>MAX_CHARACTERS)return false;
-        for(String prefix:NEGATIVE_PREFIXES)if(token.length()>=prefix.length()+3&&token.startsWith(prefix)
-                &&present.test(token.substring(prefix.length()))&&!present.test(token))return true;
+        for(String prefix:NEGATIVE_PREFIXES)
+            if(token.length()>=prefix.length()+3&&token.startsWith(prefix))return true;
         return false;
     }
     private static String negativePrefix(String token,Predicate<String> known,Runnable cancelled){

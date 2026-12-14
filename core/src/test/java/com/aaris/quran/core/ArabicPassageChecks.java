@@ -99,6 +99,14 @@ public final class ArabicPassageChecks {
                 "A partial reader alignment discarded a joined negative");
         VoiceFollowTracker.Match spoken = VoiceFollowTracker.sourceMatch(original, "ولاتلبسوا الحق بالبطل");
         check(spoken != null && spoken.matched == 4 && spoken.exact == 2, "Ordered negative unit lost its source span");
+        Ayah here = ayah(4, "وَلَا تَقْرَبَا هَٰذِهِ ٱلشَّجَرَةَ"), next = ayah(5, "عَنْ هَٰذِهِ ٱلشَّجَرَةِ");
+        check(local(here, Arrays.asList(here, next), "هذه ولاتقربا الشجرة") == null,
+                "A neighbor with a shared suffix won after dropping a possible negative");
+        VoiceFollowTracker.Candidate ordered = local(here, Arrays.asList(here, next), "ولاتقربا هذه الشجرة");
+        check(ordered != null && ordered.id.equals(here.id) && ordered.match.activeText(here.arabic).equals("ٱلشَّجَرَةَ"),
+                "The ordered joined negative must keep the reader at the correct endpoint");
+        check(VoiceFollowTracker.sourceMatch("للمؤمنين ولاية الحق", "للمؤمنين ولاية الحق").exact == 3,
+                "A literal source word beginning with a possible negative is still a lexical word");
         check(plan("كل هو الله اهد").forReading(TextMatch.tokens(ONE + " " + ONE).toArray(new String[0]), null) == null,
                 "Two equal repaired positions are ambiguous");
         boolean cancelled = false;
