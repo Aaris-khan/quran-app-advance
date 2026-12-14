@@ -372,6 +372,9 @@ public final class VoiceFollowTracker {
             // an excessive run abstains rather than becoming positive evidence.
             int from = QueryContext.start(query, query.size() - MAX_QUERY_TOKENS, MAX_QUERY_TOKENS);
             if (from < 0) return null;
+            // Keep the voice-specific boundary word before the whole protected
+            // run too. Ambiguous ma is retained context, not a global negative.
+            if (from > 0 && VoiceTranscript.preserveBoundaryWord(query.get(from - 1))) from--;
             query = new ArrayList<>(query.subList(from, query.size()));
         }
         int m = query.size(), n = source.tokens.size();
@@ -421,9 +424,15 @@ public final class VoiceFollowTracker {
                 else q--;
             }
             if (count == 0) continue;
-            boolean polarity = true;
-            for (int index = 0; index < m; index++) if (TextMatch.negative(query.get(index)) && !matchedQuery[index]) { polarity = false; break; }
-            if (!polarity) continue;
+            boolean contextMatches = true;
+            for (int index = 0; index < m; index++) {
+                // A deliberately retained leading particle cannot become ignored
+                // ASR noise merely because a later positive phrase matches well.
+                boolean needsWitness = TextMatch.negative(query.get(index))
+                        || index == 0 && VoiceTranscript.preserveBoundaryWord(query.get(index));
+                if (needsWitness && !matchedQuery[index]) { contextMatches = false; break; }
+            }
+            if (!contextMatches) continue;
             Match match = new Match(source, first, last, count, exact, m - firstQuery, tail, matchedQuery[m - 1], m);
             int comparison = best == null ? -1 : compareEvidence(match, best);
             if (comparison < 0 || comparison == 0 && preferredCodePoint >= 0

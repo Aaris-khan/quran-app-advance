@@ -190,19 +190,21 @@ public final class VoiceTranscript {
         }
         if (first > 0) {
             String preceding = words.get(first - 1);
-            if (preceding.length() <= NEGATION_CONTEXT_CHARS && negative(preceding)) result.add(0, preceding);
+            if (preceding.length() <= NEGATION_CONTEXT_CHARS && preserveBoundaryWord(preceding)) result.add(0, preceding);
         }
         return result;
     }
 
-    private static boolean negative(String original) {
+    /** Voice-window context to retain and witness; ambiguous particles are not global negatives. */
+    static boolean preserveBoundaryWord(String original) {
         if (TextMatch.negative(Arabic.safe(original))) return true;
         List<String> normalized = TextMatch.tokens(original);
         if (normalized.size() != 1) return false;
         String key = normalized.get(0);
         if (TextMatch.negative(key) || key.equals("ما") || key.equals("ना")
                 || key.equals("wala") || key.equals("walam") || key.equals("walan")) return true;
-        return key.length() > 1 && (key.charAt(0) == 'و' || key.charAt(0) == 'ف') && TextMatch.negative(key.substring(1));
+        return key.length() > 1 && (key.charAt(0) == 'و' || key.charAt(0) == 'ف')
+                && (TextMatch.negative(key.substring(1)) || key.substring(1).equals("ما"));
     }
 
     private static String join(List<String> words) { return String.join(" ", words); }

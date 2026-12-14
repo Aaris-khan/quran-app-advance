@@ -127,6 +127,7 @@ public final class VoiceFollowChecks {
                 "A revised shorter partial does not jump back to an earlier equal phrase inside a long ayah");
         allComparablePassagesRemainAmbiguous();
         rollingNegationBoundaries();
+        retainedBoundaryWitnesses();
         singleWordFirstAyahs();
         confirmedAyahBoundaries();
         return checks;
@@ -156,6 +157,77 @@ public final class VoiceFollowChecks {
                 "A consecutive protected-negative run is retained together");
         check(VoiceFollowTracker.sourceMatch(source,"not ".repeat(1000)+source)==null,
                 "An over-budget negative run abstains without creating an unbounded alignment matrix");
+    }
+
+    private static void retainedBoundaryWitnesses() {
+        // Synthetic Arabic prose, not a Quran source or an authored translation.
+        String source="كتب الطالب نصا قصيرا ثم قرأ كلامه أمام جميع زملائه";
+        String spoken="ما "+source;
+        String heard=VoiceTranscript.trailingQuery(spoken,10);
+        check(!TextMatch.negative("ما"),"Ambiguous Arabic ma is not globally classified as negation");
+        check(TextMatch.tokens(source).size()==10&&TextMatch.tokens(heard).size()==11&&heard.equals(spoken),
+                "The reader window deliberately retains the preceding ambiguous boundary word");
+        check(VoiceFollowTracker.sourceMatch(source,heard)==null,
+                "An unmatched retained ma cannot turn an opposite statement into a complete positive match");
+        Ayah positive=new Ayah(2,3,source,"synthetic-non-scripture-only",9);
+        check(new VoiceFollowTracker().observe(Collections.singletonList(positive),Collections.singletonList(heard),
+                positive.id,positive.ordinal,1000)==null,
+                "A nearby positive source cannot move the reader after discarding retained ma");
+        VoiceFollowTracker.Match attested=VoiceFollowTracker.sourceMatch(spoken,heard);
+        check(attested!=null&&attested.matched==11&&attested.exact==11&&attested.activeText(spoken).equals("زملائه"),
+                "A source-attested ma keeps all eleven exact words and the original active offset");
+        Ayah qualified=new Ayah(2,3,spoken,"synthetic-non-scripture-only",9);
+        check(new VoiceFollowTracker().observe(Collections.singletonList(qualified),Collections.singletonList(heard),
+                qualified.id,qualified.ordinal,1000)!=null,
+                "An attested leading boundary word still permits local reader following");
+        VoiceFollowTracker.Match ordinary=VoiceFollowTracker.sourceMatch(source,source);
+        check(ordinary!=null&&ordinary.matched==10&&ordinary.exact==10&&ordinary.activeText(source).equals("زملائه"),
+                "The ordinary ten-word positive passage retains its exact source offsets");
+        check(new VoiceFollowTracker().observe(Collections.singletonList(positive),Collections.singletonList(source),
+                positive.id,positive.ordinal,1000)!=null,
+                "Ordinary local reader following remains available without a preceding boundary word");
+        check(VoiceFollowTracker.sourceMatch(source,VoiceTranscript.trailingQuery("لا "+source,10))==null,
+                "The same reader window continues to protect an explicit Arabic negative");
+
+        String full="alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima "
+                +"mike november oscar papa quebec romeo sierra tango uniform victor whiskey zulu";
+        check(TextMatch.tokens(full).size()==VoiceTranscript.SEARCH_TOKENS,
+                "The direct aligner control reaches the twenty-four-token cutoff");
+        check(VoiceFollowTracker.sourceMatch(full,"ما "+full)==null,
+                "The aligner cannot discard ambiguous ma before checking its source witness at the cutoff");
+        VoiceFollowTracker.Match longAttested=VoiceFollowTracker.sourceMatch("ما "+full,"ما "+full);
+        check(longAttested!=null&&longAttested.matched==25&&longAttested.exact==25,
+                "A source-attested ma can extend the full rolling window by its own token");
+        String negativeRun="not never "+full;
+        check(VoiceFollowTracker.sourceMatch(negativeRun,"ما "+negativeRun)==null,
+                "The complete protected-negative run must also retain its immediately preceding ma");
+        VoiceFollowTracker.Match runAttested=VoiceFollowTracker.sourceMatch("ما "+negativeRun,"ما "+negativeRun);
+        check(runAttested!=null&&runAttested.matched==27&&runAttested.exact==27,
+                "An attested boundary word and complete negative run remain aligned together");
+        check(VoiceFollowTracker.sourceMatch(full,"ما "+"not ".repeat(1000)+full)==null,
+                "Boundary-word retention cannot remove the excessive-negative-run bound");
+        for(String boundary:Arrays.asList("وما","فما")) {
+            String qualifiedSpeech=boundary+" "+source;
+            String window=VoiceTranscript.trailingQuery(qualifiedSpeech,10);
+            check(!TextMatch.negative(boundary),"An attached ma particle is not a global negative: "+boundary);
+            check(window.equals(qualifiedSpeech)&&TextMatch.tokens(window).size()==11,
+                    "The reader window retains the attached boundary particle: "+boundary);
+            check(VoiceFollowTracker.sourceMatch(source,window)==null,
+                    "An unmatched attached ma particle cannot disappear from local source evidence: "+boundary);
+            check(new VoiceFollowTracker().observe(Collections.singletonList(positive),Collections.singletonList(window),
+                    positive.id,positive.ordinal,1000)==null,
+                    "The reader abstains when the attached boundary particle has no source witness: "+boundary);
+            VoiceFollowTracker.Match attached=VoiceFollowTracker.sourceMatch(qualifiedSpeech,window);
+            check(attached!=null&&attached.matched==11&&attached.exact==11,
+                    "An attested attached ma particle keeps every exact source word: "+boundary);
+            check(VoiceFollowTracker.sourceMatch(full,boundary+" "+full)==null,
+                    "The aligner's twenty-four-token cutoff retains the attached boundary particle: "+boundary);
+            VoiceFollowTracker.Match fullAttached=VoiceFollowTracker.sourceMatch(boundary+" "+full,boundary+" "+full);
+            check(fullAttached!=null&&fullAttached.matched==25&&fullAttached.exact==25,
+                    "An attested attached particle remains aligned across the full rolling cutoff: "+boundary);
+            check(VoiceFollowTracker.sourceMatch(negativeRun,boundary+" "+negativeRun)==null,
+                    "The attached particle remains with the entire protected-negative run: "+boundary);
+        }
     }
 
     private static void allComparablePassagesRemainAmbiguous() {

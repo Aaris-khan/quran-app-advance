@@ -107,6 +107,17 @@ correction also recognizes the canonical normalized Urdu spelling of `نہیں`.
 This protects explicit local word context; it is not a general grammatical
 scope parser.
 
+A later review reproduced a separate boundary loss with ambiguous Arabic
+`ما`: a ten-word reader window retained it as an eleventh token, but the local
+aligner discarded it as unmatched leading noise and accepted the positive
+source with full coverage. The attached forms `وما` and `فما` could be dropped
+by the window itself. The voice-specific boundary predicate now retains those
+forms, and a retained leading boundary word must have a source witness. These
+particles remain outside the general negative classification. At the direct
+24-token alignment cutoff, one such adjacent word stays with the entire
+bounded explicit-negative run; excessive runs still abstain. Attested particles
+and ordinary positive passages continue to follow with their original offsets.
+
 ## Reproducible regression checks
 
 The new checks are registered in the existing suites:
@@ -115,7 +126,8 @@ The new checks are registered in the existing suites:
   foreground callback fencing, elapsed deadlines and explicit new sessions.
 - `core/src/test/java/com/aaris/quran/core/VoiceFollowChecks.java`: six candidate
   permutations, repeated-source positive control, rolling-window negatives,
-  unchanged active source offsets and excessive-context bounds.
+  retained Arabic boundary witnesses, unchanged active source offsets and
+  excessive-context bounds.
 - `tools/live-preview/VoiceRecoveryTest.java`: provider replacement in both
   directions, capability-time hint updates, current/future hint error ownership
   and the actual controller timer after a backgrounded rate limit.
@@ -179,6 +191,17 @@ against that preserved version. The identity-registry version passed those two
 scenarios and all six preceding playback-ownership controls together:
 **8 methods passed in 29.69 seconds**. No recognition provider or physical audio
 device was involved in these deterministic callback tests.
+
+The retained-boundary follow-up added 31 source-level assertions. Its first
+preserved run failed on the unmatched `ما` wrong positive; after that correction,
+a second preserved run failed on the dropped `وما` reader window. The corrected
+sources passed **146 VoiceFollowChecks assertions** and the complete
+**52,700-assertion CoreChecks family**. The controls cover local reader abstention,
+attested and ordinary source matches, the direct 24-token cutoff, attached
+particles, whole negative runs and the excessive-context bound. The source
+hashes were unchanged during the fresh JDK 21 / `--release 17` compile and run.
+These are deterministic text/source checks, separate from native callback gates
+and any already-running audit pinned to the earlier production revision.
 
 The complete `VoiceDispatchTest` family now contains **23 methods** and
 `TranslationSpeechTest` contains **12 methods**. The normal native runner
