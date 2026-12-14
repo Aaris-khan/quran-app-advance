@@ -384,7 +384,7 @@ public final class VoiceFollowTracker {
             out.put(ayah.id, candidate);
             // Before a reading position is established, a local ending alone
             // (e.g. the last two words of the Bismillah) must not suppress a
-            // lookup for a longer, intact primary spanning two other ayahs.
+            // lookup for a longer, intact primary spanning several other ayahs.
             boolean suffixOnly = lastAcceptedUtterance < 0 && words.size() >= 5
                     && candidate.match.suppliedQueryTokens >= candidate.match.queryTokens + 2;
             if (candidate.isReposition() || (current || next) && !suffixOnly && eligible(candidate, currentId, ordinal)
@@ -607,13 +607,16 @@ public final class VoiceFollowTracker {
         }
         if (location.wordsInLastAyah < words.size()) {
             int split = words.size() - location.wordsInLastAyah;
-            // The previous ayah establishes uniqueness only. It must not inflate
+            // Earlier ayahs establish uniqueness only. They must not inflate
             // evidence, manufacture a completion, or change the displayed range.
-            if (split < 2 || location.wordsInLastAyah < 2 || words.size() < 5) return null;
+            if (location.wordsInFirstAyah < 2 || location.wordsInLastAyah < 2 || words.size() < 5) return null;
             List<String> ending = words.subList(split, words.size());
             Prepared source = prepare(found);
-            if (!literalPrefix(source, ending)) return null;
-            Match atStart = new Match(source.source, 0, ending.size() - 1, ending.size(), ending.size(),
+            if (!agreesAt(source, 0, ending)) return null;
+            int exact = 0;
+            for (int i = 0; i < ending.size(); i++) if (ending.get(i).equals(source.keys[i])) exact++;
+            if (exact < 2) return null;
+            Match atStart = new Match(source.source, 0, ending.size() - 1, ending.size(), exact,
                     ending.size(), Math.min(6, ending.size()), true, words.size());
             return new Candidate(found.id, found.ordinal, atStart, false, Collections.emptyList(), witness, false);
         }
@@ -725,7 +728,7 @@ public final class VoiceFollowTracker {
             if (candidates.size() >= MAX_CANDIDATES) break;
             if (candidate != null && eligible(candidate, currentId, currentOrdinal)) candidates.add(candidate);
         }
-        // Only a verified two-ayah location can account for more words
+        // Only a verified multi-ayah location can account for more words
         // than its displayed span. Discard copies of that very same suffix
         // before applying local continuity. Different evidence still competes.
         for (int i = 0; i < candidates.size(); i++) {

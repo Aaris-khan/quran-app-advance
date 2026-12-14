@@ -254,6 +254,7 @@ final class RecitationDownloads {
             boolean transferComplete=existing>=512&&state!=null&&state.total==existing;
             if(!transferComplete){
                 boolean restarted=false;
+                int followUps=0;
                 while(true){
                     if(Thread.currentThread().isInterrupted())throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
                     if(batchDownload&&cancelled)throw new InterruptedIOException("Download paused");
@@ -333,6 +334,9 @@ final class RecitationDownloads {
                         }
                         long count=temporary.length();
                         if(responseLength>=0&&received!=responseLength)throw new IOException("Incomplete audio; retry will resume");
+                        // A whole interval can still be a fraction of the file.
+                        // Re-read the validator and byte offset before each Range.
+                        if(range!=null&&range.continuesAt(count)&&followUps++<AudioHttpRange.MAX_FOLLOW_UPS)continue;
                         if(total>=0&&count!=total)throw new IOException("Incomplete audio; retry will resume");
                         if(count<512){clearPartial(temporary,resume);throw new IOException("Incomplete audio");}
                         transferComplete=true;break;

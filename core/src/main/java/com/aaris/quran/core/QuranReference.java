@@ -182,6 +182,52 @@ public final class QuranReference {
     ).split(" ");
     private static final Map<String, Integer> HINDI_NUMBERS = hindiNumbers();
     private static final String HINDI_ATOM = hindiNumberPattern();
+
+    // A service may spell out Hindi/Urdu numbers in Latin or Urdu script.
+    // Reuse the closed Hindi cardinal grammar so "do teen" cannot become
+    // 23 or an implied pair, and unlabelled prose keeps its original words.
+    private static final class SpokenNumbers {
+        private static final String[] ROMAN = (
+            "sifar ek do teen chaar paanch chhe saat aath nau das gyarah barah terah chaudah pandrah solah satrah atharah unnees "
+            + "bees ikkees baais teis chaubees pachchees chhabbees sattaais atthaais untees tees iktees battees taintees chauntees paintees chhattees saintees adtees untaalis "
+            + "chaalis iktaalis bayaalis taintaalis chauwaalis paintaalis chhiyaalis saintaalis adtaalis unchaas pachaas ikyavan baavan tirepan chauvan pachpan chhappan sattavan atthavan unsath "
+            + "saath iksath baasath tirsath chaunsath painsath chhiyasath sadsath adsath unhattar sattar ikhattar bahattar tihattar chauhattar pachhattar chhihattar satahattar athhattar unaasi "
+            + "assi ikyaasi bayaasi tiraasi chauraasi pachaasi chhiyaasi sattaasi atthaasi navaasi nabbe ikyaanve baanve tiraanve chauraanve pachaanve chhiyaanve sattaanve atthaanve ninyaanve"
+        ).split(" ");
+        private static final String[] URDU = (
+            "صفر ایک دو تین چار پانچ چھ سات آٹھ نو دس گیارہ بارہ تیرہ چودہ پندرہ سولہ سترہ اٹھارہ انیس "
+            + "بیس اکیس بائیس تئیس چوبیس پچیس چھبیس ستائیس اٹھائیس انتیس تیس اکتیس بتیس تینتیس چونتیس پینتیس چھتیس سینتیس اڑتیس انتالیس "
+            + "چالیس اکتالیس بیالیس تینتالیس چوالیس پینتالیس چھیالیس سینتالیس اڑتالیس انچاس پچاس اکیاون باون ترپن چوّن پچپن چھپن ستاون اٹھاون انسٹھ "
+            + "ساٹھ اکسٹھ باسٹھ تریسٹھ چونسٹھ پینسٹھ چھیاسٹھ سڑسٹھ اڑسٹھ انہتر ستر اکہتر بہتر تہتر چوہتر پچھتر چھہتر ستتر اٹھتر اناسی "
+            + "اسی اکیاسی بیاسی تراسی چوراسی پچاسی چھیاسی ستاسی اٹھاسی نواسی نوے اکانوے بانوے ترانوے چورانوے پچانوے چھیانوے ستانوے اٹھانوے ننانوے"
+        ).split(" ");
+        private static final Map<String,String> WORDS = spellings();
+        private static Map<String,String> spellings() {
+            Map<String,String> words = new LinkedHashMap<>();
+            if (ROMAN.length != 100 || URDU.length != 100) throw new IllegalStateException("Incomplete cardinals");
+            for (int i = 0; i < 100; i++) add(words, i, ROMAN[i], URDU[i]);
+            add(words,1,"aik"); add(words,4,"char"); add(words,5,"panch"); add(words,6,"chhah","chay","چھے");
+            add(words,11,"gyara"); add(words,12,"bara"); add(words,14,"chauda");
+            add(words,15,"pandra"); add(words,19,"unnis"); add(words,20,"bis"); add(words,21,"ikkis");
+            add(words,22,"bais"); add(words,23,"teyis"); add(words,24,"chaubis");
+            add(words,25,"pachis","pachees","pachchis"); add(words,26,"chhabbis");
+            add(words,27,"sattais"); add(words,28,"atthais"); add(words,29,"untis"); add(words,30,"tis");
+            add(words,31,"iktis"); add(words,32,"battis"); add(words,36,"chhattis","chattis");
+            add(words,40,"chalis"); add(words,50,"pachas"); add(words,52,"bawan"); add(words,53,"tirpan");
+            add(words,54,"chauwan"); add(words,56,"chappan"); add(words,66,"chiyasath");
+            add(words,86,"chiyasi","chiyassi","chhiyasi"); add(words,90,"nabbey");
+            words.put("sau","सौ"); words.put("سو","सौ");
+            return Collections.unmodifiableMap(words);
+        }
+        private static void add(Map<String,String> words,int i,String... forms) {
+            String value = Normalizer.normalize(HINDI_CARDINALS[i], Normalizer.Form.NFKC);
+            for (String form : forms) {
+                String key = form.charAt(0) < 128 ? form : normalize(form);
+                String old = words.put(key,value);
+                if (old != null && !old.equals(value)) throw new IllegalStateException("Ambiguous cardinal");
+            }
+        }
+    }
     // English voice services can spell out either labeled component. Only canonical
     // cardinals are admitted, never a series of individually spoken digits or prose.
     private static final List<String> SMALL = Arrays.asList(("zero one two three four five six seven eight nine "
@@ -258,6 +304,22 @@ public final class QuranReference {
         "^(?:" + SURAH + "|" + AYAH + "|" + NUMBER_WORD + "|" + CONNECTOR + ")$");
     private static final Pattern SURAH_WORD = Pattern.compile("^" + SURAH + "$" );
     private static final Pattern AYAH_WORD = Pattern.compile("^" + AYAH + "$" );
+    private static final Pattern CHAPTER_LABEL = Pattern.compile("(?:^|[ ,;:/])" + SURAH + "(?=$|[ ,;:/#0-9])");
+    private static final Pattern SPOKEN_WORD = Pattern.compile("[\\p{L}\\p{M}\\p{Nd}]+");
+    private static String spokenNumbers(String text) {
+        if (!CHAPTER_LABEL.matcher(text).find()) return text;
+        Matcher words = SPOKEN_WORD.matcher(text);
+        StringBuilder mapped = null;
+        int at = 0;
+        while (words.find()) {
+            String replacement = SpokenNumbers.WORDS.get(words.group());
+            if (replacement == null) continue;
+            if (mapped == null) mapped = new StringBuilder(text.length());
+            mapped.append(text, at, words.start()).append(replacement);
+            at = words.end();
+        }
+        return mapped == null ? text : mapped.append(text, at, text.length()).toString();
+    }
     private static final Pattern COMMAND_PREFIX = Pattern.compile(
         "^(?:(?:please\\s+)?(?:show(?:\\s+me)?|open|go\\s+to|find|search(?:\\s+for)?)|कृपया(?:\\s+मुझे)?|मुझे|mujhe|افتح|اعرض(?: لي)?|مجھے)\\s+");
     private static final Pattern COMMAND_SUFFIX = Pattern.compile(
@@ -311,6 +373,7 @@ public final class QuranReference {
         String text = stripCommand(undecorate(normalize(raw)));
         Matcher prefix = PREFIX.matcher(text);
         if (prefix.find()) text = text.substring(prefix.end()).trim();
+        text = spokenNumbers(text);
         Matcher match = NAMED_FORWARD.matcher(text);
         boolean reverse = !match.matches();
         if (reverse) {
@@ -332,7 +395,7 @@ public final class QuranReference {
             int id = digits(text);
             return ayahCount(id) > 0 ? id : 0;
         }
-        Matcher numbered = SURAH_PART_PATTERN.matcher(text);
+        Matcher numbered = SURAH_PART_PATTERN.matcher(spokenNumbers(text));
         if (numbered.matches()) {
             int id = number(numbered.group(1));
             return ayahCount(id) > 0 ? id : 0;
@@ -446,6 +509,7 @@ public final class QuranReference {
 
         Matcher match = PAIR.matcher(text);
         if (match.matches()) return coordinate(match.group(1), match.group(2));
+        text = spokenNumbers(text);
         match = FORWARD.matcher(text);
         if (match.matches()) return coordinate(match.group(1), match.group(2));
         match = REVERSE.matcher(text);

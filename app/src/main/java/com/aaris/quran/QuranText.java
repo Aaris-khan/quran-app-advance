@@ -13,6 +13,7 @@ import android.text.style.ClickableSpan;
 import android.text.method.LinkMovementMethod;
 import android.view.*;
 import com.aaris.quran.core.Ayah;
+import com.aaris.quran.core.VoiceBiasHints;
 import java.util.*;
 
 /** Android's text layout owns shaping and wrapping; spans retain exact source word ranges. */
@@ -108,6 +109,10 @@ final class QuranText extends ArabicText {
         voiceEnd = to;
         voiceInk = background;
         invalidate();
+    }
+
+    List<String> voiceHints(int limit) {
+        return VoiceBiasHints.passagePhrases(source, voiceStart, limit);
     }
 
     void clearVoiceRange() {

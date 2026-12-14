@@ -279,6 +279,27 @@ public final class LiveReadingChecks {
         check(tracker.update(new ArrayList<>(local.values()), recited, VoiceFollowTracker.evidenceKey(recited.hypotheses),
                 OPENING.id, OPENING.ordinal, 0) == location, "The entire pair outranks its repeated ending");
         tracker.reset();
+        String three = phrase + " مالك يوم الدين";
+        VoiceTranscript.Update many = new VoiceTranscript().accept(1, Collections.singletonList(three), false, 0);
+        VoiceFollowTracker.Candidate third = tracker.locateRecitation(index, many, OPENING.id, 0);
+        check(third != null && third.id.equals(FOURTH.id) && third.match.matched == 3
+                && third.match.exact == 2 && third.match.activeText(FOURTH.arabic).equals("ٱلدِّينِ"),
+                "A three-ayah partial accounts for small alif separately in 1:2 and 1:4");
+        check(index.uniqueRecitation(TextMatch.tokens(three + " " + FIFTH.arabic)) == FIFTH,
+                "The rarest word can be on the far side of multiple boundaries");
+        check(index.uniqueRecitation(TextMatch.tokens("الحمد لله رب العالمين مالك يوم الدين")) == null,
+                "An omitted middle ayah cannot supply a continuous witness");
+        check(index.uniqueRecitation(TextMatch.tokens(phrase + " لا مالك يوم الدين")) == null,
+                "Never skip a spoken negative at an internal boundary");
+        check(tracker.locateRecitation(index, new VoiceTranscript().accept(1, Collections.singletonList(
+                phrase + " مالك يوم"),false,0), OPENING.id, 0) == null,
+                "One repaired and one exact word are insufficient at the end");
+        List<Ayah> across = new ArrayList<>(PAGE);
+        across.add(first(6, three));
+        check(SearchEngine.forRecitation(across).uniqueRecitation(TextMatch.tokens(three)) == null,
+                "An identical single-ayah occurrence vetoes a multi-ayah jump");
+        check(tracker.locateRecitation(index, new VoiceTranscript().accept(1, Arrays.asList(three, FIFTH.arabic),
+                false,0), OPENING.id, 0) == null, "A disagreeing provider alternative vetoes a multi-ayah jump");
         check(index.uniqueRecitation(TextMatch.tokens("لا " + phrase)) == null, "Every word including negation must match");
         check(tracker.locateRecitation(index,new VoiceTranscript().accept(1,Collections.singletonList(
                 "الحمد لله رب العالمين الرحمن"),true,0),FIFTH.id,FIFTH.ordinal) == null, "One final word cannot move to another ayah");
