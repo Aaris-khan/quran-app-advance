@@ -231,6 +231,7 @@ jobs:
           set -euo pipefail
           python3 tools/live_preview.py \
             --state-dir "$RUNNER_TEMP/search-soak" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --search-soak-seconds "$SOAK_SECONDS"
       - name: Preserve elapsed-time, source-identity and resource evidence
         if: always()
@@ -259,6 +260,7 @@ jobs:
           set -euo pipefail
           python3 tools/live_preview.py \
             --state-dir "$RUNNER_TEMP/search-ui" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --check-search --check-voice-recovery --check-snippets \
             --check-layout --check-input --check-lifecycle \
             --check-downloads --check-audio --check-storage --check-startup-state
