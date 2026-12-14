@@ -76,9 +76,12 @@ public final class VoiceGainChecks {
         }
 
         VoiceGain dcGain = new VoiceGain();
-        short[] dc = new short[VoiceGain.FRAME_SAMPLES];
-        java.util.Arrays.fill(dc, (short) 1_000);
-        for (int i = 0; i < 10; i++) dcGain.process(dc);
+        short[] dc = null;
+        for (int i = 0; i < 10; i++) {
+            dc = new short[VoiceGain.FRAME_SAMPLES];
+            java.util.Arrays.fill(dc, (short) 1_000);
+            dcGain.process(dc);
+        }
         check(peak(dc) <= 2, "The high-pass stage removes sustained DC offset");
 
         return checks;
