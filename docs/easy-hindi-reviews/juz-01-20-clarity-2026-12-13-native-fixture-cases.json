@@ -1135,6 +1135,66 @@
               }
             ]
           }
+        },
+        {
+          "index": 473,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This case was appended by the immutable Para 13 fresh successor contract and remains at its effective index. The accepted 1.3.100 paragraph identifies the disputing people, preserving primary owner 13 and shared owner 14 for the entire subject. Retain the one/two-piece counts, the predicate piece where present and exact all-and-only character coverage.",
+          "before": {
+            "ref": "13:13",
+            "word": 13,
+            "pieces": [
+              {
+                "anchor": "वे अल्लाह के बारे में",
+                "text": "वे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 13,
+            "pieces": [
+              {
+                "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+                "text": "फिर भी ये लोग"
+              }
+            ]
+          }
+        },
+        {
+          "index": 474,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "This case was appended by the immutable Para 13 fresh successor contract and remains at its effective index. The accepted 1.3.100 paragraph identifies the disputing people, preserving primary owner 13 and shared owner 14 for the entire subject. Retain the one/two-piece counts, the predicate piece where present and exact all-and-only character coverage.",
+          "before": {
+            "ref": "13:13",
+            "word": 14,
+            "pieces": [
+              {
+                "anchor": "वे अल्लाह के बारे में",
+                "text": "वे"
+              },
+              {
+                "anchor": "के बारे में झगड़ते हैं",
+                "text": "झगड़ते हैं"
+              }
+            ]
+          },
+          "after": {
+            "ref": "13:13",
+            "word": 14,
+            "pieces": [
+              {
+                "anchor": "फिर भी ये लोग अल्लाह के बारे में",
+                "text": "फिर भी ये लोग"
+              },
+              {
+                "anchor": "के बारे में झगड़ते हैं",
+                "text": "झगड़ते हैं"
+              }
+            ]
+          }
         }
       ]
     },
@@ -1302,6 +1362,82 @@
               {
                 "anchor": "तुम्हें अनदेखा छोड़ दिया जाएगा",
                 "text": "तुम्हें अनदेखा छोड़ दिया जाएगा"
+              }
+            ]
+          }
+        },
+        {
+          "index": 184,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.100 edition expands the subject to identify the beings whom they worshipped. The entire subject retains primary Arabic owner 2 and shared owner 4. The old anchor still occurs inside the expanded text, so retain exact all-and-only character coverage by including the complete published subject. All other pieces and the two/three-piece counts remain unchanged.",
+          "before": {
+            "ref": "19:82",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "वे उनकी पूजा",
+                "text": "वे"
+              },
+              {
+                "anchor": "नकार देंगे और",
+                "text": "नकार देंगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "19:82",
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "जिन्हें वे पूजते थे, वे उनकी पूजा",
+                "text": "जिन्हें वे पूजते थे, वे"
+              },
+              {
+                "anchor": "नकार देंगे और",
+                "text": "नकार देंगे"
+              }
+            ]
+          }
+        },
+        {
+          "index": 252,
+          "publication": "1.3.100",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e96c19a8e527bb740a34b376c418209961ab1cd8; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.100 edition expands the subject to identify the beings whom they worshipped. The entire subject retains primary Arabic owner 2 and shared owner 4. The old anchor still occurs inside the expanded text, so retain exact all-and-only character coverage by including the complete published subject. All other pieces and the two/three-piece counts remain unchanged.",
+          "before": {
+            "ref": "19:82",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "वे उनकी पूजा",
+                "text": "वे"
+              },
+              {
+                "anchor": "देंगे और उनके",
+                "text": "और"
+              },
+              {
+                "anchor": "बन जाएँगे",
+                "text": "बन जाएँगे"
+              }
+            ]
+          },
+          "after": {
+            "ref": "19:82",
+            "word": 4,
+            "pieces": [
+              {
+                "anchor": "जिन्हें वे पूजते थे, वे उनकी पूजा",
+                "text": "जिन्हें वे पूजते थे, वे"
+              },
+              {
+                "anchor": "देंगे और उनके",
+                "text": "और"
+              },
+              {
+                "anchor": "बन जाएँगे",
+                "text": "बन जाएँगे"
               }
             ]
           }
@@ -1672,6 +1808,40 @@
             "word": 4,
             "anchor": "उन इल्ज़ाम लगाने वालों की ज़बानें",
             "text": "उन इल्ज़ाम लगाने वालों की"
+          }
+        }
+      ]
+    },
+    "docs/easy-hindi-reviews/juz-06-focused-audit-2026-12-05/literal-cases.json": {
+      "sha256": "bf46a8495262b61e34467a53b3f3a7810be4205c83b39de82e8f809dd62a4de4",
+      "caseCount": 118,
+      "changes": [
+        {
+          "index": 0,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 paragraph marks the reported claim with an opening quotation. Preserve the exact whole selection, its single piece and numeric canonical coordinates; only the published punctuation changes.",
+          "before": {
+            "surah": 4,
+            "ayah": 157,
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "कि सचमुच हमने",
+                "text": "कि सचमुच हमने"
+              }
+            ]
+          },
+          "after": {
+            "surah": 4,
+            "ayah": 157,
+            "word": 2,
+            "pieces": [
+              {
+                "anchor": "कि “सचमुच हमने",
+                "text": "कि “सचमुच हमने"
+              }
+            ]
           }
         }
       ]

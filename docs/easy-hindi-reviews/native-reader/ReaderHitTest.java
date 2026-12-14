@@ -9377,14 +9377,14 @@ public class ReaderHitTest {
 
     private static JSONArray applyEarlierClarityCases(Path relative, byte[] bytes,
             JSONArray rows) throws Exception {
-        // Seventeen successors port the existing offline contract; forty-four
+        // Seventeen successors port the existing offline contract; forty-nine
         // more native successors follow the exact published 1.3.99/1.3.100
         // content deltas. Retain the old files, canonical word identities and
         // every native assertion, including the full shared possessive in 24:24.
         byte[] record = Files.readAllBytes(REPO.resolve(
                 "docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json"));
         assertEquals("Known published 1.3.99/1.3.100 native expectation migrations",
-                "7138d5cf0dead813235ca119c239ac1db73e99c9cb873ce223c6fc158f7f4708",
+                "9610145e712dac051bad53f61a8a6d5baa0bbfc10c30d9e0ad8291ce665dc7f8",
                 ReadingAlignment.sha256(record));
         JSONObject overlay = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(1, overlay.getInt("schema"));
@@ -9399,12 +9399,12 @@ public class ReaderHitTest {
                     java.nio.charset.StandardCharsets.UTF_8)).getString("edition"));
         }
         JSONObject files = overlay.getJSONObject("files");
-        assertEquals("Only thirty-two historical fixture files have native successors", 32, files.length());
+        assertEquals("Only thirty-three historical fixture files have native successors", 33, files.length());
         int changedCases = 0;
         for (java.util.Iterator<String> names = files.keys(); names.hasNext();) {
             changedCases += files.getJSONObject(names.next()).getJSONArray("changes").length();
         }
-        assertEquals("Seventeen existing offline and forty-four native wording successors remain exact", 61, changedCases);
+        assertEquals("Seventeen existing offline and forty-nine native wording successors remain exact", 66, changedCases);
         JSONObject fixture = files.optJSONObject(relative.toString());
         if (fixture == null) return rows;
         assertEquals("Sealed historical fixture bytes are unchanged: " + relative,

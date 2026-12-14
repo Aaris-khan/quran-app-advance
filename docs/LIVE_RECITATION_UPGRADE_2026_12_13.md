@@ -562,9 +562,20 @@ identity, literal base meaning and all note assertions. The bounded review of
 that loader also migrates the full 4:34 literal selection and the 4:141 quotation
 anchor while preserving selected-piece counts and negative words.
 
-The final record contains 61 exact successors across 32 sealed fixture files,
-retaining all 6,381 effective cases in those files. Seventeen successors reproduce
-the existing offline contract; the other 44 follow the accepted publication
+A subsequent full run reached 103 passes out of 104 methods and exposed a
+different stale expectation at 19:82: its old anchors still existed, but they
+omitted the subject added by the accepted publication. The successor retains the
+entire canonical/shared selection for words 2 and 4. A bounded position-set audit
+then checked all 396 affected rows among 49 active generic literal fixture files,
+including appended Para 13 cases and grouped owners. It identified three further
+published-wording successors: the 4:157 quotation anchor and the complete shared
+subject at 13:13. All 43 affected hardcoded literal cases independently matched
+their full current source-owned character sets. No negative words, owner IDs or
+assertion types were removed.
+
+The final record contains 66 exact successors across 33 sealed fixture files,
+retaining all 6,499 effective cases in those files. Seventeen successors reproduce
+the existing offline contract; the other 49 follow the accepted publication
 deltas and their source-owned fields. These are static migration checks, separate
 from the full native suite below.
 
