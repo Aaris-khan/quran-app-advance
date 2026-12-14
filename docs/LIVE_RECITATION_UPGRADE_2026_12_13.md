@@ -588,9 +588,53 @@ asserted base/context, composed or own notes, required/forbidden fragments,
 clause boundaries and exact paragraph text. No further stale or unclassified
 expectation remained within that accepted-publication scope.
 
-The final record contains 67 exact successors across 33 sealed fixture files,
-retaining all 6,499 effective cases in those files. Seventeen successors reproduce
-the existing offline contract; the other 50 follow the accepted publication
+The next full run reached 279 passes out of 280 methods. Every first-Juz gesture
+had completed before its fixed Hindi lexical-run total failed: the accepted 1.3.99
+change in 1:7 replaces a two-run W6 phrase with a three-run phrase, preserving the
+owner and changing the total from 5,458 to 5,459. The separate Para 1 stage needed
+the same fixed total and its independent literal row 4 needed that same exact
+two-piece phrase successor. Its first selected piece and canonical word 6 remain
+unchanged.
+
+An independent recount checked all 6,236 per-ayah counts and 114 source hashes in
+seven publication phases: before/after 1.3.99, before/after 1.3.100, before/after
+1.3.101 and current. It counts maximal Unicode letter/mark/number runs separately
+within each linked segment, skips neutral and continued text, counts shared or
+grouped segments once, and includes the eligible twelve-run opening text. Every
+changed fixed total matches its preceding publication and exact per-ayah deltas.
+
+| Juz | Prior fixed total | Published fixed total | Relevant publication |
+| --- | ---: | ---: | --- |
+| 1 | 5,458 | 5,459 | 1.3.99 |
+| 2 | 5,562 | 5,584 | 1.3.99 |
+| 3 | 5,758 | 5,763 | 1.3.99 |
+| 4 | 5,576 | 5,578 | 1.3.99 |
+| 5 | 5,447 | 5,456 | 1.3.99 |
+| 6 | 5,471 | 5,474 | 1.3.99 |
+| 7 | 6,054 | 6,058 | 1.3.99 |
+| 8 | 5,689 | 5,698 | 1.3.99 |
+| 9 | 5,514 | 5,529 | 1.3.99 |
+| 10 | 5,380 | 5,404 | 1.3.99 and 1.3.100 |
+| 11 | 5,884 | 5,911 | 1.3.100 |
+| 12 | 5,925 | 5,949 | 1.3.100 |
+| 13 | 5,855 | 5,880 | 1.3.100 |
+| 14 | 5,683 | 5,698 | 1.3.100 |
+| 16 | 5,903 | 5,923 | 1.3.100 |
+| 17 | 5,155 | 5,177 | 1.3.100 |
+| 18 | 5,499 | 5,525 | 1.3.100 |
+| 19 | 5,680 | 5,721 | 1.3.100 |
+
+The existing 20–30 totals and combined 62,353 total already match 1.3.101 and are
+unchanged. All 47 explicit traversal ranges retain their canonical ayah, Arabic
+word and opening counts. The separate Para 1 constant remains an exact integer,
+5,459, with its existing four-times gesture assertion (21,836 per width). No
+runtime-derived expected total, minimum threshold, skipped target or shortened
+gesture loop replaces the fixed assertions. Count-provenance receipt SHA-256:
+`cd9991b100b5955241167dbc056c34f0cb70489da11b47eda6f53cda84c2e001`.
+
+The final record contains 68 exact successors across 34 sealed fixture files,
+retaining all 6,700 effective cases in those files. Seventeen successors reproduce
+the existing offline contract; the other 51 follow the accepted publication
 deltas and their source-owned fields. These are static migration checks, separate
 from the full native suite below.
 

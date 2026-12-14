@@ -1863,6 +1863,46 @@
           }
         }
       ]
+    },
+    "docs/easy-hindi-reviews/juz-01-word-review-2026-12-10/literal-cases.json": {
+      "sha256": "39c2c6c3410a05fc954a5a05a9c71ba902f40bed4f782722f494beca5053d9fd",
+      "caseCount": 201,
+      "changes": [
+        {
+          "index": 4,
+          "publication": "1.3.99",
+          "expectationProvenance": "Exact source-vault and runtime row delta at e3e3aff7404d70fdc631bb711a7df917e9187b1e; its parent row matches the historical wording.",
+          "reason": "The accepted 1.3.99 edition uses the clearer Hindi phrase for the same Fatiha source word. Retain its separate possessive piece, both literal pieces, exact canonical owner 6 and all-and-only selected-character equality in the separate complete Para 1 native stage.",
+          "before": {
+            "ref": "1:7",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उनका नहीं",
+                "text": "उनका"
+              },
+              {
+                "anchor": "ग़ज़ब हुआ",
+                "text": "ग़ज़ब हुआ"
+              }
+            ]
+          },
+          "after": {
+            "ref": "1:7",
+            "word": 6,
+            "pieces": [
+              {
+                "anchor": "उनका नहीं",
+                "text": "उनका"
+              },
+              {
+                "anchor": "सख़्त नाराज़गी हुई",
+                "text": "सख़्त नाराज़गी हुई"
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }

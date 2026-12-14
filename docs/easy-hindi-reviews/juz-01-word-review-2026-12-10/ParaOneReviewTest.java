@@ -44,8 +44,9 @@ public class ParaOneReviewTest {
     private static final Path REPO = Path.of(System.getProperty("aaris.repo")).toAbsolutePath();
     private static final String DIRECTORY = "juz-01-word-review-2026-12-10";
     private static final Pattern LEXICAL = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
-    // Reviewed target total. Reconcile this literal only when reviewed Hindi changes.
-    private static final int HINDI_TARGETS = 5458;
+    // Edition 1.3.99 (e3e3aff): 1:7 replaces "ग़ज़ब हुआ" with "सख़्त नाराज़गी हुई",
+    // adding one linked lexical run while retaining the same Arabic owner.
+    private static final int HINDI_TARGETS = 5459;
 
     @Before public void requireApi35() {
         assertEquals(35, RuntimeEnvironment.getApiLevel());

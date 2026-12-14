@@ -9377,14 +9377,14 @@ public class ReaderHitTest {
 
     private static JSONArray applyEarlierClarityCases(Path relative, byte[] bytes,
             JSONArray rows) throws Exception {
-        // Seventeen successors port the existing offline contract; fifty
+        // Seventeen successors port the existing offline contract; fifty-one
         // more native successors follow the exact published 1.3.99/1.3.100
         // content deltas. Retain the old files, canonical word identities and
         // every native assertion, including the full shared possessive in 24:24.
         byte[] record = Files.readAllBytes(REPO.resolve(
                 "docs/easy-hindi-reviews/juz-01-20-clarity-2026-12-13-native-fixture-cases.json"));
         assertEquals("Known published 1.3.99/1.3.100 native expectation migrations",
-                "d90d7828bf53416a70f0f8d3dc8882eb29b0d21905e92ad5e8b72b041327c076",
+                "3e7d02a4b45a5f63897f5413e8a197eff40404ed957172623b14be2e3e2b31dd",
                 ReadingAlignment.sha256(record));
         JSONObject overlay = new JSONObject(new String(record, java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(1, overlay.getInt("schema"));
@@ -9399,12 +9399,12 @@ public class ReaderHitTest {
                     java.nio.charset.StandardCharsets.UTF_8)).getString("edition"));
         }
         JSONObject files = overlay.getJSONObject("files");
-        assertEquals("Only thirty-three historical fixture files have native successors", 33, files.length());
+        assertEquals("Only thirty-four historical fixture files have native successors", 34, files.length());
         int changedCases = 0;
         for (java.util.Iterator<String> names = files.keys(); names.hasNext();) {
             changedCases += files.getJSONObject(names.next()).getJSONArray("changes").length();
         }
-        assertEquals("Seventeen existing offline and fifty native wording successors remain exact", 67, changedCases);
+        assertEquals("Seventeen existing offline and fifty-one native wording successors remain exact", 68, changedCases);
         JSONObject fixture = files.optJSONObject(relative.toString());
         if (fixture == null) return rows;
         assertEquals("Sealed historical fixture bytes are unchanged: " + relative,
@@ -11319,61 +11319,63 @@ public class ReaderHitTest {
                 }
             }
         }
-        // Reviewed sentence repairs change the token totals: 2:14 -1 and 2:83 +3;
-        // 2:196 adds the addressed "तुम" (+1), and 2:210 restores the predicate (+3).
-        if (firstJuzOnly) assertEquals("Linked Hindi words in the first juz", 5458, hindiTouches);
-        // The fresh Para 2 reread preserves all Arabic words and exposes 5,562
-        // linked Hindi lexical runs after its nine reviewed sentence repairs.
-        if (secondJuzOnly) assertEquals("Linked Hindi words in the second juz", 5562, hindiTouches);
+        // Exact local lexical-run totals after the published clarity editions:
+        // 1.3.99 (e3e3aff) updates Juz 1–10; 1.3.100 (e96c19a) updates Juz 10–20.
+        // Shared owners count once; neutral/continued text has separate checks.
+        // In 1:7, the accepted "सख़्त नाराज़गी हुई" replaces "ग़ज़ब हुआ" (+1).
+        if (firstJuzOnly) assertEquals("Linked Hindi words in the first juz", 5459, hindiTouches);
+        // The published Para 2 wording preserves all Arabic words and exposes
+        // 5,584 linked Hindi lexical runs.
+        if (secondJuzOnly) assertEquals("Linked Hindi words in the second juz", 5584, hindiTouches);
         // Para 3's fresh complete reading retains 2,225 Baqarah runs,
-        // 3,521 Aal Imran runs and 12 opening Bismillah runs after the reviewed repairs.
-        if (thirdJuzOnly) assertEquals("Linked Hindi words in the third juz", 5758, hindiTouches);
-        // Para 4 fresh wording and exact subword splits expose 5,576 linked
+        // 3,526 Aal Imran runs and 12 opening Bismillah runs after the reviewed repairs.
+        if (thirdJuzOnly) assertEquals("Linked Hindi words in the third juz", 5763, hindiTouches);
+        // Para 4 published wording and exact subword splits expose 5,578 linked
         // Hindi runs, including the twelve opening Bismillah runs before 4:1.
-        if (fourthJuzOnly) assertEquals("Linked Hindi words in the fourth juz", 5576, hindiTouches);
+        if (fourthJuzOnly) assertEquals("Linked Hindi words in the fourth juz", 5578, hindiTouches);
         // The two words continued from 4:23 have a separate cross-ayah gesture test.
-        if (fifthJuzOnly) assertEquals("Local Hindi word targets in the fifth juz", 5447, hindiTouches);
-        // The fresh read leaves 1,223 An-Nisa and 4,236 Al-Ma'idah lexical targets,
+        if (fifthJuzOnly) assertEquals("Local Hindi word targets in the fifth juz", 5456, hindiTouches);
+        // The published wording has 1,224 An-Nisa and 4,238 Al-Ma'idah lexical targets,
         // plus the twelve opening Bismillah targets before 5:1.
-        if (sixthJuzOnly) assertEquals("Every reviewed Hindi target in the sixth juz", 5471, hindiTouches);
+        if (sixthJuzOnly) assertEquals("Every reviewed Hindi target in the sixth juz", 5474, hindiTouches);
         // Every lexical span in the seventh juz has an individually selectable owner.
-        if (seventhJuzOnly) assertEquals("6,042 reviewed Hindi body targets and twelve opening targets in the seventh juz", 6054, hindiTouches);
+        if (seventhJuzOnly) assertEquals("6,046 reviewed Hindi body targets and twelve opening targets in the seventh juz", 6058, hindiTouches);
         // Includes twelve opening Bismillah runs before 7:1. The nine earlier-ayah
         // continuation runs have separate exact-source tap and hold tests.
-        if (eighthJuzOnly) assertEquals("Linked Hindi words in the eighth juz", 5689, hindiTouches);
+        if (eighthJuzOnly) assertEquals("Linked Hindi words in the eighth juz", 5698, hindiTouches);
         // Para 9 includes the rephrased continuations and separately selectable case markers.
-        if (ninthJuzOnly) assertEquals("Linked Hindi words in the ninth juz", 5514, hindiTouches);
-        // The fresh Para 10 wording and segment review has 1,405 Anfal runs
-        // and 3,975 Tawbah runs; every lexical run has an explicit local owner.
-        if (tenthJuzOnly) assertEquals("Linked Hindi words in the tenth juz", 5380, hindiTouches);
+        if (ninthJuzOnly) assertEquals("Linked Hindi words in the ninth juz", 5529, hindiTouches);
+        // Both clarity editions affect Para 10: 1,411 Anfal runs and 3,993
+        // Tawbah runs; every lexical run has an explicit local owner.
+        if (tenthJuzOnly) assertEquals("Linked Hindi words in the tenth juz", 5404, hindiTouches);
         // Seven lexical runs in three exact earlier-ayah fragments have separate
         // continuation tap/hold and displayed-source tests; they are not local targets.
-        if (eleventhJuzOnly) assertEquals("Linked Hindi words in the eleventh juz", 5884, hindiTouches);
+        if (eleventhJuzOnly) assertEquals("Linked Hindi words in the eleventh juz", 5911, hindiTouches);
         // Six supplied elided-verb fragments have separate neutral gesture
-        // checks. All 5,925 actual word-linked targets, including the opening,
+        // checks. All 5,949 actual word-linked targets, including the opening,
         // must pass in both Hindi layouts and at each requested width.
-        if (twelfthJuzOnly) assertEquals("Linked Hindi words in the twelfth juz", 5925, hindiTouches);
-        if (thirteenthJuzOnly) assertEquals("5,831 reviewed body runs and two openings", 5855, hindiTouches);
-        // The reviewed nine row deltas add four local targets; the 12 continued
-        // lexical runs have their own exact-source tap/hold tests.
+        if (twelfthJuzOnly) assertEquals("Linked Hindi words in the twelfth juz", 5949, hindiTouches);
+        if (thirteenthJuzOnly) assertEquals("5,856 reviewed body runs and two openings", 5880, hindiTouches);
+        // The published local total includes both openings; the 12 continued
+        // lexical runs retain their own exact-source tap/hold tests.
         if (fourteenthJuzOnly) assertEquals("Para 14 local Hindi targets, including both openings",
-                5683, hindiTouches);
+                5698, hindiTouches);
         // Nine repeated-verb runs navigate to their previous-ayah word and have
         // separate tap/hold expectations; this count covers only local owners.
-        if (sixteenthJuzOnly) assertEquals("5,879 reviewed local body runs and two openings in the sixteenth juz", 5903, hindiTouches);
-        // The fresh Para 17 count includes 2,530 Al-Anbiya body runs, 2,601
+        if (sixteenthJuzOnly) assertEquals("5,899 reviewed local body runs and two openings in the sixteenth juz", 5923, hindiTouches);
+        // The published Para 17 count includes 2,548 Al-Anbiya body runs, 2,605
         // Al-Hajj body runs and two twelve-run opening Bismillahs.
         if (seventeenthJuzOnly) assertEquals("Every reviewed Hindi target in Para 17, including both openings",
-                5155, hindiTouches);
+                5177, hindiTouches);
         // The two Hindi words in the continued verb at 23:20 navigate to 23:19
         // and have separate tap/hold checks; these are all local Hindi targets.
-        if (eighteenthJuzOnly) assertEquals("5,463 local body targets and three openings in the eighteenth juz",
-                5499, hindiTouches);
-        // Final Para 19 reconciliation: 5,656 local body lexical targets plus
+        if (eighteenthJuzOnly) assertEquals("5,489 local body targets and three openings in the eighteenth juz",
+                5525, hindiTouches);
+        // Published Para 19 wording: 5,697 local body lexical targets plus
         // two twelve-target openings. Eight continued lexical targets and the
         // six supplied remembering words retain separate exact gesture tests.
-        if (nineteenthJuzOnly) assertEquals("5,656 local body targets and two openings in Para 19",
-                5680, hindiTouches);
+        if (nineteenthJuzOnly) assertEquals("5,697 local body targets and two openings in Para 19",
+                5721, hindiTouches);
         // Edition 1.3.101. Counts include linked opening runs. Supplied text
         // and links to an earlier ayah have separate gesture expectations.
         if (twentiethJuzOnly) assertEquals("Para 20 Hindi targets", 5409, hindiTouches);
