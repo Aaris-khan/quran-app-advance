@@ -132,6 +132,7 @@ public final class DownloadUiTest {
         assertNull(toolbar.findViewWithTag("download-ring"));
         assertFalse(ring.isAttachedToWindow());
         assertFalse(((android.graphics.drawable.Animatable)ring.getIndeterminateDrawable()).isRunning());
+        assertFalse("Pause removes the pending frame", (Boolean)field(ring.getIndeterminateDrawable(),"framePending"));
         assertTrue(toolbar.getContentDescription().toString().contains("Paused"));
         assertEquals(32_768,app.wordAudio.partialFile(1).length());
         assertTrue(action.performClick());await(()->app.audioDownloads.snapshot().phase==DownloadProgress.Phase.COMPLETE,15);pump(200);
@@ -229,6 +230,8 @@ public final class DownloadUiTest {
         invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(150);
         assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"recitationSpinner",true);
         assertSpinner(activity,"wordAudioSpinner",true);
+        pumpFrames(240);
+        assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"wordAudioSpinner",true);
         assertEquals(View.GONE,((View)field(activity,"operationDownloadProgress")).getVisibility());
         assertEquals(View.GONE,((View)field(activity,"wordAudioDownloadProgress")).getVisibility());
         set(app.audioDownloads,"snapshot",checking.phase(DownloadProgress.Phase.FAILED,"Offline"));busy.set(false);
