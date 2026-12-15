@@ -1,0 +1,52 @@
+name: Publish verified Aaris Quran 0.5.2 APK
+"on":
+  push:
+    branches: [delivery/apk-052-6968dea8]
+    paths: [.github/workflows/publish-existing-apk.yml]
+
+permissions: {}
+concurrency:
+  group: publish-aaris-052-6968dea8
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.ref == 'refs/heads/delivery/apk-052-6968dea8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch and verify the already-signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --max-time 180 \
+            'https://raw.githubusercontent.com/sundamunda299-rok/quran-app-advance/0d6fee26db1824d0c58b05c4c05b41efab3e856c/delivery/Aaris-Quran-0.5.2.apk' -o Aaris-Quran-0.5.2.apk
+          printf '%s  %s\n' 'f57c0524eda155a8e4042d8a3433b8dca553f114212c3f32aab20df89b3fcadc' 'Aaris-Quran-0.5.2.apk' > Aaris-Quran-0.5.2.sha256
+          sha256sum --check Aaris-Quran-0.5.2.sha256
+          unzip -p Aaris-Quran-0.5.2.apk META-INF/version-control-info.textproto | grep -F 'revision: "6968dea80b92f5bf1268e6293823f977ca7ec486"'
+      - name: Publish the signed APK and SHA-256 for the merged source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: sundamunda299-rok/quran-app-advance
+          TAG: v0.5.2-6968dea8
+          SOURCE: 6968dea80b92f5bf1268e6293823f977ca7ec486
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$SOURCE" --jq .sha)" = "$SOURCE"
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag already exists. No changes made."
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE" --prerelease --latest=false \
+            --title 'Aaris Quran 0.5.2 — Signed APK' \
+            --notes 'This signed build for Android 8.0 and later improves voice search, recitation following, audio download recovery and backup validation.
+
+          Package `com.aaris.quran`, version code 8. Built from 6968dea80b92f5bf1268e6293823f977ca7ec486.
+
+          SHA-256 `f57c0524eda155a8e4042d8a3433b8dca553f114212c3f32aab20df89b3fcadc`' \
+            Aaris-Quran-0.5.2.apk Aaris-Quran-0.5.2.sha256
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[].url'
