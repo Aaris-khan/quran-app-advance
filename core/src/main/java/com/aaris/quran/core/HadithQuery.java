@@ -2,6 +2,7 @@ package com.aaris.quran.core;
 
 import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Collection intent and edition-aware reference lookup, independent of UI and SQLite. */
@@ -13,8 +14,13 @@ public final class HadithQuery {
     private static final Pattern NUMERIC_FOOTNOTE=Pattern.compile("\\[[0-9]+\\]");
     private static final Set<String> NUMBER_LABELS=new HashSet<>(Arrays.asList(
         "no","num","number","नं","नंबर","नम्बर","رقم","نمبر"));
+    private static final String HADITH="(?:hadith|hadees|hadeeth|हदीस|हदीथ|حديث|حدیث)";
     private static final Pattern REFERENCE_PREFIX=Pattern.compile(
-        "^(?:(?:hadith|hadees|hadeeth|हदीस|हदीथ|حديث|حدیث)\\s+)?(?:(?:"+String.join("|",NUMBER_LABELS)+")\\s+)?");
+        "^(?:"+HADITH+"\\s+)?(?:(?:"+String.join("|",NUMBER_LABELS)+")\\s+)?");
+    private static final Pattern HAS_LABEL=Pattern.compile(" "+HADITH+" ");
+    private static final Pattern SPOKEN_REFERENCE=Pattern.compile(
+        "^([\\p{L}\\p{M}]+(?:[ ’'-][\\p{L}\\p{M}]+){0,7}?) (?:(?:ki|की|كي) )?"+HADITH
+        +" (?:(?:number|num\\.?|no\\.|नं\\.?|नंबर|नम्बर|رقم|نمبر) )?(.+)$");
     static {
         aliases("bukhari","sahih al bukhari","sahih bukhari","sahi bukhari","bukhari",
             "صحيح البخاري","صحيح بخاري","صحیح بخاری","البخاري","بخاري",
@@ -33,6 +39,31 @@ public final class HadithQuery {
         aliases("ahmad","musnad ahmad","musnad ahmed","ahmad","مسند احمد","مسند أحمد","मुस्नद अहमद");
         aliases("darimi","sunan ad darimi","sunan darimi","darimi","سنن الدارمي","الدارمي","سنن دارمی","दारिमी");
     }
+    // Precompute title-only forms once per immutable pack. Keep individual
+    // entries even when two titles collapse to the same spelling key so a
+    // cross-collection tie still abstains. No user's query enters this index.
+    private static final class Title {
+        final String alias,id,prefix,suffix,key;
+        Title(String alias,String id){
+            this.alias=alias;this.id=id;prefix=alias+" ";suffix=" "+alias;key=titleKey(alias);
+        }
+    }
+    public static final class Titles {
+        private final Map<String,String> exact;
+        private final List<Title> entries;
+        public Titles(Map<String,String> installed){
+            Map<String,String> all=new LinkedHashMap<>(ALIASES);
+            for(Map.Entry<String,String> entry:installed.entrySet())
+                all.put(TextMatch.normalize(entry.getKey()),entry.getValue());
+            List<Title> names=new ArrayList<>(all.size());
+            for(Map.Entry<String,String> entry:all.entrySet())
+                if(!entry.getKey().isEmpty())names.add(new Title(entry.getKey(),entry.getValue()));
+            exact=Collections.unmodifiableMap(all);
+            entries=Collections.unmodifiableList(names);
+        }
+        public HadithQuery parse(String value){return HadithQuery.parse(value,this);}
+    }
+    private static final Titles BUILTIN=new Titles(Collections.emptyMap());
     public final String raw,collectionId,text,number;
     public final boolean corrected,sahihCollections,invalidReference;
     private HadithQuery(String raw,String collection,String text,String number){
@@ -46,25 +77,28 @@ public final class HadithQuery {
         ALIASES.put(TextMatch.normalize(id),id);
         for(String name:names)ALIASES.put(TextMatch.normalize(name),id);
     }
-    public static HadithQuery parse(String value){return parse(value,Collections.emptyMap());}
+    public static HadithQuery parse(String value){return BUILTIN.parse(value);}
     /** Installed names supplement known multilingual aliases, so new packs remain searchable. */
     public static HadithQuery parse(String value,Map<String,String> installedAliases){
+        return (installedAliases.isEmpty()?BUILTIN:new Titles(installedAliases)).parse(value);
+    }
+    private static HadithQuery parse(String value,Titles titles){
         String raw=value==null?"":value.trim();if(raw.length()>2&&(raw.charAt(0)=='h'||raw.charAt(0)=='H')&&raw.charAt(1)==':')raw="H:"+raw.substring(2);String query=TextMatch.normalize(raw);
         // Keyboard input often joins the title and number: Bukhari556 / बुखारी५५६.
         query=query.replaceAll("(?<=[\\p{L}\\p{M}])(?=[0-9])", " ");
-        Map<String,String> aliases=new LinkedHashMap<>(ALIASES);
-        for(Map.Entry<String,String> entry:installedAliases.entrySet())
-            aliases.put(TextMatch.normalize(entry.getKey()),entry.getValue());
+        if(raw.length()<=256&&HAS_LABEL.matcher(query).find()){
+            HadithQuery spoken=spokenReference(raw,titles.exact);
+            if(spoken!=null)return spoken;
+        }
         String best=null,id=null;
-        for(Map.Entry<String,String> entry:aliases.entrySet()){
-            String alias=entry.getKey();if(alias.isEmpty())continue;
-            boolean prefix=query.startsWith(alias+" ");
-            String remainder=prefix?query.substring(alias.length()).trim():"";
-            boolean ambiguousProsePrefix=prefix&&AMBIGUOUS_PREFIX_COLLECTIONS.contains(entry.getValue())&&
-                alias.indexOf(' ')<0&&reference(remainder)==null;
+        for(Title entry:titles.entries){
+            String alias=entry.alias;
+            boolean prefix=query.startsWith(entry.prefix);
+            boolean ambiguousProsePrefix=prefix&&AMBIGUOUS_PREFIX_COLLECTIONS.contains(entry.id)&&
+                alias.indexOf(' ')<0&&reference(query.substring(entry.prefix.length()))==null;
             if(query.equals(alias)||prefix&&!ambiguousProsePrefix||
-                query.endsWith(" "+alias)&&reference(query.substring(0,query.length()-alias.length()).trim())!=null){
-                if(best==null||alias.length()>best.length()){best=alias;id=entry.getValue();}
+                query.endsWith(entry.suffix)&&reference(query.substring(0,query.length()-entry.suffix.length()))!=null){
+                if(best==null||alias.length()>best.length()){best=alias;id=entry.id;}
             }
         }
         if(best!=null)query=query.equals(best)?"":query.startsWith(best+" ")?
@@ -76,19 +110,20 @@ public final class HadithQuery {
             // A narrator's name inside Arabic prose must not silently become a book filter.
             int bestDistance=Integer.MAX_VALUE,bestLength=0;String fuzzyId=null,remainder=null;boolean ambiguous=false;
             for(int n=1;n<=Math.min(MAX_FUZZY_TITLE_WORDS,words.length);n++)for(boolean prefix:new boolean[]{true,false}){
-                if(words.length-n>MAX_REFERENCE_WORDS)continue;
+                if(words.length-n>MAX_REFERENCE_WORDS||!prefix&&n==words.length)continue;
                 String label=String.join(" ",Arrays.copyOfRange(words,prefix?0:words.length-n,prefix?n:words.length));
                 String rest=String.join(" ",Arrays.copyOfRange(words,prefix?n:0,prefix?words.length:words.length-n));
                 if(!rest.isEmpty()&&reference(rest)==null)continue;
                 String key=titleKey(label);if(key.length()<4)continue;
                 int limit=key.length()>=8?2:1;
-                for(Map.Entry<String,String> entry:aliases.entrySet()){
-                    String target=titleKey(entry.getKey());
+                for(Title entry:titles.entries){
+                    String target=entry.key;
+                    if(Math.abs(key.length()-target.length())>limit)continue;
                     int distance=TextMatch.distance(key,target,limit);
                     if(distance>limit||distance>Math.max(key.length(),target.length())*.25)continue;
                     if(distance<bestDistance||distance==bestDistance&&n>bestLength){
-                        bestDistance=distance;bestLength=n;fuzzyId=entry.getValue();remainder=rest;ambiguous=false;
-                    }else if(distance==bestDistance&&n==bestLength&&!entry.getValue().equals(fuzzyId))ambiguous=true;
+                        bestDistance=distance;bestLength=n;fuzzyId=entry.id;remainder=rest;ambiguous=false;
+                    }else if(distance==bestDistance&&n==bestLength&&!entry.id.equals(fuzzyId))ambiguous=true;
                 }
             }
             if(fuzzyId!=null&&!ambiguous){id=fuzzyId;query=remainder;corrected=true;}
@@ -110,6 +145,24 @@ public final class HadithQuery {
             ||query.isEmpty()&&NUMERIC_FOOTNOTE.matcher(numericSource).find();
         if(invalid)number=null;
         return new HadithQuery(raw,id,number==null?query:"",number,corrected,sahih,invalid);
+    }
+    // The title must match an installed or known alias exactly and the Hadith
+    // label is mandatory. Never pick numbers from ordinary prose or fuzzy titles.
+    private static HadithQuery spokenReference(String raw,Map<String,String> aliases){
+        String request=ReferenceSpeech.stripCommand(ReferenceSpeech.undecorate(ReferenceSpeech.normalize(raw)));
+        Matcher match=SPOKEN_REFERENCE.matcher(request);
+        if(!match.matches())return null;
+        String collection=aliases.get(TextMatch.normalize(match.group(1)));
+        if(collection==null)return null;
+        String value=match.group(2);
+        int cardinal=ReferenceSpeech.spokenCardinal(value);
+        if(cardinal>0)return new HadithQuery(raw,collection,"",Integer.toString(cardinal));
+        // A polite wrapper may surround an ordinary edition number, e.g. 556a.
+        // Only the original source can certify its signs, separators and suffix.
+        if(!value.matches("[0-9]{1,8}[a-z]?|[0-9](?: [0-9]){1,7}"))return null;
+        String digits=reference(value);
+        return digits!=null&&sameNumberSource(numericSource(raw),digits)
+                ?new HadithQuery(raw,collection,"",digits):null;
     }
     /**
      * A fuzzy book label has at most five words. The reference grammar can consume at

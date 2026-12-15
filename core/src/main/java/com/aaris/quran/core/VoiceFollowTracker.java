@@ -105,6 +105,11 @@ public final class VoiceFollowTracker {
     private static final class Prepared {
         final SourceText source;
         final String[] keys, withAlif;
+        boolean containsWord(String key) {
+            for (int i = 0; i < keys.length; i++)
+                if (key.equals(keys[i]) || key.equals(withAlif[i])) return true;
+            return false;
+        }
         Prepared(String original) {
             source = new SourceText(original);
             int count = source.tokens.size();
@@ -352,6 +357,14 @@ public final class VoiceFollowTracker {
                 if (whole != null && (best == null || compareEvidence(whole, best) < 0)) best = whole;
             }
             Candidate candidate = null;
+            // An untruncated primary may have lost its spaces or used ordinary
+            // alif. A partial span with fewer than two literal words is useful
+            // only inside the current source. A move needs the entire next ayah.
+            if ((current || next) && ordinal >= 0 && !words.isEmpty() && (best == null || best.exact < 2)) {
+                Match opening = localPassage(prepared, words, ayah, current);
+                if (opening != null && (best == null || compareEvidence(opening, best) <= 0))
+                    candidate = new Candidate(ayah.id, ayah.ordinal, opening, false, Collections.emptyList(), null, true);
+            }
             // A two-word primary opening can use the ordinary spelling of
             // one printed small alif (مالك يوم). Keep the true exact count.
             if ((current || next) && ordinal >= 0 && words.size() == 2 && best != null
@@ -1099,9 +1112,20 @@ public final class VoiceFollowTracker {
         }
 
         public void consider(Map<String, Candidate> candidates, String id, int ordinal, String original) {
-            if (Thread.currentThread().isInterrupted() || !evaluated.add(id)) return;
+            consider(candidates, id, ordinal, original, null);
+        }
+
+        /** Only the explicitly open Hadith may use joined primary text without two literal tokens. */
+        public boolean considerCurrentHadith(Map<String, Candidate> candidates, String id, String original,
+                                             VoiceTranscript.Update update) {
+            return consider(candidates, id, -1, original, wholePrimaryTokens(update));
+        }
+
+        private boolean consider(Map<String, Candidate> candidates, String id, int ordinal, String original,
+                                 List<String> currentPrimary) {
+            if (Thread.currentThread().isInterrupted() || !evaluated.add(id)) return false;
             Candidate previous = candidates.get(id);
-            if (previous == null && candidates.size() >= MAX_CANDIDATES) return;
+            if (previous == null && candidates.size() >= MAX_CANDIDATES) return false;
             Prepared source = new Prepared(original);
             Match best = previous == null ? null : previous.match;
             int preferred = preferredCodePointFor(id);
@@ -1109,8 +1133,16 @@ public final class VoiceFollowTracker {
                 Match match = align(source, query, preferred);
                 if (match != null && (best == null || compareEvidence(match, best) < 0)) best = match;
             }
+            if (currentPrimary != null && (best == null || best.exact < 2)) {
+                Match current = localPassage(source, currentPrimary, null, true);
+                if (current != null && (best == null || compareEvidence(current, best) <= 0)) {
+                    candidates.put(id, new Candidate(id, ordinal, current, false, Collections.emptyList(), null, true));
+                    return true;
+                }
+            }
             if (best != null && (previous == null || best != previous.match))
                 candidates.put(id, new Candidate(id, ordinal, best));
+            return false;
         }
     }
 
@@ -1148,13 +1180,19 @@ public final class VoiceFollowTracker {
         int m = query.size(), n = source.tokens.size();
         if (m == 0 || n == 0 || n > MAX_SOURCE_TOKENS) return null;
         String[] keys = prepared.keys;
+        // Require a complete witness for a possible joined negative in every
+        // candidate. A neighbor lacking the verb must not win on the shared tail
+        // alone (7:19–20). A word already in this source can still match literally.
+        for (String word : query)
+            if (WordSpacing.possibleJoinedNegative(word) && !prepared.containsWord(word))
+                return passageMatch(prepared, query);
         // A valid path must end on the final spoken word. Most nearby ayahs
         // cannot supply it, so reject them before allocating a trace or filling
         // the preceding rows. Keep the exact same spelling and polarity tests.
         String finalWord = query.get(m - 1);
         int lastPossible = n;
         while (lastPossible > 0 && matchKind(finalWord, prepared, lastPossible - 1) == 0) lastPossible--;
-        if (lastPossible == 0) return null;
+        if (lastPossible == 0) return passageMatch(prepared, query);
 
         // Only two rows of scores are live. The low two bits of each trace
         // byte encode direction and the next two encode the diagonal evidence.
@@ -1213,7 +1251,49 @@ public final class VoiceFollowTracker {
             if (comparison < 0 || comparison == 0 && preferredCodePoint >= 0
                     && Math.abs((long) match.activeEnd - preferredCodePoint) < Math.abs((long) best.activeEnd - preferredCodePoint)) best = match;
         }
+        if (best == null || best.matched < m || best.exact < 2) {
+            Match full = passageMatch(prepared, query);
+            if (full != null && (best == null || compareEvidence(full, best) < 0)) return full;
+        }
         return best;
+    }
+
+    /** Full source sequence only. No reordered search variant can provide a reading position. */
+    private static Match passageMatch(Prepared prepared, List<String> words) {
+        if (words.size() < 3 || prepared.keys.length < 3) return null;
+        ArabicPassage passage = ArabicPassage.plan(words);
+        if (passage == null) return null;
+        ArabicPassage.Span span = passage.forReading(prepared.keys, prepared.withAlif);
+        return span == null || span.literal < 2 ? null : fromPassage(prepared, words, span);
+    }
+
+    private static Match localPassage(Prepared prepared, List<String> words, Ayah local, boolean current) {
+        ArabicPassage passage = ArabicPassage.plan(words);
+        ArabicPassage.Span span = passage == null ? null : passage.forReading(prepared.keys, prepared.withAlif);
+        if (current && span == null) {
+            ArabicPassage.Span pair = ArabicPassage.openPair(words, prepared.keys, prepared.withAlif);
+            if (pair != null) return fromPassage(prepared, words, pair);
+        }
+        if (span == null) return null;
+        // A confused consonant inside merged text requires a long, uniquely located
+        // phrase with an unaffected whole word. It may only mark the source in view.
+        boolean localFragment = current && (span.anchoredSound
+                || span.spacing && span.sounds == 0 && (span.literal >= 1 || String.join("", words).length() >= 12));
+        if (!localFragment) {
+            if (local == null) return null;
+            if (span.end != prepared.keys.length || span.sounds > 1) return null;
+            if (span.start != 0 && !(local.number == 1 && local.surah != 1 && local.surah != 9
+                    && span.start == BISMILLAH_KEYS.size()
+                    && Arrays.asList(prepared.keys).subList(0, span.start).equals(BISMILLAH_KEYS))) return null;
+            if (span.sounds > 0 && (span.spacing || span.literal == 0)) return null;
+        }
+        return fromPassage(prepared, words, span);
+    }
+
+    private static Match fromPassage(Prepared prepared, List<String> words, ArabicPassage.Span span) {
+        int count = span.end - span.start;
+        return new Match(prepared.source, span.start, span.end - 1, count, span.literal,
+                count, Math.min(count, 6), true, words.size());
     }
 
     private static final Set<String> INTERRUPTIONS = new HashSet<>(Arrays.asList("قال", "فقال", "يعني", "حدثنا", "اخبرنا"));

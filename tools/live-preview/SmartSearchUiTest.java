@@ -203,7 +203,9 @@ public final class SmartSearchUiTest {
             MainActivity activity=host.get();
             for(String value:new String[]{"(2:255)","Quran 2:255.","2:255!","मुझे कुरान में सूरह दो आयत दो सौ पचपन बताओ",
                     "mujhe surah 2 ki ayat 255 dikhao","surah two verse two hundred and fifty-five",
-                    "mujhe surah do ki ayat do sau pachpan dikhao","سورہ نمبر دو آیت دو سو پچپن"}){
+                    "mujhe surah do ki ayat do sau pachpan dikhao","سورہ نمبر دو آیت دو سو پچپن",
+                    "मुझे सूरह दो की २५५वीं आयत दिखाओ","surah do ki do sau pachpan ayat",
+                    "surah do ki do sau pachpanvi ayat","سورہ دو کی دو سو پچپنویں آیت"}){
                 EditText query=search(activity);query.setText(value);pump(180);
                 await(()->hasAyah(activity,"Q:2:255")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,15);
                 assertEquals("Reference cleanup is a retrieval shadow, not an input rewrite",value,query.getText().toString());
@@ -229,6 +231,34 @@ public final class SmartSearchUiTest {
             View root=(View)field(activity,"root");
             assertNotNull(findText(root,"QURAN · "+first.match.band+" APPROXIMATE MATCH · 4 / 4 words"));
             assertNotNull(findText(root,app.content.ayah(first.ayah.id).arabic));
+        }
+    }
+
+    @Test public void joinedAndReorderedQueriesKeepTheirSourceAndApproximateLabels() throws Exception {
+        app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText query=search(activity);
+            String ayah="المستقيم اهدناالصراط";
+            query.setText(ayah);pump(180);
+            await(()->hasAyah(activity,"Q:1:6")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,30);
+            assertEquals(ayah,query.getText().toString());
+            SearchEngine.Result first=(SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0);
+            assertEquals("Q:1:6",first.ayah.id);
+            assertNotNull(findText((View)field(activity,"root"),"QURAN · "+first.match.band+" APPROXIMATE MATCH · 3 / 3 words"));
+            assertNotNull(findText((View)field(activity,"root"),app.content.ayah(first.ayah.id).arabic));
+            for(String[] example:new String[][]{{"بالنيات انماالاعمال","bukhari","1"," APPROXIMATE MATCH"},
+                    {"انماالاعمالبالنياث","bukhari","1"," PRONUNCIATION MATCH"},
+                    {"ابيتالب قال نحاني","muslim","3876"," PRONUNCIATION MATCH"}}){
+                String typed=example[0];
+                query.setText(typed);pump(180);
+                await(()->typed.equals(field(activity,"renderedSearchQuery"))&&!((List<?>)field(activity,"hadithHits")).isEmpty()
+                        &&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,30);
+                HadithStore.Hit hit=(HadithStore.Hit)((List<?>)field(activity,"hadithHits")).get(0);
+                assertEquals(typed,query.getText().toString());
+                assertEquals(example[1],hit.record.collectionId);assertEquals(example[2],hit.record.number);
+                assertFalse(hit.match.phrase||hit.match.verifiedSpacing||hit.reference);
+                assertNotNull(findText((View)field(activity,"root"),"HADITH · "+hit.match.band+example[3]));
+            }
         }
     }
 

@@ -554,10 +554,16 @@ public final class PersistentVoiceController implements AutoCloseable {
             if (softVoice && !inputUnsupported && !basicRequest && inputFactory != null) {
                 try {
                     input = inputFactory.create();
+                } catch (SecurityException denied) {
+                    throw denied;
+                } catch (java.io.IOException | RuntimeException unavailable) {
+                    // A pipe allocation failure is local to the optional input. The
+                    // recognizer and its original, unmodified intent are still usable.
+                    inputUnsupported = true;
+                }
+                if (input != null) {
                     requestUsedBoost = true;
                     input.attach(intent);
-                } catch (java.io.IOException unavailable) {
-                    inputUnsupported = true;
                 }
             }
             recognizer.startListening(intent);
@@ -795,18 +801,22 @@ public final class PersistentVoiceController implements AutoCloseable {
         private boolean receivedSegment;
         SessionListener(long epoch, long request) { this.epoch = epoch; this.request = request; }
 
+        // Registration precedes asynchronous model discovery. A listener may
+        // already exist even though no audio request has been started yet.
+        private boolean liveRequest() { return listeningStarted && accepts(epoch, request); }
+
         @Override public void onReadyForSpeech(Bundle params) {
-            if (!accepts(epoch, request)) return;
+            if (!liveRequest()) return;
             providerReady(epoch, request);
             if (!speechObserved && resultWatchdog == null) changeState(State.LISTENING, "Listening · " + providerLabel());
         }
         @Override public void onBeginningOfSpeech() {
-            if (!accepts(epoch, request)) return;
+            if (!liveRequest()) return;
             observeSpeech(epoch, request, false);
             if (resultWatchdog == null) changeState(State.HEARING, "Hearing you · " + providerLabel());
         }
         @Override public void onRmsChanged(float rmsdB) {
-            if (!accepts(epoch, request) || requestUsedBoost) return;
+            if (!liveRequest() || requestUsedBoost || resultWatchdog != null) return;
             long time = now();
             if (time - lastLevelAt < 80) return;
             lastLevelAt = time;
@@ -814,7 +824,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         }
         @Override public void onBufferReceived(byte[] buffer) { /* Audio is neither stored nor exposed. */ }
         @Override public void onEndOfSpeech() {
-            if (!accepts(epoch, request)) return;
+            if (!liveRequest()) return;
             closeInput();
             awaitFinalResult(epoch, request, "Finishing this phrase… Microphone stays on");
         }
@@ -822,7 +832,7 @@ public final class PersistentVoiceController implements AutoCloseable {
             handleError(epoch, request, error);
         }
         @Override public void onResults(Bundle results) {
-            if (!accepts(epoch, request)) return;
+            if (!liveRequest()) return;
             finishResults(publish(epoch, request, results, true) || receivedSegment);
         }
         private void finishResults(boolean recognized) {
@@ -831,19 +841,20 @@ public final class PersistentVoiceController implements AutoCloseable {
                     recognized ? "Still on · Ready for your next phrase" : "No words recognized. Check the voice language.");
         }
         @Override public void onPartialResults(Bundle partialResults) {
-            if (!accepts(epoch, request)) return;
+            if (!liveRequest()) return;
             if (publish(epoch, request, partialResults, false) && accepts(epoch, request)
                     && resultWatchdog == null) changeState(State.HEARING, "Hearing you · " + providerLabel());
         }
         @Override public void onEvent(int eventType, Bundle params) { }
         @Override public void onSegmentResults(Bundle segmentResults) {
-            if (!accepts(epoch, request)) return;
+            if (!liveRequest()) return;
             if (!publish(epoch, request, segmentResults, true) || !accepts(epoch, request)) return;
             receivedSegment = true;
             currentUtterance = ++utteranceSequence;
-            if (!stopRequested) {
-                // A valid continuing segment completes its preceding endpoint.
-                // When we requested stop, only the terminal callback ends the grace.
+            if (!stopRequested && (!requestUsedBoost || input != null)) {
+                // A segment can continue while the provider owns a live mic. After
+                // external-input EOF it cannot reopen the pipe. Keep the original
+                // final deadline until the terminal callback or standard-mic retry.
                 removeResultWatchdog();
                 removeProgressWatchdog();
                 speechObserved = false;
@@ -852,12 +863,16 @@ public final class PersistentVoiceController implements AutoCloseable {
         }
         @Override public void onEndOfSegmentedSession() {
             // An empty segmented endpoint needs the same loop protection as empty onResults.
-            finishResults(receivedSegment);
+            if (liveRequest()) finishResults(receivedSegment);
         }
         @Override public void onLanguageDetection(Bundle results) {
-            if (!accepts(epoch, request) || results == null || Build.VERSION.SDK_INT < 34) return;
-            String detected = results.getString(SpeechRecognizer.DETECTED_LANGUAGE);
-            if (detected != null && !detected.isEmpty()) detectedLanguage = detected;
+            if (!liveRequest() || results == null || Build.VERSION.SDK_INT < 34) return;
+            try {
+                String detected = results.getString(SpeechRecognizer.DETECTED_LANGUAGE);
+                if (detected != null && !detected.isEmpty()) detectedLanguage = detected;
+            } catch (RuntimeException ignored) {
+                // Optional provider metadata must not interrupt a live phrase.
+            }
         }
     }
 

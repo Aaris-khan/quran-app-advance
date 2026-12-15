@@ -7,6 +7,54 @@ import java.util.*;
 /** Small engineering regression set, not a scholarly relevance benchmark or phone benchmark. */
 public final class CorpusChecks {
     private static String decode(String s){return new String(Base64.getDecoder().decode(s),StandardCharsets.UTF_8);}
+    /** Independently enumerate four-word positions, including those that cross an ayah.
+     * The reader returns the ending ayah and must abstain on every repeated position.
+     */
+    private static void checkRecitationWindows(List<SearchEngine.Document> documents,SearchEngine engine){
+        Map<List<String>,String> positions=new HashMap<>();
+        List<String> words=new ArrayList<>(4),expanded=new ArrayList<>(4);
+        List<Ayah> origins=new ArrayList<>(4);
+        for(SearchEngine.Document document:documents){
+            Ayah ayah=document.ayah;
+            if(ayah.number==1){words.clear();expanded.clear();origins.clear();}
+            List<String> plain=Arabic.tokens(Arabic.tolerant(ayah.arabic));
+            List<String> full=Arabic.tokens(Arabic.tolerant(ayah.arabic.replace('\u0670','ا')));
+            for(int i=0;i<plain.size();i++){
+                words.add(plain.get(i));origins.add(ayah);
+                expanded.add(full.size()==plain.size()?full.get(i):plain.get(i));
+                if(words.size()!=4)continue;
+                positions.merge(List.copyOf(words),ayah.id,(first,again)->"");
+                // The small alif may also be spoken as a full alif once per
+                // ayah and at most twice per phrase. Include those ties too.
+                for(int j=0;j<4;j++){
+                    String original=words.get(j),alternate=expanded.get(j);
+                    if(original.equals(alternate)||TextMatch.negative(original)||TextMatch.negative(alternate))continue;
+                    words.set(j,alternate);
+                    positions.merge(List.copyOf(words),ayah.id,(first,again)->"");
+                    for(int k=j+1;k<4;k++){
+                        String other=words.get(k),variant=expanded.get(k);
+                        if(origins.get(j)==origins.get(k)||other.equals(variant)
+                                ||TextMatch.negative(other)||TextMatch.negative(variant))continue;
+                        words.set(k,variant);
+                        positions.merge(List.copyOf(words),ayah.id,(first,again)->"");
+                        words.set(k,other);
+                    }
+                    words.set(j,original);
+                }
+                words.remove(0);expanded.remove(0);origins.remove(0);
+            }
+        }
+        int unique=0;
+        for(Map.Entry<List<String>,String> entry:positions.entrySet()){
+            Ayah hit=engine.uniqueRecitation(entry.getKey());
+            if(!entry.getValue().equals(hit==null?"":hit.id))
+                throw new AssertionError("Wrong recitation destination for "+entry.getKey());
+            if(hit!=null)unique++;
+        }
+        if(unique==0||unique==positions.size())throw new AssertionError("Missing unique or repeated source spans");
+        System.out.println("Four-word Arabic phrases verified: "+unique+" unique, "+(positions.size()-unique)+" repeated");
+    }
+
     public static void main(String[] args)throws Exception {
         List<SearchEngine.Document> documents=new ArrayList<>();
         for(String line:Files.readAllLines(Paths.get(args[0]),StandardCharsets.UTF_8)) {
@@ -29,6 +77,7 @@ public final class CorpusChecks {
         if(located==null||!located.id.equals(unique.id)||!located.isReposition())
             throw new AssertionError("Distinctive distant primary did not locate 1:5 across the complete Quran");
         System.out.println("Global recitation lookup: unique location and repeated preface verified");
+        checkRecitationWindows(documents,engine);
         multiAyahPartials(documents,engine,3,5078,5046);
         multiAyahPartials(documents,engine,4,2638,2627);
         multiAyahPartials(documents,engine,5,1570,1570);

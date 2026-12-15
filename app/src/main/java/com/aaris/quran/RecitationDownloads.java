@@ -33,14 +33,12 @@ final class RecitationDownloads {
     // Worker-only marker/cache publication locks. Render hot paths consume the concurrent
     // state sets without acquiring these locks or waiting for disk verification.
     private final Object[] completionLocks=new Object[LOCK_STRIPES];
-    private final Object batchConnectionLock=new Object();
     private final Object playbackConnectionLock=new Object();
     private final Map<String,long[]> completionCache=new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<String> missingCompletions=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<String> verifiedCompletions=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<String> invalidCompletions=java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private volatile boolean cancelled;
-    private HttpURLConnection activeBatchConnection;
+    private volatile AudioTransfer batch=new AudioTransfer();
     private HttpURLConnection activePlaybackConnection;
     volatile boolean busy;
     volatile String progress="";
@@ -73,7 +71,7 @@ final class RecitationDownloads {
     static String valid(String id){return IDS[index(id)];}
     synchronized boolean reserveDownload(){
         if(busy)return false;
-        busy=true;cancelled=false;activeSurah=0;
+        batch=new AudioTransfer();busy=true;activeSurah=0;
         snapshot=new DownloadProgress(DownloadProgress.Phase.CHECKING,"Reciter audio",0,-1,0,0,"ayahs",false,"");
         progress=snapshot.text();return true;
     }
@@ -85,24 +83,26 @@ final class RecitationDownloads {
     DownloadProgress snapshot(){return snapshot;}
     Request lastRequest(){return lastRequest;}
     int activeSurah(){return busy?activeSurah:0;}
-    void cancelDownload(){
-        synchronized(this){if(!busy)return;cancelled=true;snapshot=snapshot.phase(DownloadProgress.Phase.PAUSING,"");progress=snapshot.text();}
-        HttpURLConnection connection;
-        synchronized(batchConnectionLock){connection=activeBatchConnection;}
-        if(connection!=null)connection.disconnect();
+    synchronized void cancelDownload(){
+        if(!busy||batch.paused())return;
+        snapshot=snapshot.phase(DownloadProgress.Phase.PAUSING,"");progress=snapshot.text();
+        batch.cancel();
     }
     void cancelPlaybackFetch(){
         HttpURLConnection connection;
-        synchronized(playbackConnectionLock){connection=activePlaybackConnection;}
-        if(connection!=null)connection.disconnect();
+        synchronized(playbackConnectionLock){
+            connection=activePlaybackConnection;
+            activePlaybackConnection=null;
+        }
+        AudioTransfer.disconnectAsync(connection);
     }
     synchronized void releaseDownloadReservation(){
         snapshot=snapshot.phase(DownloadProgress.Phase.FAILED,"Download could not start · tap Retry");
-        progress=snapshot.text();busy=false;cancelled=true;
+        progress=snapshot.text();busy=false;batch.cancel();
     }
     private ReentrantLock lockFor(String key){return locks[(key.hashCode()&0x7fffffff)%locks.length];}
     private void checkCancelled(boolean batchDownload)throws InterruptedIOException{
-        if(Thread.currentThread().isInterrupted()||(batchDownload&&cancelled))
+        if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))
             throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
     }
     private void acquireTransferLock(ReentrantLock lock,boolean batchDownload)throws InterruptedIOException{
@@ -279,7 +279,7 @@ final class RecitationDownloads {
                 int followUps=0;
                 while(true){
                     if(Thread.currentThread().isInterrupted())throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
-                    if(batchDownload&&cancelled)throw new InterruptedIOException("Download paused");
+                    if(batchDownload&&batch.paused())throw new InterruptedIOException("Download paused");
                     existing=temporary.isFile()?temporary.length():0L;state=readResumeState(resume);
                     if(existing>0&&state==null){clearPartial(temporary,resume);existing=0;}
                     URL url=new URL("https://cdn.islamic.network/quran/audio/128/"+reciter+"/"+globalNumber+".mp3");
@@ -289,14 +289,10 @@ final class RecitationDownloads {
                         connection.setRequestProperty("Range","bytes="+existing+"-");
                         connection.setRequestProperty("If-Range",state.validator);
                     }
-                    if(batchDownload){
-                        synchronized(batchConnectionLock){
-                            if(cancelled){connection.disconnect();throw new InterruptedIOException("Download paused");}
-                            activeBatchConnection=connection;
-                        }
-                    }else{
+                    if(batchDownload)batch.attach(connection);
+                    else{
                         synchronized(playbackConnectionLock){
-                            if(Thread.currentThread().isInterrupted()){connection.disconnect();throw new InterruptedIOException("Playback cancelled");}
+                            if(Thread.currentThread().isInterrupted()){AudioTransfer.disconnect(connection);throw new InterruptedIOException("Playback cancelled");}
                             activePlaybackConnection=connection;
                         }
                     }
@@ -306,7 +302,7 @@ final class RecitationDownloads {
                         if(existing>0&&response==416&&!restarted){
                             clearPartial(temporary,resume);restarted=true;continue;
                         }
-                        if(response!=200&&response!=206)throw new IOException("Reciter source unavailable ("+response+")");
+                        if(response!=200&&response!=206)throw AudioTransfer.responseFailure(connection,response);
                         if(existing==0&&response==206)throw new IOException("Reciter source returned an unsolicited partial response");
                         boolean append=existing>0&&response==206;
                         long base=append?existing:0L;
@@ -319,7 +315,9 @@ final class RecitationDownloads {
                             throw new IOException("Reciter source changed during resume");
                         }
                         String validator=responseValidator(connection);
-                        if(append&&validator!=null&&!validator.equals(state.validator)){
+                        // A missing or weak response validator cannot establish that
+                        // these bytes belong to the saved recording. Restart cleanly.
+                        if(append&&!state.validator.equals(validator)){
                             clearPartial(temporary,resume);if(!restarted){restarted=true;continue;}
                             throw new IOException("Reciter source changed during resume");
                         }
@@ -338,7 +336,7 @@ final class RecitationDownloads {
                         if(observer!=null)observer.update(DownloadProgress.Phase.DOWNLOADING,base,finalDeclared);
                         try(InputStream in=connection.getInputStream();FileOutputStream out=new FileOutputStream(temporary,append)){
                             byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1){
-                                if(Thread.currentThread().isInterrupted()||(batchDownload&&cancelled))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+                                if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
                                 received+=n;long count=base+received;
                                 if((responseLength>=0&&received>responseLength)||count>MAX_AUDIO_BYTES){
                                     // Discard this malformed response, retaining the verified resume
@@ -364,20 +362,26 @@ final class RecitationDownloads {
                         if(count<512){clearPartial(temporary,resume);throw new IOException("Incomplete audio");}
                         transferComplete=true;break;
                     }finally{
-                        if(batchDownload)synchronized(batchConnectionLock){if(activeBatchConnection==connection)activeBatchConnection=null;}
-                        else synchronized(playbackConnectionLock){if(activePlaybackConnection==connection)activePlaybackConnection=null;}
-                        connection.disconnect();
+                        if(batchDownload)batch.release(connection);
+                        else{
+                            boolean owned;
+                            synchronized(playbackConnectionLock){
+                                owned=activePlaybackConnection==connection;
+                                if(owned)activePlaybackConnection=null;
+                            }
+                            if(owned)AudioTransfer.disconnect(connection);
+                        }
                     }
                 }
             }
             if(!transferComplete)throw new IOException("Incomplete audio");
-            if(Thread.currentThread().isInterrupted()||(batchDownload&&cancelled))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+            if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
             if(observer!=null)observer.update(DownloadProgress.Phase.VERIFYING,temporary.length(),temporary.length());
             try{
                 MediaMetadataRetriever media=new MediaMetadataRetriever();try{media.setDataSource(temporary.getAbsolutePath());String duration=media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(duration==null||Long.parseLong(duration)<=0)throw new IOException("Invalid audio file");}finally{media.release();}
             }catch(Exception invalid){clearPartial(temporary,resume);throw invalid;}
             String sha=ContentStore.hash(temporary);
-            if(Thread.currentThread().isInterrupted()||(batchDownload&&cancelled))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+            if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
             if(target.exists()&&!target.delete())throw new IOException("Could not replace audio");
             if(!temporary.renameTo(target))throw new IOException("Could not install audio");
             if(resume.exists()&&!resume.delete())throw new IOException("Could not clear completed recitation resume state");
@@ -388,10 +392,38 @@ final class RecitationDownloads {
     }
     private void publish(DownloadProgress value,Runnable changed){
         synchronized(this){
-            snapshot=cancelled&&value.inProgress()?value.phase(DownloadProgress.Phase.PAUSING,""):value;
+            snapshot=batch.paused()&&value.inProgress()?value.phase(DownloadProgress.Phase.PAUSING,""):value;
             progress=snapshot.text();
         }
         if(changed!=null)changed.run();
+    }
+    private File downloadAyah(String reciter,Ayah ayah,String title,int saved,int total,Runnable changed)throws Exception{
+        for(int attempt=1;;attempt++){
+            checkCancelled(true);
+            // Each attempt measures only fresh network bytes. obtain releases its
+            // file lock and HTTP connection before the retry delay, so playback
+            // may still fetch the same ayah and the next attempt can reuse it.
+            DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
+            try{
+                return obtain(reciter,ayah,true,(phase,bytes,size)->{
+                    DownloadProgress update=new DownloadProgress(phase,title,bytes,size,saved,total,"ayahs",false,"");
+                    publish(rate.sample(update,System.nanoTime()),changed);
+                });
+            }catch(Exception failure){
+                // Reconcile throttled progress with the actual validator-bound partial.
+                File partial=new File(folder(reciter,ayah.surah),ayah.number+".download");
+                ResumeState state=readResumeState(resumeFile(partial));
+                long kept=state==null?0:partial.length();
+                if(kept>MAX_AUDIO_BYTES||state!=null&&state.total>0&&kept>state.total)kept=0;
+                DownloadProgress retained=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,kept,
+                        state==null?-1:state.total,saved,total,"ayahs",false,"");
+                long delay=failure instanceof IOException&&!batch.paused()
+                        ?AudioTransfer.retryDelay((IOException)failure,attempt,false):-1;
+                if(delay<0){publish(retained,changed);throw failure;}
+                publish(retained.phase(DownloadProgress.Phase.RETRYING,AudioTransfer.retryMessage(attempt)),changed);
+                batch.waitForRetry(delay);
+            }
+        }
     }
     void runReservedDownload(ContentStore content,String reciter,int startSurah,int endSurah,Runnable changed)throws Exception{
         synchronized(this){
@@ -403,38 +435,21 @@ final class RecitationDownloads {
         try{
             if(startSurah<1||endSurah>114||startSurah>endSurah)throw new IOException("Invalid Surah range");
             for(int s=startSurah;s<=endSurah;s++)totalAyahs+=content.surah(s).count;
-            for(int s=startSurah;s<=endSurah&&!cancelled;s++){
+            for(int s=startSurah;s<=endSurah&&!batch.paused();s++){
                 activeSurah=s;
                 JSONObject completed=new JSONObject();int count=content.surah(s).count;
-                for(int a=1;a<=count&&!cancelled;a++){
+                for(int a=1;a<=count&&!batch.paused();a++){
                     final int saved=completedAyahs,total=totalAyahs;
                     final String title=NAMES[index(reciter)]+" · Surah "+s+" · Ayah "+a;
                     publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,"ayahs",false,""),changed);
                     Ayah ayah=content.ayah("Q:"+s+":"+a);
-                    DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
-                    File file;
-                    try{
-                        file=obtain(reciter,ayah,true,(phase,bytes,size)->{
-                            DownloadProgress update=new DownloadProgress(phase,title,bytes,size,saved,total,"ayahs",false,"");
-                            publish(rate.sample(update,System.nanoTime()),changed);
-                        });
-                    }catch(Exception failure){
-                        // Only a validator-bound partial can be resumed. Reconcile
-                        // the last throttled update with what remains on disk.
-                        File partial=new File(folder(reciter,s),a+".download");
-                        ResumeState state=readResumeState(resumeFile(partial));
-                        long kept=state==null?0:partial.length();
-                        if(kept>MAX_AUDIO_BYTES||state!=null&&state.total>0&&kept>state.total)kept=0;
-                        publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,kept,
-                                state==null?-1:state.total,saved,total,"ayahs",false,""),changed);
-                        throw failure;
-                    }
+                    File file=downloadAyah(reciter,ayah,title,saved,total,changed);
                     completed.put(""+a,file.length());completedAyahs++;
                     // The current ayah has joined the completed count; reset its fraction so it
                     // cannot be counted twice in the batch percentage.
                     publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,0,-1,completedAyahs,totalAyahs,"ayahs",false,""),changed);
                 }
-                if(!cancelled){
+                if(!batch.paused()){
                     File temp=new File(folder(reciter,s),"complete.tmp"),target=new File(folder(reciter,s),"complete.json");
                     publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""),changed);
                     try(FileOutputStream out=new FileOutputStream(temp)){
@@ -448,11 +463,11 @@ final class RecitationDownloads {
                     }
                 }
             }
-            terminal=cancelled?DownloadProgress.Phase.PAUSED:DownloadProgress.Phase.COMPLETE;
+            terminal=batch.paused()?DownloadProgress.Phase.PAUSED:DownloadProgress.Phase.COMPLETE;
         }catch(Exception failure){
             // SocketTimeoutException is also InterruptedIOException. It is a retryable network
             // failure, not proof that the user paused this download.
-            boolean paused=cancelled||Thread.currentThread().isInterrupted();
+            boolean paused=batch.paused()||Thread.currentThread().isInterrupted();
             String message=failure.getMessage();
             terminal=paused?DownloadProgress.Phase.PAUSED:DownloadProgress.Phase.FAILED;
             terminalMessage=paused?"":"Stopped · "+(message==null?"Download failed; tap Retry":message);

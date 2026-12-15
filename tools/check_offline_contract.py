@@ -21,6 +21,11 @@ AUDIO_LOCK=ROOT/"source-vault/quran-audio/on-demand-source-lock.json"
 AUDIO_CATALOG=ASSETS/"quran-audio-word-catalog.json"
 RECITATION_DOWNLOADER=APP_JAVA/"com/aaris/quran/RecitationDownloads.java"
 
+# This helper can only cancel an existing transfer or inspect its retry headers.
+AUDIO_TRANSFER=APP_JAVA/"com/aaris/quran/AudioTransfer.java"
+TRANSFER_IMPORTS={"java.net.HttpURLConnection","java.net.SocketException",
+                  "java.net.SocketTimeoutException","java.net.UnknownHostException"}
+
 NETWORK_IMPORTS=("java.net.","okhttp3.","retrofit2.","io.ktor.client.")
 ALLOWED_BUILD_SCRIPTS={
     "tools/check_offline_contract.py",
@@ -52,6 +57,14 @@ def main():
     offenders=[]
     for path in APP_JAVA.rglob("*.java"):
         text=path.read_text(encoding="utf-8")
+        if path == AUDIO_TRANSFER:
+            imports = re.findall(r"^\s*import\s+(?:static\s+)?([\w.*]+)\s*;", text, re.MULTILINE)
+            for name in imports:
+                if name.startswith(NETWORK_IMPORTS) and name not in TRANSFER_IMPORTS:
+                    offenders.append(f"AudioTransfer may not import {name}")
+            if re.search(r"\b(?:openConnection|openStream|connect|getInputStream|getOutputStream)\s*\(|https?://", text):
+                offenders.append("AudioTransfer must not initiate network requests")
+            continue
         for prefix in NETWORK_IMPORTS:
             if re.search(r"^\s*import\s+"+re.escape(prefix),text,re.MULTILINE):
                 if path.resolve() not in {AUDIO_DOWNLOADER.resolve(),RECITATION_DOWNLOADER.resolve()}:

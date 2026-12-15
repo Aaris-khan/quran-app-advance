@@ -41,6 +41,11 @@ public final class FederatedRank {
                 long coordinateA=coordinate(idA),coordinateB=coordinate(idB);
                 c=Long.compare(coordinateA,coordinateB);if(c!=0)return c;
             }
+        }else{
+            // Keep the store's collection order for equally strong evidence from
+            // the same hypothesis, even after merging with a Quran result page.
+            c=Integer.compare(TextMatch.sourcePriority(idA),TextMatch.sourcePriority(idB));
+            if(c!=0)return c;
         }
         return idA.compareTo(idB);
     }

@@ -12,7 +12,7 @@ final class BackupValidator {
     private static final int MAX_ROWS=100000;
     private static final long MAX_FUTURE_EVENT_SKEW=5*Recall.MINUTE;
     static int validate(JSONObject backup,ContentStore content) throws JSONException {
-        if(backup.getInt("schema")!=1||!"Aaris Quran".equals(backup.getString("app")))fail("Unsupported backup");
+        if(integer(backup,"schema")!=1||!"Aaris Quran".equals(backup.getString("app")))fail("Unsupported backup");
         long now=System.currentTimeMillis();
         Set<String> targets=new HashSet<>();int count=0;
         for(String table:new String[]{"event","bookmark","note","setting","bundle"}) {
@@ -54,7 +54,7 @@ final class BackupValidator {
         return count;
     }
     static Map<String,String> validateBundle(JSONObject bundle,ContentStore content) throws JSONException {
-        if(bundle.getInt("schema")!=1)fail("Unsupported evidence schema");
+        if(integer(bundle,"schema")!=1)fail("Unsupported evidence schema");
         JSONArray records=bundle.getJSONArray("records");
         if(records.length()<1||records.length()>50)fail("Invalid evidence count");
         Map<String,String> snapshot=new LinkedHashMap<>();
@@ -63,7 +63,7 @@ final class BackupValidator {
             Ayah ayah=content.ayah(id);String text=string(record,"arabic",30000,false);
             if(ayah==null||!ayah.arabic.equals(text)||!ayah.sha256.equals(record.getString("sha256"))
                 ||!References.sha256(text).equals(ayah.sha256))fail("Evidence differs from the installed source");
-            if(record.getInt("surah")!=ayah.surah||record.getInt("ayah")!=ayah.number)fail("Citation coordinates differ");
+            if(integer(record,"surah")!=ayah.surah||integer(record,"ayah")!=ayah.number)fail("Citation coordinates differ");
             if(snapshot.put(id,text)!=null)fail("Duplicate evidence citation");
         }
         return snapshot;
@@ -121,10 +121,15 @@ final class BackupValidator {
         if(ids.length()>maximum)fail("Too many ayahs");Set<String> unique=new HashSet<>();
         for(int i=0;i<ids.length();i++){String id=ids.getString(i);if(content.ayah(id)==null||!unique.add(id))fail("Invalid or duplicate ayah");}
     }
-    private static long timestamp(JSONObject row,String key) throws JSONException {
+    // JSONObject.getInt also accepts strings and truncates fractions and large longs.
+    // A schema version or citation must match the original JSON integer exactly.
+    private static long integer(JSONObject row,String key) throws JSONException {
         Object value=row.get(key);
         if(!(value instanceof Long)&&!(value instanceof Integer))fail("Invalid "+key);
-        long at=((Number)value).longValue();
+        return ((Number)value).longValue();
+    }
+    private static long timestamp(JSONObject row,String key) throws JSONException {
+        long at=integer(row,key);
         if(at<0||at>253402300799999L)fail("Invalid timestamp");return at;
     }
     private static String string(JSONObject row,String key,int max,boolean empty) throws JSONException {
