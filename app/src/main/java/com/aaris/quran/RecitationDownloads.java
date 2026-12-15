@@ -315,7 +315,9 @@ final class RecitationDownloads {
                             throw new IOException("Reciter source changed during resume");
                         }
                         String validator=responseValidator(connection);
-                        if(append&&validator!=null&&!validator.equals(state.validator)){
+                        // A missing or weak response validator cannot establish that
+                        // these bytes belong to the saved recording. Restart cleanly.
+                        if(append&&!state.validator.equals(validator)){
                             clearPartial(temporary,resume);if(!restarted){restarted=true;continue;}
                             throw new IOException("Reciter source changed during resume");
                         }

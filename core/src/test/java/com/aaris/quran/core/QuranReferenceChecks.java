@@ -46,10 +46,22 @@ public final class QuranReferenceChecks {
         for (String spoken : new String[]{"सूरह दो की दो सौ पचपन आयत",
                 "मुझे सूरह २ की २५५वीं आयत दिखाओ।", "सूरह दो की 255 वीं आयत",
                 "surah do ki do sau pachpan ayat", "surah 2 ki 255vi ayat",
+                "surah do ki do sau pachpanvi ayat", "mujhe surah do ki do sau pachpanveen ayat dikhao",
+                "سورہ دو کی دو سو پچپنویں آیت", "सूरह दो की दो सौ पचपनवीं आयत",
                 "सूरह Al-Baqara की 255वीं आयत",
                 "سورہ دو کی دو سو پچپن آیت", "سورہ ۲ کی ۲۵۵ ویں آیت"})
             valid(spoken,2,255);
-        for (String malformed : new String[]{"सूरह दो की २८७वीं आयत","सूरह दो की 0वीं आयत",
+        for (String input : new String[]{"surah do ki pehli ayat", "surah Al-Baqara ki pahli ayat",
+                "मुझे सूरह दो की पहली आयत दिखाओ", "سورہ دو کی پہلی آیت"})
+            valid(input,2,1);
+        valid("surah 2 ki doosri ayat",2,2);
+        valid("सूरह दो की तीसरी आयत",2,3);
+        valid("سورہ دو کی چوتھی آیت",2,4);
+        valid("surah do ki panchvi ayat",2,5);
+        for (String malformed : new String[]{"सूरह दो की २८७वीं आयत",
+                "pehli ayat", "surah do ki pehli ayat nahi", "surah do ki -pehli ayat",
+                "surah do ki do sau pehli ayat", "surah do ki do sau pachpanvi ayat mat dikhao",
+                "surah 108 ki chauthi ayat", "surah do ki doosri ya teesri ayat","सूरह दो की 0वीं आयत",
                 "सूरह दो की -255वीं आयत","सूरह दो की 2.55वीं आयत","सूरह दो की 2 55 आयत",
                 "सूरह दो की दो सौ पचपन आयत मत दिखाओ","surah do ki 255 ayat nahi dikhao",
                 "surah do ki 255 ayat or 256", "surah 2 ki 2:55 ayat","सूरह २ की २५५वीं आयत का मतलब"})

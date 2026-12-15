@@ -53,6 +53,10 @@ Use the microphone on the Search screen, or hold it in the reader and choose
 | `مجھے سورہ ۲ آیت ۲۵۵ دکھائیں` | Quran 2:255 |
 | `मुझे सूरह दो की २५५वीं आयत दिखाओ` | Quran 2:255 |
 | `surah do ki do sau pachpan ayat` | Quran 2:255 |
+| `surah do ki pehli ayat` | Quran 2:1 |
+| `सूरह दो की तीसरी आयत` | Quran 2:3 |
+| `surah do ki do sau pachpanvi ayat` | Quran 2:255 |
+| `سورہ دو کی دو سو پچپنویں آیت` | Quran 2:255 |
 | `बुखारी हदीस नं. ५५६` | Bukhari 556 |
 | `बुखारी हदीस नंबर पाँच सौ छप्पन` | Bukhari 556 |
 | `bukhari ki hadees number paanch sau chhappan` | Bukhari 556 |

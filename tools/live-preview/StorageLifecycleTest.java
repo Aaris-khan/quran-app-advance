@@ -118,6 +118,27 @@ public final class StorageLifecycleTest {
         assertEquals("Newer local note",learning.note("Q:1:1"));
     }
 
+    @Test public void backupSchemaAndCitationsMustBeExactIntegers()throws Exception{
+        com.aaris.quran.core.Ayah first=content.ayah("Q:1:1");
+        JSONObject record=new JSONObject().put("citation_id",first.id).put("arabic",first.arabic)
+                .put("sha256",first.sha256).put("surah",1).put("ayah",1);
+        JSONObject bundle=new JSONObject().put("schema",1).put("bundle_id","sample")
+                .put("records",new JSONArray().put(record));
+        JSONObject row=new JSONObject().put("id","sample").put("json",bundle.toString()).put("created",1);
+        JSONObject backup=emptyBackup().put("bundle",new JSONArray().put(row));
+        assertEquals(0,learning.validateBackup(backup,content));
+        for(Object invalid:new Object[]{"1",1.5,4294967297L}){
+            rejects(emptyBackup().put("schema",invalid));
+            for(String field:new String[]{"schema","surah","ayah"}){
+                JSONObject parent=field.equals("schema")?bundle:record;
+                parent.put(field,invalid);
+                row.put("json",bundle.toString());
+                rejects(backup);
+                parent.put(field,1);
+            }
+        }
+    }
+
     private JSONObject emptyBackup()throws JSONException{
         return new JSONObject().put("schema",1).put("app","Aaris Quran")
             .put("event",new JSONArray()).put("bookmark",new JSONArray()).put("note",new JSONArray())

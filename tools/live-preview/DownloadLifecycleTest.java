@@ -708,6 +708,27 @@ public final class DownloadLifecycleTest {
         assertFalse(partial.exists());
     }
 
+    @Test public void unverifiedPartialResponseRestartsWithoutMixingRecordings()throws Exception{
+        byte[] old=reciterFixture(context,1,1),replacement=old.clone();
+        Arrays.fill(replacement,0,4096,(byte)42);
+        saveReciterPrefix(1,old,4096);
+        List<FakeConnection> requests=new ArrayList<>();
+        recitations=new RecitationDownloads(context,url->{
+            FakeConnection c;
+            if(requests.isEmpty()){
+                c=boundedRange(replacement,4096,replacement.length);
+                c.headers.remove("ETag");
+            }else c=new FakeConnection(200,replacement.length,new ByteArrayInputStream(replacement));
+            requests.add(c);return c;
+        });
+        File installed=recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));
+        assertEquals(2,requests.size());
+        assertEquals("bytes=4096-",requests.get(0).getRequestProperty("Range"));
+        assertNull(requests.get(1).getRequestProperty("Range"));
+        assertNull(requests.get(1).getRequestProperty("If-Range"));
+        assertArrayEquals(replacement,Files.readAllBytes(installed.toPath()));
+    }
+
     static byte[] catalogFixture(QuranAudioStore store)throws Exception{
         byte[] index="1\t1\t0\t131072\n".getBytes(StandardCharsets.US_ASCII);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();

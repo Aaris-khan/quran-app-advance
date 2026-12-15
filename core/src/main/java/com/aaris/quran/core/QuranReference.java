@@ -216,8 +216,35 @@ public final class QuranReference {
     private static final Pattern SURAH_WORD = Pattern.compile("^" + SURAH + "$" );
     private static final Pattern AYAH_WORD = Pattern.compile("^" + AYAH + "$" );
     private static final Pattern CHAPTER_LABEL = Pattern.compile("(?:^|[ ,;:/])" + SURAH + "(?=$|[ ,;:/#0-9])");
+    // Speech providers may attach the ordinal ending to a Roman or Urdu number.
+    // Split only the last word before the ayah label. The complete reference grammar
+    // still has to prove the chapter, possessive, cardinal and range.
+    private static final Pattern JOINED_ORDINAL = Pattern.compile(
+        " ([\\p{L}\\p{M}]+)(vi|vin|veen|ويں) " + AYAH + "$");
+    private static final Pattern SIMPLE_ORDINAL = Pattern.compile(
+        " (?:की|ki|كي) ([\\p{L}\\p{M}]+) " + AYAH + "$");
+
     private static String spokenNumbers(String text) {
-        return CHAPTER_LABEL.matcher(text).find() ? mapNumberWords(text) : text;
+        if (!CHAPTER_LABEL.matcher(text).find()) return text;
+        Matcher simple = SIMPLE_ORDINAL.matcher(text);
+        if (simple.find()) {
+            int value = ordinal(simple.group(1));
+            if (value != 0)
+                return mapNumberWords(text.substring(0, simple.start(1))) + value + text.substring(simple.end(1));
+        }
+        Matcher joined = JOINED_ORDINAL.matcher(text);
+        if (joined.find()) text = text.substring(0, joined.start(2)) + " " + text.substring(joined.start(2));
+        return mapNumberWords(text);
+    }
+
+    private static int ordinal(String word) {
+        switch (word) {
+            case "पहली": case "پہلي": case "pehli": case "pahli": case "pehlee": return 1;
+            case "दूसरी": case "دوسري": case "doosri": case "dusri": return 2;
+            case "तीसरी": case "تيسري": case "teesri": case "tisri": return 3;
+            case "चौथी": case "چوتھي": case "chauthi": case "chouthi": return 4;
+            default: return 0;
+        }
     }
 
     private static final QuranReference NONE = new QuranReference(State.NOT_REFERENCE, 0, 0);
