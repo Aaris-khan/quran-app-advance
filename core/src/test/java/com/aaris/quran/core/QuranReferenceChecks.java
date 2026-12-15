@@ -43,6 +43,22 @@ public final class QuranReferenceChecks {
 
     public static int run() {
         checks = 0;
+        for (String spoken : new String[]{"सूरह दो की दो सौ पचपन आयत",
+                "मुझे सूरह २ की २५५वीं आयत दिखाओ।", "सूरह दो की 255 वीं आयत",
+                "surah do ki do sau pachpan ayat", "surah 2 ki 255vi ayat",
+                "सूरह Al-Baqara की 255वीं आयत",
+                "سورہ دو کی دو سو پچپن آیت", "سورہ ۲ کی ۲۵۵ ویں آیت"})
+            valid(spoken,2,255);
+        for (String malformed : new String[]{"सूरह दो की २८७वीं आयत","सूरह दो की 0वीं आयत",
+                "सूरह दो की -255वीं आयत","सूरह दो की 2.55वीं आयत","सूरह दो की 2 55 आयत",
+                "सूरह दो की दो सौ पचपन आयत मत दिखाओ","surah do ki 255 ayat nahi dikhao",
+                "surah do ki 255 ayat or 256", "surah 2 ki 2:55 ayat","सूरह २ की २५५वीं आयत का मतलब"})
+            check(!QuranReference.parse(malformed).isValid(),"Unsafe value-before-label reference: "+malformed);
+        for (String name : new String[]{"मुझे सूरह बकरा की 255वीं आयत दिखाओ", "surah Baqarah ki 255vi ayat",
+                "سورہ بقرہ آیت نمبر دو سو پچپن", "سورہ بقرہ کی ۲۵۵ ویں آیت"}){
+            check(QuranReference.suggestNamedAyah(name).canonical.equals("2:255"),"Explicit preview: "+name);
+            check(!QuranReference.parse(name).isValid(),"An approximate name must remain a suggestion: "+name);
+        }
         for (String[] row : new String[][] {
                 {"फ़ातिहा","1"}, {"सूरह बकरा","2"}, {"Baqarah","2"}, {"سورة البقرة","2"},
                 {"सूरह नंबर दो","2"}, {"००२","2"}, {"यासीन","36"}, {"Rahman","55"},

@@ -50,7 +50,7 @@ final class HadithStore implements AutoCloseable {
     private static final String RECORD_COLUMNS =
         "h.id,h.collection_id,h.book_id,h.chapter_id,h.record_number,h.arabic,h.source_ref";
     private SQLiteDatabase db;
-    private final Map<String,String> collectionAliases=new LinkedHashMap<>();
+    private final HadithQuery.Titles collectionTitles;
     private static final int SPELLING_CACHE_LIMIT=256;
     private final Map<String,List<String>> spellingCache=Collections.synchronizedMap(new LinkedHashMap<String,List<String>>(64,.75f,true){
         @Override protected boolean removeEldestEntry(Map.Entry<String,List<String>> eldest){return size()>SPELLING_CACHE_LIMIT;}
@@ -187,7 +187,9 @@ final class HadithStore implements AutoCloseable {
             }
             db=opened;
             collectionCache=Collections.unmodifiableList(loadCollections());
+            Map<String,String> collectionAliases=new LinkedHashMap<>();
             for(CollectionInfo info:collectionCache){collectionAliases.put(info.id,info.id);collectionAliases.put(info.nameEn,info.id);collectionAliases.put(info.nameAr,info.id);}
+            collectionTitles=new HadithQuery.Titles(collectionAliases);
             cleanupOldPacks(folder,target,marker);
         }catch(Exception invalid){
             db=null;opened.close();throw invalid;
@@ -399,7 +401,7 @@ final class HadithStore implements AutoCloseable {
         // An interrupted/interleaved 400-candidate recall probe must not truncate a later
         // ordinary 1200-candidate request for the same words. A larger completed cache is safe.
         if(cached!=null)return slice(cached,cap,start);
-        HadithQuery intent=probeIntent==null?HadithQuery.parse(raw,collectionAliases):probeIntent;
+        HadithQuery intent=probeIntent==null?collectionTitles.parse(raw):probeIntent;
         if(intent.invalidReference)return new SearchPage(raw,Collections.emptyList(),0,start);
         if(intent.isReference()||intent.raw.startsWith("H:")||intent.isCollectionBrowse())
             return referencePage(intent,cap,start,signal);

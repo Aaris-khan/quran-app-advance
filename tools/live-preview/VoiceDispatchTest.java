@@ -514,6 +514,34 @@ public final class VoiceDispatchTest {
         }
     }
 
+    @Test public void splitSpokenHadithAndNextQuranReferenceKeepTheirOwnSourceAndText() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
+            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(engine);
+            EditText query=(EditText)field(activity,"searchField");
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            provider.triggerOnResults(speech("बुखारी हदीस नंबर पाँच सौ"));pump(300);
+            provider.triggerOnResults(speech("छप्पन"));pump(0);
+            String book="बुखारी हदीस नंबर पाँच सौ छप्पन";
+            assertEquals(book,query.getText().toString());
+            await(()->!queue.isBusy()&&!queue.hasPending()&&book.equals(field(activity,"renderedSearchQuery")),45);
+            List<?> hits=(List<?>)field(activity,"hadithHits");
+            assertFalse(hits.isEmpty());
+            HadithStore.Hit hit=(HadithStore.Hit)hits.get(0);
+            assertEquals("bukhari",hit.record.collectionId);assertEquals("556",hit.record.number);
+            assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());
+            String ayah="मुझे सूरह दो की २५५वीं आयत दिखाओ";
+            pump(300);provider.triggerOnResults(speech(ayah));pump(0);
+            await(()->!queue.isBusy()&&!queue.hasPending()&&firstQuran(activity,"Q:2:255"),45);
+            assertTrue(((List<?>)field(activity,"hadithHits")).isEmpty());
+            assertEquals(ayah,query.getText().toString());
+            assertTrue((Boolean)field(activity,"searching"));
+            assertSame(engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+        }
+    }
+
     @Test public void languageControlDistinguishesAutomaticChoiceFromProviderFallback() throws Exception {
         app.getSharedPreferences("voice_session",0).edit().putBoolean("auto_language",true).commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){

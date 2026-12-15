@@ -291,6 +291,63 @@ final class Glass {
         @Override public void setColorFilter(ColorFilter filter){p.setColorFilter(filter);invalidateSelf();}
         @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
+    /** A visible first frame even when a system spinner would be between animation frames. */
+    static final class DownloadRing extends Drawable implements android.graphics.drawable.Animatable,Runnable {
+        private final ProgressBar owner;
+        private final Paint stroke=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean running,framePending;
+        private int alpha=255;
+
+        DownloadRing(ProgressBar owner){
+            this.owner=owner;
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override public void start(){
+            running=true;
+            if(moving())requestFrame();
+            invalidateSelf();
+        }
+        @Override public void stop(){
+            running=false;
+            if(framePending)owner.removeCallbacks(this);
+            framePending=false;
+        }
+        @Override public boolean isRunning(){return running;}
+        private boolean moving(){
+            return running&&motionEnabled()&&owner.isAttachedToWindow()
+                    &&owner.getWindowVisibility()==View.VISIBLE&&owner.isShown();
+        }
+        private void requestFrame(){
+            // Several visible rings and progress updates can cause extra draws.
+            // Keep one delayed request per ring, even with immediate vsync.
+            if(!framePending)framePending=owner.postDelayed(this,16L);
+        }
+        @Override public void run(){
+            framePending=false;
+            if(moving())invalidateSelf(); // Only another visible draw can request more work.
+        }
+        @Override public void draw(Canvas canvas){
+            Rect bounds=getBounds();
+            float size=Math.min(bounds.width(),bounds.height());
+            if(size<=0)return;
+            float cx=bounds.exactCenterX(),cy=bounds.exactCenterY(),radius=size*.43f;
+            stroke.setStrokeWidth(size*.08f);
+            stroke.setColor(MINT);
+            stroke.setAlpha(alpha/5);
+            canvas.drawCircle(cx,cy,radius,stroke);
+            // Motion conveys activity. Only the measured percentage and linear
+            // bar convey bytes. Reduced effects keeps the same legible static arc.
+            boolean moving=moving();
+            float angle=moving?(SystemClock.uptimeMillis()%1200L)*.3f:0f;
+            stroke.setAlpha(alpha);
+            canvas.drawArc(cx-radius,cy-radius,cx+radius,cy+radius,angle-90f,104f,false,stroke);
+            if(moving)requestFrame();
+        }
+        @Override public void setAlpha(int value){alpha=Math.max(0,Math.min(255,value));invalidateSelf();}
+        @Override public void setColorFilter(ColorFilter filter){stroke.setColorFilter(filter);invalidateSelf();}
+        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+    }
     enum PlaybackState {
         IDLE(""), LOADING("Loading"), PLAYING("Playing"), PAUSED("Paused");
 

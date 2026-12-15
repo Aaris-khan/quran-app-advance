@@ -416,6 +416,124 @@ public final class DownloadLifecycleTest {
         }
     }
 
+    @Test public void slowDisconnectCannotBlockPauseOrDisruptTheNextReservation()throws Exception{
+        byte[] bytes=catalogFixture(store);
+        BlockingBytes body=new BlockingBytes(bytes,4096);
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1),done=new CountDownLatch(1);
+        AtomicReference<Thread> closer=new AtomicReference<>();
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        words=new QuranAudioDownloadManager(store,worker,()->{},url->{
+            FakeConnection c;
+            if(requests.isEmpty())c=new FakeConnection(200,bytes.length,body){
+                @Override public void disconnect(){
+                    closer.set(Thread.currentThread());entered.countDown();
+                    try{release.await(5,TimeUnit.SECONDS);}
+                    catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+                    finally{super.disconnect();done.countDown();}
+                }
+            };
+            else c=boundedRange(bytes,4096,bytes.length);
+            requests.add(c);return c;
+        });
+        words.downloadSurah(1,new Completion());
+        await(()->body.blocked.getCount()==0);
+        try{
+            words.cancel();words.cancel();
+            assertTrue(entered.await(2,TimeUnit.SECONDS));
+            assertNotSame("Disconnect may block, so Pause must never run it inline",Thread.currentThread(),closer.get());
+            assertEquals(1,done.getCount());
+            body.close();
+            await(()->!words.busy());
+            assertEquals(DownloadProgress.Phase.PAUSED,words.snapshot().phase);
+            Completion next=new Completion();words.resume(next);await(()->next.complete.get()||next.error.get());
+            assertTrue(words.progress(),next.complete.get());
+            assertEquals("bytes=4096-",requests.get(1).getRequestProperty("Range"));
+        }finally{release.countDown();assertTrue(done.await(2,TimeUnit.SECONDS));}
+        assertTrue(store.installedSurah(1));assertEquals(DownloadProgress.Phase.COMPLETE,words.snapshot().phase);
+    }
+
+    @Test public void serverCooldownIsBoundedAndPermanentHttpErrorsDoNotSpin()throws Exception{
+        FakeConnection busy=new FakeConnection(429,0,new ByteArrayInputStream(new byte[0]));
+        busy.headers.put("Retry-After","8");
+        assertEquals(8000,AudioTransfer.retryDelay(AudioTransfer.responseFailure(busy,429),1,false));
+        busy.headers.put("Retry-After","9".repeat(80));
+        assertEquals(-1,AudioTransfer.retryDelay(AudioTransfer.responseFailure(busy,503),1,true));
+        busy.headers.put("Retry-After","31");
+        assertEquals(-1,AudioTransfer.retryDelay(AudioTransfer.responseFailure(busy,429),1,false));
+        assertEquals(-1,AudioTransfer.retryDelay(new SocketTimeoutException(),3,false));
+        assertEquals(-1,AudioTransfer.retryDelay(new IOException("Invalid audio"),1,false));
+        catalogFixture(store);List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        words=new QuranAudioDownloadManager(store,worker,()->{},url->{
+            FakeConnection c=new FakeConnection(404,0,new ByteArrayInputStream(new byte[0]));
+            requests.add(c);return c;
+        });
+        Completion result=new Completion();words.downloadSurah(1,result);
+        await(()->result.error.get()||result.complete.get());
+        assertEquals(1,requests.size());assertTrue(result.error.get());
+        assertTrue(words.snapshot().resumable());assertTrue(words.progress().contains("404"));
+    }
+
+    @Test public void pauseInterruptsServerCooldownForBothDownloadTypes()throws Exception{
+        content=new ContentStore(context);catalogFixture(store);
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        QuranAudioDownloadManager.ConnectionFactory factory=url->{
+            FakeConnection c=new FakeConnection(503,0,new ByteArrayInputStream(new byte[0]));
+            c.headers.put("Retry-After","30");requests.add(c);return c;
+        };
+        words=new QuranAudioDownloadManager(store,worker,()->{},factory);
+        words.downloadSurah(1,new Completion());await(()->words.snapshot().phase==DownloadProgress.Phase.RETRYING);
+        words.cancel();worker.submit(()->{}).get(2,TimeUnit.SECONDS);
+        assertEquals(DownloadProgress.Phase.PAUSED,words.snapshot().phase);
+        recitations=new RecitationDownloads(context,factory::open);
+        assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
+        Future<?> task=worker.submit(()->{
+            try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});}
+            catch(InterruptedIOException expected){return null;}
+            throw new AssertionError("A paused server wait cannot complete a transfer");
+        });
+        await(()->recitations.snapshot().phase==DownloadProgress.Phase.RETRYING);
+        recitations.cancelDownload();task.get(2,TimeUnit.SECONDS);
+        assertEquals(DownloadProgress.Phase.PAUSED,recitations.snapshot().phase);
+        assertEquals(2,requests.size());
+    }
+
+    @Test public void reciterTimeoutAutomaticallyResumesOnlyTheValidatedPrefix()throws Exception{
+        content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,7);
+        List<FakeConnection> requests=new CopyOnWriteArrayList<>();
+        AtomicReference<DownloadProgress> retry=new AtomicReference<>();
+        recitations=new RecitationDownloads(context,url->{
+            FakeConnection next;
+            if(requests.isEmpty()){
+                InputStream timed=new InputStream(){
+                    boolean sent;
+                    @Override public int read()throws IOException{throw new SocketTimeoutException();}
+                    @Override public int read(byte[] data,int start,int length)throws IOException{
+                        if(sent)throw new SocketTimeoutException("Timed out after a partial response");
+                        sent=true;System.arraycopy(bytes,0,data,start,4096);return 4096;
+                    }
+                };
+                next=new FakeConnection(200,bytes.length,timed);next.headers.put("ETag","\"stable\"");
+            }else if(requests.size()==1)next=boundedRange(bytes,4096,bytes.length);
+            else next=new FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+            requests.add(next);return next;
+        });
+        assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
+        worker.submit(()->{
+            recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{
+                DownloadProgress state=recitations.snapshot();
+                if(state.phase==DownloadProgress.Phase.RETRYING)retry.set(state);
+            });return null;
+        }).get(15,TimeUnit.SECONDS);
+        assertNotNull(retry.get());assertEquals(4096,retry.get().bytesDone);
+        assertEquals(0,retry.get().bytesPerSecond);
+        assertEquals(8,requests.size());assertEquals("bytes=4096-",requests.get(1).getRequestProperty("Range"));
+        assertEquals("\"stable\"",requests.get(1).getRequestProperty("If-Range"));
+        assertEquals(DownloadProgress.Phase.COMPLETE,recitations.snapshot().phase);
+        assertTrue(recitations.ready("ar.alafasy",1,7));
+        assertArrayEquals(bytes,Files.readAllBytes(new File(context.getFilesDir(),
+                "recitations-v2-coordinate/ar.alafasy/1/1.mp3").toPath()));
+    }
+
     @Test public void reciterResumeInstallsOnlyTheCompleteObjectAndMarksTheWholeSurah()throws Exception{
         content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,7);
         BlockingBytes body=new BlockingBytes(bytes,8192);List<FakeConnection> requests=new CopyOnWriteArrayList<>();

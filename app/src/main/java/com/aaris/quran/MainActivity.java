@@ -2015,12 +2015,19 @@ public final class MainActivity extends Activity {
     private String wordAudioReaderLabel(int surah){
         QuranAudioDownloadManager downloads=app==null?null:app.audioDownloads;
         if(downloads!=null&&downloads.busy()&&downloads.activeSurah()==surah){
+            DownloadProgress state=downloads.snapshot();
+            if(state.phase!=DownloadProgress.Phase.DOWNLOADING)return "Word audio download · "+state.summary();
             int value=downloads.percent();return value>=0?"Word audio download · "+value+"%":"Downloading word audio";
         }
+        if(hasSavedWordTransfer(surah))return "Word audio download · "+downloads.snapshot().summary()+" · Tap for details";
         QuranAudioStore store=app==null?null:app.wordAudio;
         if(store==null)return "Word audio";
         int state=store.installedState(surah);
         return state>0?"Word audio downloaded":state==0?"Download word audio":"Checking word audio";
+    }
+    private boolean hasSavedWordTransfer(int surah){
+        QuranAudioDownloadManager words=app==null?null:app.audioDownloads;
+        return words!=null&&!words.busy()&&words.activeSurah()==surah&&words.snapshot().resumable();
     }
     private void updateWordAudioReaderButton(FrameLayout target,String label){
         if(target==null)return;
@@ -2035,7 +2042,9 @@ public final class MainActivity extends Activity {
             boolean current=words!=null&&words.busy()&&words.activeSurah()==readerSurah;
             DownloadProgress state=current?words.snapshot():DownloadProgress.IDLE;
             int percent=state.phase==DownloadProgress.Phase.DOWNLOADING?words.percent():-1;
-            showDownloadRing(target,state.inProgress()&&percent<0);
+            // Keep the native animation behind the measured percentage. Reuse
+            // the same ring across connection, transfer, retry and verification.
+            showDownloadRing(target,state.inProgress(),42);
             TextView value=target.findViewWithTag("word-download-percent");
             if(percent>=0){
                 if(value==null){
@@ -2044,9 +2053,10 @@ public final class MainActivity extends Activity {
                     value.setGravity(Gravity.CENTER);
                     value.setMaxLines(1);
                     value.setTypeface(Typeface.DEFAULT_BOLD);
-                    value.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                    value.setIncludeFontPadding(false);
+                    value.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
                     value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    target.addView(value,new FrameLayout.LayoutParams(-1,-1));
+                    target.addView(value,new FrameLayout.LayoutParams(dp(this,28),dp(this,24),Gravity.CENTER));
                 }
                 value.setTextColor(icon.color);
                 String progress=percent+"%";
@@ -2092,10 +2102,11 @@ public final class MainActivity extends Activity {
             downloads.resume(new WordAudioDownloadUi(this,surah,surah==0));
         }
     }
-    // Use Android's circular drawable. It follows window visibility, detachment
-    // and animation settings without timers or a second progress clock.
+    // ProgressBar owns start/stop. The arc remains visible with effects disabled.
     private ProgressBar downloadSpinner(){
-        ProgressBar spinner=premiumSpinner();
+        ProgressBar spinner=new ProgressBar(this);
+        spinner.setIndeterminateDrawable(new Glass.DownloadRing(spinner));
+        spinner.setIndeterminate(true);
         spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         spinner.setContentDescription(null); // The adjacent text owns the announcement.
         return spinner;
@@ -2116,11 +2127,14 @@ public final class MainActivity extends Activity {
         return spinner;
     }
     private void showDownloadRing(FrameLayout holder,boolean show){
+        showDownloadRing(holder,show,22);
+    }
+    private void showDownloadRing(FrameLayout holder,boolean show,int diameter){
         // Only the current Surah gets an animator, even for a 114-Surah batch.
         ProgressBar ring=holder.findViewWithTag("download-ring");
         if(show&&ring==null){
             ring=downloadSpinner();ring.setTag("download-ring");
-            holder.addView(ring,new FrameLayout.LayoutParams(dp(this,22),dp(this,22),Gravity.CENTER));
+            holder.addView(ring,new FrameLayout.LayoutParams(dp(this,diameter),dp(this,diameter),Gravity.CENTER));
         }else if(!show&&ring!=null)holder.removeView(ring);
         holder.getChildAt(0).setVisibility(show?View.INVISIBLE:View.VISIBLE);
     }
@@ -2723,7 +2737,7 @@ public final class MainActivity extends Activity {
 
     private void audioSurahPrompt(int surah){
         if(app.wordAudio==null||app.audioDownloads==null){toast(app.wordAudioLoadError==null?"Audio storage is not ready yet":app.wordAudioLoadError);return;}
-        if(app.audioDownloads.busy()){openOperationStatus();return;}
+        if(app.audioDownloads.busy()||hasSavedWordTransfer(surah)){openOperationStatus();return;}
         int state=app.wordAudio.installedState(surah);
         if(state>=0){showAudioSurahPrompt(surah,state>0);return;}
         final QuranAudioStore store=app.wordAudio;

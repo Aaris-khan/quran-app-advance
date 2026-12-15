@@ -203,7 +203,8 @@ public final class SmartSearchUiTest {
             MainActivity activity=host.get();
             for(String value:new String[]{"(2:255)","Quran 2:255.","2:255!","मुझे कुरान में सूरह दो आयत दो सौ पचपन बताओ",
                     "mujhe surah 2 ki ayat 255 dikhao","surah two verse two hundred and fifty-five",
-                    "mujhe surah do ki ayat do sau pachpan dikhao","سورہ نمبر دو آیت دو سو پچپن"}){
+                    "mujhe surah do ki ayat do sau pachpan dikhao","سورہ نمبر دو آیت دو سو پچپن",
+                    "मुझे सूरह दो की २५५वीं आयत दिखाओ","surah do ki do sau pachpan ayat"}){
                 EditText query=search(activity);query.setText(value);pump(180);
                 await(()->hasAyah(activity,"Q:2:255")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,15);
                 assertEquals("Reference cleanup is a retrieval shadow, not an input rewrite",value,query.getText().toString());

@@ -3,7 +3,9 @@ package com.aaris.quran.core;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Deterministic microphone-intent and transcript regressions; no microphone/network required. */
 public final class VoiceChecks {
@@ -311,6 +313,60 @@ public final class VoiceChecks {
     }
 
     private static void spokenReferenceBoundaries() {
+        for (String[] example:new String[][]{
+                {"बुखारी हदीस नंबर पाँच सौ छप्पन","bukhari","556"},
+                {"मुझे सही बुखारी की हदीस नम्बर पांच सौ छप्पन दिखाओ।","bukhari","556"},
+                {"sahih al-Bukhari hadith number five hundred and fifty-six","bukhari","556"},
+                {"mujhe bukhari ki hadees number paanch sau chhappan dikhao","bukhari","556"},
+                {"صحیح بخاری حدیث نمبر پانچ سو چھپن","bukhari","556"},
+                {"please open Sahih Muslim hadith number five thousand five hundred fifty-six","muslim","5556"},
+                {"मुस्लिम हदीस पाँच हज़ार पाँच सौ छप्पन","muslim","5556"},
+                {"sahih muslim hadees paanch hazaar paanch sau chappan","muslim","5556"},
+                {"صحیح مسلم حدیث نمبر پانچ ہزار پانچ سو چھپن","muslim","5556"},
+                {"मुझे बुखारी हदीस नंबर ५५६ दिखाओ","bukhari","556"},
+                {"show me Bukhari hadith number 556a","bukhari","556a"}}){
+            UnifiedQuery intent=UnifiedQuery.parse(example[0],UnifiedQuery.ALL);
+            HadithQuery h=intent.hadithQuery;
+            require(!intent.quran&&intent.hadith&&h.isReference()&&example[1].equals(h.collectionId)
+                    &&example[2].equals(h.number)&&!h.corrected&&h.raw.equals(example[0])
+                    &&h.lookup().args.contains(example[2]),"Spoken collection reference: "+example[0]);
+        }
+        for(String invalid:new String[]{"Bukhari five hundred","Bukhari do sau pachpan",
+                "Bukhari hadith two three","Bukhari hadith number fifty--six",
+                "Bukhari hadith no one","Bukhari hadith number -five","Bukhari hadith two thousand thousand",
+                "Bukhari hadith one thousand and","Bukhari hadith one hundred thousand",
+                "Bukhari hadith no. 1.2","Bukhari hadith number one or two",
+                "Bukhari hadith [556]", "Bukhari hadith fifty + six", "Bukhari hadith 55/6",
+                "Bukhari hadith one hundred not two", "not Bukhari hadith two",
+                "मुझे बुखारी हदीस पाँच सौ छप्पन नहीं दिखाओ", "बुखारी हदीस पाँच सौ छप्पन की बात",
+                "बुखारी हदीस दो तीन", "بخاری حدیث پانچ سو چھپن نہیں", "bukhari hadees 5 56 dikhao",
+                "Muslim hadith about five hundred people","Malik said hadith five","bukharii hadith five",
+                "five hundred fifty six","hadith five", "surah five ayat six"}){
+            require(!HadithQuery.parse(invalid).isReference(),"Unproven spoken number: "+invalid);
+        }
+        Map<String,String> installed=new LinkedHashMap<>();
+        installed.put("Reading Collection","reader");
+        installed.put("Spaced Form","alpha");
+        installed.put("SpacedForm","beta");
+        HadithQuery.Titles titles=new HadithQuery.Titles(installed);
+        installed.clear();
+        require("reader".equals(titles.parse("Reading Collection hadith number five").collectionId)
+                &&"reader".equals(titles.parse("Reading Collecton 5").collectionId),
+                "Installed titles keep an independent exact and approximate snapshot");
+        require(!titles.parse("SpacedFrm 2").isHadithIntent(),"Collapsed title ties cannot pick one collection");
+        require(!HadithQuery.parse("Reading Collection hadith number five").isReference(),
+                "A pack's added titles cannot change ordinary global intent");
+        VoiceTranscript book=new VoiceTranscript();
+        VoiceTranscript.Update initial=book.accept(1,Collections.singletonList("बुखारी हदीस नंबर पाँच"),true,10);
+        book.markSearchReference(initial,UnifiedQuery.ALL);
+        VoiceTranscript.Update hundred=book.accept(2,Collections.singletonList("सौ"),true,20);
+        require("500".equals(HadithQuery.parse(hundred.displayText).number),"Spoken hundreds continue across segments");
+        book.markSearchReference(hundred,UnifiedQuery.ALL);
+        VoiceTranscript.Update end=book.accept(3,Collections.singletonList("छप्पन"),true,30);
+        require("556".equals(HadithQuery.parse(end.displayText).number),"Spoken remainder keeps its book");
+        book.markSearchReference(end,UnifiedQuery.ALL);
+        require(book.accept(4,Collections.singletonList("surah two verse five"),true,40).displayText.equals("surah two verse five"),
+                "The next spoken reference cannot inherit a completed book number");
         VoiceTranscript t=new VoiceTranscript();
         VoiceTranscript.Update first=t.accept(1,Arrays.asList("सूरह दो आयत दो सौ","सूरह तीन आयत दो सौ"),true,1);
         t.markSearchReference(first,UnifiedQuery.ALL);

@@ -109,6 +109,15 @@ public final class DownloadUiTest {
         TextView value=toolbar.findViewWithTag("word-download-percent");
         assertNotNull(value);
         assertEquals(app.audioDownloads.percent()+"%",value.getText().toString());
+        ProgressBar ring=toolbar.findViewWithTag("download-ring");
+        assertNotNull("The active reader download spins even with a known size",ring);
+        assertTrue(ring.isIndeterminate());assertTrue(ring.isShown());
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO,ring.getImportantForAccessibility());
+        assertTrue(toolbar.getContentDescription().toString().contains(value.getText()));
+        assertTrue(value.getWidth()<ring.getWidth());
+        invoke(activity,"refreshOperationUi");pumpFrames(100);
+        assertSame(ring,toolbar.findViewWithTag("download-ring"));
+        assertRingFrames(ring);
         assertTrue(toolbar.performClick());pump(200);
         assertSpinner(activity,"wordAudioSpinner",true);
         assertFalse(((View)field(activity,"wordSurahButton")).isEnabled());
@@ -120,6 +129,11 @@ public final class DownloadUiTest {
         assertTrue(((View)field(activity,"wordAllButton")).isEnabled());
         assertSpinner(activity,"operationSpinner",false);assertSpinner(activity,"wordAudioSpinner",false);
         assertNull(toolbar.findViewWithTag("word-download-percent"));
+        assertNull(toolbar.findViewWithTag("download-ring"));
+        assertFalse(ring.isAttachedToWindow());
+        assertFalse(((android.graphics.drawable.Animatable)ring.getIndeterminateDrawable()).isRunning());
+        assertFalse("Pause removes the pending frame", (Boolean)field(ring.getIndeterminateDrawable(),"framePending"));
+        assertTrue(toolbar.getContentDescription().toString().contains("Paused"));
         assertEquals(32_768,app.wordAudio.partialFile(1).length());
         assertTrue(action.performClick());await(()->app.audioDownloads.snapshot().phase==DownloadProgress.Phase.COMPLETE,15);pump(200);
         ProgressBar detail=(ProgressBar)field(activity,"wordAudioDownloadProgress");
@@ -128,6 +142,33 @@ public final class DownloadUiTest {
         assertSpinner(activity,"wordAudioSpinner",false);assertSpinner(activity,"operationSpinner",false);
         assertTrue(app.wordAudio.installedSurah(1));
         assertEquals(View.GONE,((View)field(activity,"operationBanner")).getVisibility());
+    }
+
+    private static Bitmap ringFrame(ProgressBar ring){
+        Bitmap image=Bitmap.createBitmap(ring.getWidth(),ring.getHeight(),Bitmap.Config.ARGB_8888);
+        ring.draw(new Canvas(image));
+        int solid=0;
+        for(int y=0;y<image.getHeight();y++)for(int x=0;x<image.getWidth();x++)
+            if((image.getPixel(x,y)>>>24)>128)solid++;
+        assertTrue("The download arc paints visible pixels",solid>24);
+        assertEquals("Keep the percentage clear",0,image.getPixel(image.getWidth()/2,image.getHeight()/2)>>>24);
+        return image;
+    }
+    private static void assertRingFrames(ProgressBar ring){
+        boolean reduced=Glass.appearance.reducedEffects;
+        try{
+            Glass.appearance.reducedEffects=false;
+            // ProgressBar starts an Animatable at the end of its first draw.
+            ringFrame(ring).recycle();
+            Bitmap first=ringFrame(ring);pumpFrames(240);Bitmap next=ringFrame(ring);
+            assertEquals("The arc turns only when Android allows motion",
+                    android.animation.ValueAnimator.areAnimatorsEnabled(),!first.sameAs(next));
+            first.recycle();next.recycle();
+            Glass.appearance.reducedEffects=true;
+            Bitmap still=ringFrame(ring);pumpFrames(240);Bitmap later=ringFrame(ring);
+            assertTrue("Reduced effects leaves a static visible arc",still.sameAs(later));
+            still.recycle();later.recycle();
+        }finally{Glass.appearance.reducedEffects=reduced;}
     }
 
     private static void assertSpinner(MainActivity activity,String name,boolean expected)throws Exception{
@@ -189,6 +230,8 @@ public final class DownloadUiTest {
         invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(150);
         assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"recitationSpinner",true);
         assertSpinner(activity,"wordAudioSpinner",true);
+        pumpFrames(240);
+        assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"wordAudioSpinner",true);
         assertEquals(View.GONE,((View)field(activity,"operationDownloadProgress")).getVisibility());
         assertEquals(View.GONE,((View)field(activity,"wordAudioDownloadProgress")).getVisibility());
         set(app.audioDownloads,"snapshot",checking.phase(DownloadProgress.Phase.FAILED,"Offline"));busy.set(false);
