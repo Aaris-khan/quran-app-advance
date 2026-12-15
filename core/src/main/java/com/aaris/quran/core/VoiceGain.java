@@ -4,8 +4,10 @@ package com.aaris.quran.core;
 public final class VoiceGain {
     public static final int SAMPLE_RATE = 16_000;
     public static final int FRAME_SAMPLES = SAMPLE_RATE / 50;
-    private static final double MAX_GAIN = 8, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
-    private double lastInput, highPass, gain = 1, floor = 18;
+    private static final double MAX_GAIN = 14, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
+    private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
+    private double lastInput, highPass, gain = 1, floor = 16;
+    private int voiceHold;
 
     /** Remove low-frequency rumble, lift soft speech smoothly and limit peaks before conversion. */
     public void process(short[] frame) {
@@ -20,17 +22,66 @@ public final class VoiceGain {
             peak = Math.max(peak, Math.abs((int) frame[i]));
         }
         double rms = Math.sqrt(energy / frame.length);
-        // Follow falling background quickly. Rise slowly so a sustained vowel
-        // does not become the new noise floor. Never gate out a quiet frame.
-        floor += (Math.min(120, rms) - floor) * (rms < floor ? .15 : .002);
-        double contrast = rms / Math.max(10, floor);
-        double lift = Math.min(1, Math.max(0, (contrast - 1.4) / 2));
-        double target = 1 + lift * (Math.min(MAX_GAIN, TARGET_RMS / Math.max(1, rms)) - 1);
+        // A short voiced onset can be below the initial background estimate. A
+        // repeating waveform supplies a second cue, without waiting for more audio.
+        boolean voiced = rms >= 3 && peak < 6 * rms && periodic(frame, rms < 14);
+        if (voiced) voiceHold = 5;
+        else if (voiceHold > 0) voiceHold--;
+        // Learn steady hiss even when it is louder than soft speech. Hold through
+        // a vowel and its trailing consonants so they do not raise the estimate.
+        double contrast = rms / Math.max(6, floor);
+        if (rms < floor || voiceHold == 0)
+            floor += (Math.min(500, rms) - floor) * (rms < floor ? .25 : .10);
+        double lift = Math.min(1, Math.max(0, (contrast - 1.15) / 1.5));
+        // A single weak vowel can be the whole request. Keep the gain ceiling,
+        // but use periodicity to reach it sooner, even below the initial floor.
+        if (voiced) lift = Math.max(lift, Math.min(1, (rms - 2) / 9));
+        // A whisper or a fricative may have no pitch. Keep it audible without
+        // applying full gain to unvoiced background or a single transient.
+        double maximum = voiceHold > 0 ? MAX_GAIN : 3;
+        double target = 1 + lift * (Math.min(maximum, TARGET_RMS / Math.max(1, rms)) - 1);
         double ceiling = PEAK_LIMIT / Math.max(1, peak);
         double start = Math.min(gain, ceiling);
-        gain = Math.min(ceiling, gain + (target - gain) * (target < gain ? .6 : .25));
-        double step = (gain - start) / frame.length;
+        double response = target < gain ? .75 : voiced ? .82 : .35;
+        gain = Math.min(ceiling, gain + (target - gain) * response);
+        double step = (gain - start) / RAMP_SAMPLES;
         for (int i = 0; i < frame.length; i++)
-            frame[i] = (short) Math.round(frame[i] * (start + step * (i + 1)));
+            frame[i] = (short) Math.round(frame[i] * (i < RAMP_SAMPLES ? start + step * (i + 1) : gain));
+    }
+
+    /** Bounded normalized autocorrelation at roughly 85–440 Hz. No audio survives this frame. */
+    private static boolean periodic(short[] frame, boolean faint) {
+        // Reject DC steps, low rumble and alternating high-frequency samples.
+        int crossings = 0;
+        int previous = frame[0];
+        for (int i = 1; i < frame.length; i++) {
+            int value = faint ? frame[i] + frame[i - 1] : frame[i];
+            if ((value < 0) != (previous < 0)) crossings++;
+            previous = value;
+        }
+        if (crossings < 3 || crossings > frame.length / 3) return false;
+        boolean negativeLobe = false;
+        for (int lag = 16; lag <= 188; lag += 2) {
+            double cross = 0, left = 0, right = 0;
+            for (int i = faint ? lag + 1 : lag; i < frame.length; i += 2) {
+                int x = frame[i], y = frame[i - lag];
+                // Smooth only the pitch detector. Leave the original high-frequency
+                // consonants in the audio we pass to the recognizer.
+                if (faint) {
+                    x += frame[i - 1];
+                    y += frame[i - lag - 1];
+                }
+                cross += x * y;
+                left += x * x;
+                right += y * y;
+            }
+            // Adjacent samples of a 50/60 Hz mains hum are also correlated.
+            // Require a return to positive correlation after a negative lobe.
+            if (cross < 0) negativeLobe = true;
+            // Very quiet frames need a stronger correlation to rule out random hiss.
+            if (lag >= 36 && negativeLobe && cross > 0
+                    && cross * cross >= (faint ? .36 : .25) * left * right) return true;
+        }
+        return false;
     }
 }

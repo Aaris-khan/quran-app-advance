@@ -190,6 +190,16 @@ public final class FederatedRuntimeChecks {
         // Exercise the same factory as MainActivity, including authored Hindi and its Hinglish
         // shadows. A raw translations-only TSV misses those candidates and cannot guard the UI.
         try(ContentStore content=new ContentStore(context);TranslationStore translations=new TranslationStore(context)){
+            SearchEngine early=content.buildRecitationSearch();
+            for(String[] expected:new String[][]{{"الحق ولاتلبسوا بالبطل","Q:2:42"},{"المستقيم اهدناالصراط","Q:1:6"}}){
+                FederatedSearch.Plan plan=new FederatedSearch.Plan(Collections.singletonList(expected[0]),UnifiedQuery.QURAN,null);
+                FederatedSearch.QuranLane preview=FederatedSearch.quran(content,()->early,plan,true,null,true);
+                List<FederatedSearch.Entry> hits=FederatedSearch.merge(preview,null);
+                check(preview.provisional&&!hits.isEmpty()&&hits.get(0).id.equals(expected[1])
+                        &&preview.responses.get(0).trace.containsKey("arabic_preview"),"Cold Arabic result lost "+expected[1]);
+                check(hits.get(0).match().spacingRepaired&&!hits.get(0).match().verifiedSpacing
+                        &&!hits.get(0).reference()&&!hits.get(0).match().phrase,"Provisional result claimed a literal source");
+            }
             SearchEngine search=content.buildSearch(translations);Set<String> forward=null;
             for(String raw:Arrays.asList("2 255 ".repeat(40),"chapter 2 verse 255 ".repeat(150))){
                 FederatedSearch.QuranLane planned=FederatedSearch.quran(content,()->search,

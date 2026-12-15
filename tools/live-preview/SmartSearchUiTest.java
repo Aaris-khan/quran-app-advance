@@ -233,6 +233,34 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void joinedAndReorderedQueriesKeepTheirSourceAndApproximateLabels() throws Exception {
+        app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText query=search(activity);
+            String ayah="المستقيم اهدناالصراط";
+            query.setText(ayah);pump(180);
+            await(()->hasAyah(activity,"Q:1:6")&&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,30);
+            assertEquals(ayah,query.getText().toString());
+            SearchEngine.Result first=(SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0);
+            assertEquals("Q:1:6",first.ayah.id);
+            assertNotNull(findText((View)field(activity,"root"),"QURAN · "+first.match.band+" APPROXIMATE MATCH · 3 / 3 words"));
+            assertNotNull(findText((View)field(activity,"root"),app.content.ayah(first.ayah.id).arabic));
+            for(String[] example:new String[][]{{"بالنيات انماالاعمال","bukhari","1"," APPROXIMATE MATCH"},
+                    {"انماالاعمالبالنياث","bukhari","1"," PRONUNCIATION MATCH"},
+                    {"ابيتالب قال نحاني","muslim","3876"," PRONUNCIATION MATCH"}}){
+                String typed=example[0];
+                query.setText(typed);pump(180);
+                await(()->typed.equals(field(activity,"renderedSearchQuery"))&&!((List<?>)field(activity,"hadithHits")).isEmpty()
+                        &&((View)field(activity,"searchProgress")).getVisibility()!=View.VISIBLE,30);
+                HadithStore.Hit hit=(HadithStore.Hit)((List<?>)field(activity,"hadithHits")).get(0);
+                assertEquals(typed,query.getText().toString());
+                assertEquals(example[1],hit.record.collectionId);assertEquals(example[2],hit.record.number);
+                assertFalse(hit.match.phrase||hit.match.verifiedSpacing||hit.reference);
+                assertNotNull(findText((View)field(activity,"root"),"HADITH · "+hit.match.band+example[3]));
+            }
+        }
+    }
+
     @Test public void readyQuranResultsRenderWhileHadithIsStillSearching() throws Exception {
         app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
         try(ActivityController<MainActivity> host=activity();WorkerBlock blocked=new WorkerBlock(app.searchWorker)){

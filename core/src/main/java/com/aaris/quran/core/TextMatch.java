@@ -90,6 +90,16 @@ public final class TextMatch {
         boolean allowed=negativesPresent&&total>0&&matched>=Math.min(2,total)&&(double)matched/total>=.75;
         return new TextMatch(matched,total,0,matched,total,quality,continuity,proximity,allowed,false,false,true);
     }
+    /** Complete source windows stay below literal wording and verified, character-only spacing. */
+    static TextMatch arabicPassage(int count,int literal,int sounds,int ordinary,boolean spacing){
+        double quality=1-(sounds*.24+ordinary*.10)/count;
+        return new TextMatch(count,count,spacing||sounds>0?0:literal,count,count,quality,
+            1,1,true,false,false,sounds>0,spacing);
+    }
+    static TextMatch reorderedSpacing(int count,int ordered,int ordinary){
+        return new TextMatch(count,count,0,count,count,1-(.12+ordinary*.10)/count,
+            (double)ordered/count,1,true,false,false,false,true);
+    }
     /** Repaired query text can locate evidence, but cannot prove an exact original quotation. */
     public TextMatch withoutPhrase(){
         if(!phrase)return this;
@@ -168,12 +178,19 @@ public final class TextMatch {
         return compareRank(a,b);
     }
     private static int relevanceBucket(TextMatch match){return (int)Math.floor(match.score*40+1e-9);}
-    private static int sourcePriority(String source){return "bukhari".equals(source)?0:"muslim".equals(source)?1:2;}
+    // Unified ranking carries the stable H:<collection>:... key. The store has the collection itself.
+    static int sourcePriority(String source){
+        if(source==null)return 2;
+        if(source.equals("bukhari")||source.startsWith("H:bukhari:"))return 0;
+        return source.equals("muslim")||source.startsWith("H:muslim:")?1:2;
+    }
     public String explanation(){
         if(verifiedSpacing)return matched+" / "+total+" source words · Word spacing repaired · Contiguous source characters verified; check the original wording";
+        if(spacingRepaired&&!pronunciation&&continuity<1)return matched+" / "+total+
+            " source words · Word spacing repaired · Reordered words · Check the original source";
         if(spacingRepaired)return matched+" / "+total+(pronunciation?" pronunciation tokens":" retrieval words")+
-            " · Word spacing repaired · "+(pronunciation?"Approximate pronunciation; verify the Arabic source":"Approximate match, check spelling against the original");
-        if(pronunciation)return matched+" / "+total+" pronunciation tokens · Vowel-aware transliteration comparison · Approximate wording; verify the Arabic source";
+            " · Word spacing repaired · "+(pronunciation?"Approximate pronunciation · Check the Arabic source":"Approximate match, check spelling against the original");
+        if(pronunciation)return matched+" / "+total+" pronunciation tokens · Approximate pronunciation · Check the Arabic source";
         int useful=meaningfulTotal==0?total:meaningfulTotal,found=meaningfulTotal==0?matched:meaningfulMatched;
         return found+" / "+useful+" meaningful words · "+exact+" exact · "+(matched-exact)+" spelling repairs / retrieval variants"+
             (phrase?" · Exact phrase":coverage<.18?" · Sparse memory match":continuity>=.99?" · Query order preserved":" · Partial/reordered phrase");

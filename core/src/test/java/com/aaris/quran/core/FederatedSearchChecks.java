@@ -78,10 +78,18 @@ public final class FederatedSearchChecks {
             "Verified spacing does not override the primary speech hypothesis with a later Quran alternative");
         check(compare(compactQ,exactH)>0,
             "A repaired source passage cannot outrank stronger literal Hadith evidence by corpus preference");
+        Hit firstCollection=new Hit(false,genericSpacing,false,0,"H:bukhari:edition:1");
+        Hit secondCollection=new Hit(false,genericSpacing,false,0,"H:muslim:edition:2");
+        Hit parallel=new Hit(false,genericSpacing,false,0,"H:abudawud:edition:3");
+        check(compare(firstCollection,secondCollection)<0&&compare(secondCollection,parallel)<0,
+            "Merging equal Hadith matches scrambled the store's collection order");
+        check(compare(new Hit(false,genericSpacing,false,1,firstCollection.id),parallel)>0
+                &&compare(firstCollection,new Hit(false,phrase,false,0,parallel.id))>0,
+            "Collection preference may not override a better hypothesis or a literal phrase");
 
         // A lexicographic order must be valid for TimSort under every source/hypothesis mix.
         // Pairwise near-equal score bonuses can create cycles; this checks that none exist.
-        List<Hit> samples=new ArrayList<>();
+        List<Hit> samples=new ArrayList<>(Arrays.asList(firstCollection,secondCollection,parallel));
         int id=0;
         for(TextMatch evidence:Arrays.asList(phrase,reordered,gapped,partial,repaired,verifiedSpacing,genericSpacing))
             for(boolean quran:new boolean[]{false,true})

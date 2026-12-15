@@ -76,13 +76,20 @@ following remains a separate mode. The app keeps no audio recordings.
 
 On Android 13 or later, long-press the microphone and choose **Soft voice boost**
 then **Enable boost** to try it with quiet or uneven speech. This optional mode
-reduces low-frequency rumble, raises softer sounds and limits sudden peaks.
+checks for a repeating voice pitch even in very faint audio and can raise a
+soft syllable from the first 20 ms frame. It tracks steady noise,
+reduces low-frequency rumble and limits sudden peaks.
 It may also raise background noise. Live audio goes to your selected Android
 speech service, which may need a network connection. If that service cannot
 use the audio input, the app retries with the standard microphone. Choose
 **Use standard mic** in the same menu to switch the boost off. With boost on,
 the meter shows the level of the actual audio sent to the service, including
 on phones whose speech service does not report a level.
+
+To check a quiet microphone, read the same short phrase at the same distance
+with each setting. Compare the words the app shows as heard, then compare the
+source it finds. A louder meter alone cannot tell you whether the speech
+service recognized the words correctly.
 
 ## Finding and following an ayah
 
@@ -97,6 +104,38 @@ For a missing space and a spelling mistake in the same search, try
 **Approximate match** and keeps the original Arabic available for comparison.
 Two adjacent misspellings can also use a nearby correctly typed word in the
 same source field. These spelling aids never supply a microphone position.
+
+Search can also handle a missing space and a change in word order together.
+These are deliberately imperfect search inputs. Check the original Arabic
+on the result card.
+
+| Search input | Expected source in this edition |
+| --- | --- |
+| `المستقيم اهدناالصراط` | Quran 1:6 |
+| `الحمدللهربالعالمين` | Quran 1:2 |
+| `احد قلهو الله` | Quran 112:1 |
+| `الحق ولاتلبسوا بالبطل` | Quran 2:42 |
+| `بالنيات انماالاعمال` | Bukhari 1 |
+| `المسلمون منسلم` | Bukhari 10 |
+| `ابيتالب قال نحاني` | Muslim 3876 |
+
+The first Arabic results can appear while the translations are still loading.
+For the 2:42 example the search keeps `ولا` attached to the following word
+and checks both against the same source passage. For the Muslim example it
+can recover a missing space and two similar sounds. These suggestions
+leave the words in the search box unchanged.
+
+If the speech service confuses similar sounds such as ق and ك or ص and س,
+nearby words can help identify a passage. Search labels these suggestions
+as approximate or pronunciation matches. The reader checks the spoken order
+separately. It can follow joined words within an open ayah or Hadith when
+the original text identifies a single position. It keeps the transcript and
+the displayed source unchanged.
+
+For example, if the service returns `الحمدلله` with Quran 1:2 open, the
+reader can highlight the second word immediately. It waits for more words
+if that pair occurs twice in the open passage. A short repaired pair alone
+cannot switch to a different ayah or narration.
 
 In the Arabic reader, start the microphone and read 1:3, repeat `الحمد لله`
 from 1:2 and continue forward. A distinctive partial can move the highlight
