@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -71,6 +72,47 @@ public final class VoiceDockLayoutTest {
         try(java.util.stream.Stream<Path> paths=Files.walk(app.getFilesDir().toPath())){
             for(Path path:(Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)Files.deleteIfExists(path);
         }
+    }
+
+    @Test public void pendingSearchTurnsPagesUntilResultsOrClear() throws Exception {
+        readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        // Hold only the worker that resolves the reference. The UI uses its real search lifecycle.
+        CountDownLatch release=new CountDownLatch(1);
+        app.searchDetailsWorker.submit(()->{release.await(30,TimeUnit.SECONDS);return null;});
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(450);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");pump(300);
+            View progress=view(activity,"searchProgress");
+            assertTrue(progress instanceof QuranSearchLoader);
+            assertEquals(View.GONE,progress.getVisibility());
+            snapshot(activity,"search-idle.png");
+            View example=findDescription(view(activity,"root"),"Search for 2:255");
+            assertNotNull(example);assertTrue(example.performClick());pump(180);
+            assertWithin(view(activity,"body"),progress,"Search illustration");
+            assertEquals("Searching",progress.getContentDescription());
+            assertEquals(View.GONE,view(activity,"searchStatus").getVisibility());
+            snapshot(activity,"search-page-turn.png");
+            Bitmap first=render(progress);pump(360);
+            assertFalse("The lens and page move before a result arrives",first.sameAs(render(progress)));
+            EditText query=(EditText)view(activity,"searchField");
+            query.setText("");pump(30);
+            assertEquals("Clearing cancels loading",View.GONE,progress.getVisibility());
+
+            // With effects off, keep a visible stationary indicator for the entire wait.
+            Glass.appearance.reducedEffects=true;
+            query.setText("2:255");pump(180);
+            assertTrue(progress.isShown());
+            Bitmap still=render(progress);pump(300);
+            assertTrue("Reduced effects stops motion",still.sameAs(render(progress)));
+            release.countDown();awaitReferencePreview(activity,"2:255");
+            snapshot(activity,"search-ayah.png");
+        }finally{release.countDown();Glass.appearance.reducedEffects=false;}
+    }
+
+    private static Bitmap render(View view){
+        Bitmap image=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);
+        view.draw(new Canvas(image));return image;
     }
 
     @Test public void coldReaderSearchAndReaderRebuildKeepDockClear() throws Exception {
@@ -317,7 +359,7 @@ public final class VoiceDockLayoutTest {
     private static void invoke(MainActivity activity,String name)throws Exception{invoke(activity,name,new Class<?>[0]);}
     private static void invoke(MainActivity activity,String name,Class<?>[] types,Object...args)throws Exception{Method m=MainActivity.class.getDeclaredMethod(name,types);m.setAccessible(true);m.invoke(activity,args);}
     private static void snapshot(MainActivity activity,String filename)throws Exception{
-        View view=activity.getWindow().getDecorView();Bitmap image=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);view.draw(new Canvas(image));
+        Bitmap image=render(activity.getWindow().getDecorView());
         Path output=Path.of(System.getProperty("aaris.simulator.output"));Files.createDirectories(output);
         try(FileOutputStream stream=new FileOutputStream(output.resolve(filename).toFile())){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,stream));}
     }
