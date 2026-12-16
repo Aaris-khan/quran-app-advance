@@ -42,7 +42,15 @@ The generated SQLite pack is not checked in; its archived sources and determinis
 Choose Arabic in Search and recite consecutive ayahs. You can also paste the Arabic.
 For example, the opening three ayahs of Al-Ikhlaas appear together as **112:1–3**.
 Tap a numbered button to start reading there. The cards always show the original text.
-**Possible match** means one interior word differed, was repeated, or was missing.
+**Possible match** can indicate one changed, repeated or missing interior word.
+A separate spacing notice appears if a single space was missing, added or
+misplaced, even between ayahs. For example, `قل هو الله احدالله الصمد لم يلد ولم يولد`
+can still find 112:1–3. The app keeps your input and shows the original ayahs.
+Spacing suggestions alone cannot move the reader or mark a word as read.
+For short spoken searches, a single ayah with closely matching words in
+reading order can rank ahead of scattered matches at the same confidence
+level. The app requires at least two adjacent literal words and keeps the
+original transcript. It leaves ties alone.
 Check the wording before using the result. Tied locations, gaps between Surahs and
 changes to protected negatives do not qualify for an automatic passage boost.
 
@@ -98,10 +106,13 @@ depends on the speech service and installed models. The language button shows
 the active fallback when automatic recognition is unavailable. Arabic recitation
 following remains a separate mode. The app keeps no audio recordings.
 
-On Android 13 or later, long-press the microphone and choose **Soft voice boost**
-then **Enable boost** to try it with quiet or uneven speech. This optional mode
+On Android 13 or later, you can select **Soft voice boost** when you first
+choose a speech service. To try it later, long-press the microphone and choose
+**Soft voice boost** then **Enable boost**. This optional mode
 checks for a repeating voice pitch even in very faint audio and can raise a
-soft syllable from the first 20 ms frame. It tracks steady noise,
+soft syllable from the first 20 ms frame. Once it has heard a steady background,
+it also checks for quiet sounds that stand out in a narrow range of frequencies.
+This can help with breathy sounds that have no clear pitch. It tracks steady noise,
 reduces low-frequency rumble and limits sudden peaks.
 It may also raise background noise. Live audio goes to your selected Android
 speech service, which may need a network connection. If that service cannot
@@ -170,6 +181,19 @@ confirmed word changes and yields to manual scrolling. On Android 13 and
 later, a new listening request can give the speech service short phrases
 from the open passage starting near the highlighted word. The service can
 ignore these hints. Moving the highlight never restarts the microphone.
+
+With the Search microphone on, open a Surah and start reading the Arabic
+on screen. The app can follow that passage without another tap. A new
+reference spoken in Arabic search mode can still open Search. Opening the
+reader from a fixed Hindi, Urdu or English search temporarily selects Arabic.
+Your language preference remains available when you return to Search.
+
+As you approach the end of an ayah, the reader makes room for the next
+Arabic line. Faster confirmed words give you more lines to read ahead.
+If a long translation or a page boundary would hide the next ayah, its
+number and opening lines appear just above the translation. The highlight
+and saved position stay on the words you actually read. The preview goes
+away when the next ayah takes over or you turn off the microphone.
 
 A single recognition result can contain the end of one ayah and the beginning
 of the next. For instance, `الحمد لله رب العالمين الرحمن الرحيم` can take the

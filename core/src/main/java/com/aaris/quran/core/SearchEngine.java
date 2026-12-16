@@ -549,7 +549,7 @@ public final class SearchEngine {
                 &&originals.get(0).origin==Origin.USER&&raw.length()<=LongQuery.SHORT_CHARS
                 &&Arabic.hasArabic(raw)&&arabicOnly(raw)){
             List<String> spoken=Arabic.tokens(Arabic.tolerant(raw));
-            passage=passages.find(spoken,word->wordDocuments(arabic,word));
+            passage=passages.find(spoken,word->wordDocuments(arabic,word),false);
             if(passage!=null)prependPassage(passage,spoken,candidates,results,trace);
         }
         trace.put("variants",variants.size());trace.put("candidates",candidates.size());trace.put("accepted",results.size());
@@ -609,7 +609,7 @@ public final class SearchEngine {
         if(input==null||input.length()>LongQuery.SHORT_CHARS||!arabicOnly(input))return null;
         long started=System.nanoTime();
         List<String> words=Arabic.tokens(Arabic.tolerant(input));
-        QuranPassage span=passages.find(words,word->wordDocuments(arabic,word));
+        QuranPassage span=passages.find(words,word->wordDocuments(arabic,word),true);
         if(span==null||span.approximate)return null;
         List<Result> results=new ArrayList<>();
         Map<String,Integer> trace=new LinkedHashMap<>();
@@ -625,7 +625,9 @@ public final class SearchEngine {
         results.removeIf(result->span.contains(result.ayah));
         trace.put("passage_ayahs",span.last-span.first+1);
         trace.put("passage_edits",span.approximate?1:0);
-        List<String> reasons=Collections.singletonList((span.approximate?"Possible passage, one word differs · ":
+        if(span.spacingRepaired)trace.put("passage_spacing",1);
+        List<String> reasons=Collections.singletonList((span.spacingRepaired?"Word spacing repaired · ":
+            span.approximate?"Possible passage, one word differs · ":
             "Ordered Arabic passage · ")+span.reference());
         // Each result describes the same full alignment. Its highlight belongs only to that ayah.
         TextMatch match=span.match(passages,spoken);

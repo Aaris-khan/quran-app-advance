@@ -108,6 +108,18 @@ public final class SmartQuranRuntimeChecks {
                         "No gap at Surah or cache boundaries");
             }
             String ikhlas="قل هو الله احد الله الصمد لم يلد ولم يولد";
+            for(String[] heard:new String[][]{
+                    {"فاليعبد رب هذا البيت","106:3"},{"وإلى ربك فرغم","94:8"},
+                    {"فذلك الذي يدعوا اليتي","107:2"},{"فإن مع العسي يسترى","94:5"}}){
+                List<String> request=Collections.singletonList(heard[0]);
+                FederatedSearch.QuranLane spoken=FederatedSearch.quran(engine,request,UnifiedQuery.QURAN,true,null);
+                FederatedSearch.Entry top=FederatedSearch.merge(spoken,null).get(0);
+                check(top.id.equals("Q:"+heard[1]),"Ordered whole voice result for "+heard[0]+" got "+top.id);
+                check(!top.match().phrase&&top.query.equals(heard[0])&&top.quran.passage==null,
+                        "Partial voice evidence remains partial");
+                check(FederatedSearch.quran(engine,request,UnifiedQuery.QURAN,false,null).closeVoiceAyah==null,
+                        "Do not use speech ordering for typed searches");
+            }
             String misheard=ikhlas.replace("احد","احمد");
             for (String[] sample : new String[][]{
                     {ikhlas,"112","1","3"}, {misheard,"112","1","3"},
@@ -128,6 +140,25 @@ public final class SmartQuranRuntimeChecks {
                         check(hit.quran.ayah.arabic.equals(content.ayah(hit.id).arabic),"Display only original source Arabic");
                     }
                 }
+            }
+            for(String joined:Arrays.asList(ikhlas.replace("احد الله","احدالله"),
+                    ikhlas.replace("احد الله","احدال له"),ikhlas.replace("الصمد","الص مد"))){
+                for(boolean preview:new boolean[]{true,false}){
+                    VoiceTranscript.Update words=new VoiceTranscript().accept(1,Collections.singletonList(joined),true,50);
+                    FederatedSearch.Plan plan=new FederatedSearch.Plan(words.searchHypotheses,UnifiedQuery.ALL,null);
+                    FederatedSearch.QuranLane lane=FederatedSearch.quran(content,()->engine,plan,true,null,preview);
+                    List<FederatedSearch.Entry> hits=FederatedSearch.merge(lane,null);
+                    check(lane.orderedResponse!=null&&lane.orderedResponse.passage.spacingRepaired
+                            &&lane.orderedResponse.query.equals(joined),"Preserve the heard spacing in both search paths");
+                    for(int i=0;i<3;i++)check(hits.get(i).id.equals("Q:112:"+(i+1))
+                            &&hits.get(i).quran.ayah.arabic.equals(content.ayah(hits.get(i).id).arabic),
+                            "Keep consecutive originals across a misplaced space");
+                }
+            }
+            for(String uncertain:Arrays.asList("الله الرحمن الرحيم الحاقةما الحاقة",
+                    "الله الرحمن الرحيم القارعةما القارعة","انما انت من المسحرينو ما انت الا بشر")){
+                check(engine.searchArabicPreview(uncertain,10).passage==null&&engine.search(uncertain,10).passage==null,
+                        "A split involving a protected particle must not boost a different passage");
             }
             FederatedSearch.QuranLane resolved=FederatedSearch.quran(engine,Arrays.asList(misheard,ikhlas),UnifiedQuery.ALL,true,null);
             List<FederatedSearch.Entry> ordered=FederatedSearch.merge(resolved,null);
