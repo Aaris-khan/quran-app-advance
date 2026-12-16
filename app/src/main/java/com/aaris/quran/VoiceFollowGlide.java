@@ -88,7 +88,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     void follow(View ayahCard, TextView arabicText, int activeUtf16Offset, boolean reposition,
                 int activeWordIndex, int matchedWords) {
         if (disposed) return;
-        if (text != arabicText || offset != activeUtf16Offset) {
+        boolean changed = text != arabicText || offset != activeUtf16Offset;
+        if (changed) {
             int advance = text == arabicText && wordIndex >= 0
                     ? Math.min(matchedWords, activeWordIndex - wordIndex) : matchedWords;
             motion.onTarget(SystemClock.uptimeMillis(), reposition, advance);
@@ -104,6 +105,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         }
         card = ayahCard == null ? arabicText : ayahCard;
         offset = activeUtf16Offset;
+        if (changed && usable() && !isYieldingToUser())
+            motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + distanceToAnchor() + opticalTarget(), reposition);
         schedule();
     }
 
@@ -248,11 +251,13 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private double distanceToAnchor() {
         scroll.getLocationInWindow(scrollLocation);
         boolean shortCard = card.getHeight() < readableHeight() * .55f;
-        if (shortCard) {
+        // Short multi-line cards can still cover half a small screen.
+        // Follow the actual line as soon as a word has been laid out.
+        Layout layout = text.getLayout();
+        if (shortCard && (offset < 0 || layout == null || layout.getLineCount() <= 1)) {
             card.getLocationInWindow(anchorLocation);
             return anchorLocation[1] - scrollLocation[1] + card.getHeight() / 2. - opticalTarget();
         }
-        Layout layout = text.getLayout();
         if (offset < 0 || layout == null || layout.getText().length() == 0) {
             card.getLocationInWindow(anchorLocation);
             float target = scroll.getPaddingTop() + readableHeight() * VoiceGlideMotion.LONG_PASSAGE_TOP;

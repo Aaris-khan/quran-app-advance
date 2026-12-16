@@ -9,7 +9,7 @@ import java.util.*;
 
 /** Offline host diagnostic. No audio, model or transcript is shipped in the app. */
 public final class RecitationReplay {
-    private static final class Reader {
+    static final class Reader {
         final ContentStore content;
         final VoiceDispatchQueue queue = new VoiceDispatchQueue();
         final VoiceFollowTracker tracker = new VoiceFollowTracker();
@@ -23,10 +23,16 @@ public final class RecitationReplay {
         }
 
         VoiceFollowTracker.Candidate accept(long utterance, String spoken, boolean done, long now) {
-            VoiceTranscript.Update update = transcript.acceptReader(utterance, List.of(spoken), done, now);
+            return accept(utterance, List.of(spoken), done, now);
+        }
+
+        VoiceFollowTracker.Candidate accept(long utterance, List<String> spoken, boolean done, long now) {
+            VoiceTranscript.Update update = transcript.acceptReader(utterance, spoken, done, now);
             if (!queue.offer(update, now, true)) return null;
             VoiceDispatchQueue.Ticket ticket = Objects.requireNonNull(queue.poll(now), "Idle reader deferred speech");
-            List<String> phrases = List.of(VoiceTranscript.trailingQuery(ticket.update.primaryContextHypotheses.get(0), 10));
+            List<String> phrases = new ArrayList<>();
+            for (String text : ticket.update.primaryContextHypotheses)
+                phrases.add(VoiceTranscript.trailingQuery(text, 10));
             Map<String,VoiceFollowTracker.Candidate> candidates = new LinkedHashMap<>();
             List<Ayah> window = content.followWindow(anchor);
             maxWindow = Math.max(maxWindow, window.size());

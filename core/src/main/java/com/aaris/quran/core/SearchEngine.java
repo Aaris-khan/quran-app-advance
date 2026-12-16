@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-28-contextual-speech";
+    public static final String VERSION = "ranked-29-aligned-speech";
     private enum Mode { FULL, ARABIC_PREVIEW, READER }
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
@@ -217,6 +217,7 @@ public final class SearchEngine {
     // Keep these postings separate from literal words and their frequency scores.
     private final Map<String,List<Integer>> alifDocs = new HashMap<>();
     private final List<String[]> alifSpellings = new ArrayList<>();
+    private final SpokenPhrase.Index spokenIndex;
     private final List<String[]> spokenWords=new ArrayList<>();
     private final List<List<String>> pronunciationForms=new ArrayList<>();
     private final Map<String,List<String>> glossVocabulary=new HashMap<>(),soundVocabulary=new HashMap<>();
@@ -256,6 +257,7 @@ public final class SearchEngine {
             // would duplicate translation memory on low-RAM devices. Result identity only needs Ayah.
             compact.add(new Document(doc.ayah,"",""));
         }
+        spokenIndex = readerOnly ? null : new SpokenPhrase.Index(spokenWords);
         docs=Collections.unmodifiableList(compact);
         passages=new QuranPassage.Index(docs,arabic.tokens,alifSpellings);
         arabic.finish();gloss.finish();sound.finish();
@@ -582,6 +584,26 @@ public final class SearchEngine {
         }
     }
 
+    /** A lower-ranked provider phrase can have a single unique source.
+     * Require the whole literal run and keep its original hypothesis label. */
+    public Response exactSpeechAyah(String input) {
+        if (input == null || input.length() > LongQuery.SHORT_CHARS || !arabicOnly(input)) return null;
+        long started = System.nanoTime();
+        List<String> words = TextMatch.tokens(input);
+        if (words.size() < 3 || String.join("", words).length() < 11) return null;
+        RecitationLocation location = recitationLocation(words);
+        if (location == null || location.wordsInFirstAyah != words.size()) return null;
+        Ayah ayah = location.ayah;
+        int doc = coordinates.get(ayah.surah + ":" + ayah.number);
+        TextMatch match = TextMatch.compare(words, arabic.tokens.get(doc), Collections.emptyMap(), weights(words, arabic));
+        if (!match.phrase || match.exact != words.size()) return null;
+        Result hit = new Result(ayah, Strength.RELATED, Arrays.asList("Speech alternative in one source", match.explanation()),
+                match.score, Collections.singletonList(0), 0, match);
+        return new Response(input, "TEXT", Collections.singletonList(hit),
+                Collections.singletonList(new Variant(new Query(input, Origin.USER, false))),
+                Collections.singletonMap("speech_alternative", 1), started, null, null);
+    }
+
     /** Cheap rescue for lower-ranked speech alternatives. No fuzzy or translation scans. */
     public Response exactSpeechPassage(String input) {
         if(input==null||input.length()>LongQuery.SHORT_CHARS||!arabicOnly(input))return null;
@@ -627,6 +649,7 @@ public final class SearchEngine {
         List<String> originalHints=TextMatch.tokens(variant.retrievalText);
         List<String> hints=sourceOnly?originalHints:MeaningSearch.requestTokens(originalHints);
         boolean searchRequest=!hints.equals(originalHints);
+        boolean urdu = !sourceOnly && MeaningSearch.urduContext(hints);
         // Explicit instructions may also be quoted from a source. Preserve a complete literal
         // witness independently; only the additional request formulation omits scaffold words.
         // Intersecting literal postings avoids reviving thousands of filler-only candidates.
@@ -650,7 +673,7 @@ public final class SearchEngine {
         // Never award complete pronunciation coverage after silently dropping
         // the Arabic part of a mixed phrase. Match those words in place below.
         SpokenPhrase spoken=sourceOnly||spokenWords.isEmpty()||knownTopic||variant.spacingRepaired
-                ||!protectedJoined.isEmpty()||searchRequest?null:SpokenPhrase.plan(hints);
+                ||!protectedJoined.isEmpty()?null:SpokenPhrase.plan(hints);
         boolean pronunciationEligible=!sourceOnly&&!knownTopic&&!Arabic.hasArabic(retrievalText)&&!hints.stream().anyMatch(term->TextMatch.negative(term)&&!Pronunciation.isNegation(term))&&!sounds.isEmpty()
             &&sounds.size()>=Math.min(2,hints.size())&&sounds.size()>=hints.size()*.6;
         boolean mixedScript=!sourceOnly&&mixedScripts(hints);
@@ -672,12 +695,17 @@ public final class SearchEngine {
                 // Arabic source tokens keep their own occurrence accounting. Translating an
                 // Arabic token into another field would let one source occurrence satisfy a
                 // repeated quotation via its own gloss (الصبر الصبر patience).
-                Arabic.hasArabic(term)?Collections.emptyList():MeaningSearch.alternatives(term),
+                Arabic.hasArabic(term) && !urdu ? Collections.emptyList() : MeaningSearch.alternatives(term),
                 mergeAlternatives(wordFormAlternatives(term,glossVocabulary,hints.size()>1),glossRepairs(term)));
             if(!knownTopic)alternatives=mergeAlternatives(alternatives,heldKeyRepairs(term,gloss));
             glossRepairs.put(term,alternatives);for(String w:alternatives){List<Posting> postings=gloss.terms.get(w);if(postings!=null)for(Posting p:postings)pool.add(p.doc);}
         }
         if(pronunciationEligible&&sounds.size()>=3)for(String term:new LinkedHashSet<>(sounds)){List<String> alternatives=spellingAlternatives(term,soundVocabulary,soundByLength,3,soundRepairCache);soundRepairs.put(term,alternatives);for(String word:alternatives)for(Posting p:sound.terms.get(word))pool.add(p.doc);}
+        if (spoken != null) {
+            int previous = pool.size();
+            spokenIndex.expand(spoken, pool);
+            trace.merge("aligned_sound_candidates", pool.size() - previous, Integer::sum);
+        }
         allCandidates.addAll(pool);trace.merge("arabic_bm25",lexical.size(),Integer::sum);trace.merge("gloss_bm25",meanings.size(),Integer::sum);trace.merge("phonetic",phonetic.size(),Integer::sum);
         Map<String,Double> weights=weights(terms,arabic),hintWeights=sourceOnly?Collections.emptyMap():weights(hints,gloss),mixedWeights=new HashMap<>();
         Map<String,List<String>> mixedRepairs=new HashMap<>();
@@ -713,6 +741,13 @@ public final class SearchEngine {
         allCandidates.addAll(joinedArabic.keySet()); allCandidates.addAll(joinedGloss.keySet());
         boolean completeWords=!sourceOnly&&!variant.spacingRepaired&&!knownTopic&&!searchRequest
                 &&protectedJoined.isEmpty()&&hints.size()>=2&&hints.size()<=8;
+        HindiRun hindiRun = completeWords && hints.size() >= 4 ? HindiRun.plan(hints) : null;
+        boolean partialPair = completeWords && !mixedScript && hints.size() >= 3
+                && new HashSet<>(hints).size() == hints.size()
+                && hints.get(hints.size()-1).length() >= 3
+                && hints.stream().noneMatch(t -> t.length() > 32 || VoiceTranscript.preserveBoundaryWord(t)
+                        || WordSpacing.possibleJoinedNegative(t) || t.codePoints().anyMatch(Character::isDigit));
+        boolean partialArabic = partialPair && terms.size() == hints.size() && arabicOnly(retrievalText);
         String arPrefix=completeWords&&arabicOnly(retrievalText)?incomplete(terms,arabic):null;
         String glossPrefix=completeWords?incomplete(hints,gloss):null;
         TextMatch noArabic=TextMatch.compare(terms,Collections.emptyList(),Collections.emptyMap(),weights);
@@ -736,10 +771,16 @@ public final class SearchEngine {
                 ar=preferCompleteRepair(ar,completeWord(arabic,d,terms,weights,arPrefix));
             if(glossPrefix!=null&&hint.coverage<1&&meanings.containsKey(d))
                 hint=preferCompleteRepair(hint,completeWord(gloss,d,hints,hintWeights,glossPrefix));
+            if (partialArabic && ar.coverage < 1 && lexical.containsKey(d))
+                ar = preferCompleteRepair(ar, editedPrefix(arabic, d, terms, weights));
+            if (partialPair && hint.coverage < 1 && meanings.containsKey(d))
+                hint = preferCompleteRepair(hint, editedPrefix(gloss, d, hints, hintWeights));
             ar=preferCompleteRepair(ar,joinedArabic.get(d));
             if(completeWords&&hint.accepted&&hint.coverage==1&&hint.exact<hint.total&&hint.proximity<.5)
                 hint=preferCompleteRepair(hint,compactTranslation(d,hints,glossRepairs,hintWeights));
             hint=preferCompleteRepair(hint,joinedGloss.get(d));
+            if (hindiRun != null && hint.accepted && !hint.phrase && hint.exact < hint.total)
+                hint = preferCompleteRepair(hint, hindiRun.match(gloss, d));
             if(anchors.get(d)&&(!ar.accepted||ar.coverage<1))
                 ar=preferCompleteRepair(ar,passage.search(arabic.tokens.get(d),alifSpellings.get(d),SearchEngine::cancelled));
             TextMatch focused=focusedHints.equals(hints)||!meaningEvidence.get(d)?hint:gloss.compare(d,focusedHints,glossRepairs,hintWeights);
@@ -1328,6 +1369,108 @@ public final class SearchEngine {
                 best=best==null?result:preferCompleteRepair(best,result);
         }
         return best;
+    }
+
+    /**
+     * Keep a remembered Hindi sentence in one translation. Source-aligned
+     * roman spellings provide context for up to two remembered synonyms.
+     * Matching scattered concepts across editions cannot pass this check.
+     */
+    private static final class HindiRun {
+        final List<String> words = new ArrayList<>();
+        final List<Set<String>> meanings = new ArrayList<>();
+
+        static HindiRun plan(List<String> query) {
+            HindiRun plan = new HindiRun();
+            boolean hasMeaning = false, hasRoman = false;
+            for (String word : query) {
+                if (word.length() > 32 || VoiceTranscript.preserveBoundaryWord(word)
+                        || !word.codePoints().allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.LATIN
+                            || Character.UnicodeScript.of(c) == Character.UnicodeScript.DEVANAGARI)) return null;
+                String roman = MeaningSearch.romanizeHindi(word);
+                if (roman.isEmpty() || plan.words.contains(roman)) return null;
+                hasRoman |= roman.equals(word);
+                plan.words.add(roman);
+                Set<String> alternatives = new HashSet<>();
+                for (String other : MeaningSearch.alternatives(word)) {
+                    if (other.isEmpty() || Character.UnicodeScript.of(other.codePointAt(0))
+                            != Character.UnicodeScript.DEVANAGARI || VoiceTranscript.preserveBoundaryWord(other)) continue;
+                    String translated = MeaningSearch.romanizeHindi(other);
+                    if (!translated.equals(roman)) alternatives.add(translated);
+                }
+                plan.meanings.add(alternatives);
+                hasMeaning |= !alternatives.isEmpty();
+            }
+            return hasMeaning && hasRoman ? plan : null;
+        }
+
+        TextMatch match(Index index, int doc) {
+            BitSet generated = index.generatedTokens.get(doc), starts = index.fieldStarts.get(doc);
+            if (generated == null || starts == null) return null;
+            List<String> text = index.tokens.get(doc);
+            int best = 3, n = words.size();
+            for (int pos = generated.nextSetBit(0); pos >= 0 && pos + n <= text.size();
+                    pos = generated.nextSetBit(pos+1)) {
+                if (starts.previousSetBit(pos+n-1) > pos) continue;
+                int aliases = 0, j = 0;
+                for (; j < n; j++) {
+                    String actual = text.get(pos+j);
+                    if (words.get(j).equals(actual)) continue;
+                    if (!meanings.get(j).contains(actual) || ++aliases > 2) break;
+                }
+                if (j == n && aliases > 0 && n-aliases >= 3) best = Math.min(best, aliases);
+            }
+            return best > 2 ? null : TextMatch.translatedRun(n,best);
+        }
+    }
+
+    /** An unfinished last word and a separate typo can arrive together.
+     * Verify their order against a single original field. One substantial
+     * literal anchor is mandatory, regardless of the retrieval seed. */
+    private TextMatch editedPrefix(Index index, int doc, List<String> query, Map<String, Double> weights) {
+        List<String> words = index.tokens.get(doc);
+        String[] expanded = index == arabic ? alifSpellings.get(doc) : null;
+        BitSet starts = index.fieldStarts.get(doc), generated = index.generatedTokens.get(doc);
+        int tail = query.size() - 1;
+        String prefix = query.get(tail);
+        for (int end = tail; end < words.size(); end++) {
+            if ((end & 127) == 0) cancelled();
+            int start = end - tail;
+            String word = words.get(end);
+            String full = expanded != null && expanded[end] != null && expanded[end].startsWith(prefix)
+                    ? expanded[end] : word;
+            if (!full.startsWith(prefix) || full.length() <= prefix.length() || full.length() > prefix.length() + 6
+                    || starts != null && starts.previousSetBit(end) > start
+                    || generated != null && generated.get(end) || VoiceTranscript.preserveBoundaryWord(word)
+                    || WordSpacing.possibleJoinedNegative(word)) continue;
+            Map<String, List<String>> fixes = new HashMap<>();
+            fixes.put(prefix, Collections.singletonList(word));
+            boolean anchor = false, typo = false;
+            int i = 0;
+            for (; i < tail; i++) {
+                String typed = query.get(i), actual = words.get(start+i);
+                if (typed.equals(actual)) { anchor |= typed.length() >= 4; continue; }
+                String ordinary = expanded == null ? null : expanded[start+i];
+                if (VoiceTranscript.preserveBoundaryWord(actual) || WordSpacing.possibleJoinedNegative(actual)) break;
+                if (!typed.equals(ordinary)) {
+                    if (typo || !nearSpelling(typed, actual) && (ordinary == null || !nearSpelling(typed, ordinary))) break;
+                    typo = true;
+                }
+                fixes.put(typed, Collections.singletonList(actual));
+            }
+            if (i != tail || !typo || !anchor) continue;
+            TextMatch match = TextMatch.compare(query, words.subList(start, end+1), fixes, weights);
+            if (match.accepted && match.coverage == 1 && match.continuity == 1 && match.exact > 0) return match;
+        }
+        return null;
+    }
+
+    private static boolean nearSpelling(String typed, String word) {
+        // Inside a proved phrase a short Arabic word may lose a medial long vowel.
+        if (typed.length() == 2 && word.length() == 3 && Arabic.hasArabic(word))
+            return typed.charAt(0) == word.charAt(0) && typed.charAt(1) == word.charAt(2)
+                    && "اوي".indexOf(word.charAt(1)) >= 0;
+        return plausibleEdit(typed, word) && TextMatch.distance(typed, word, 1) <= 1;
     }
 
     private static boolean anchoredEdit(String typed,String word){

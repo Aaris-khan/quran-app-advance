@@ -326,6 +326,14 @@ public final class VoiceFollowTracker {
                 return true;
             }
         }
+        // A provider's alternative may repeat the old ending verbatim. Its
+        // rolling context must not outvote a distinctive PRIMARY opening.
+        // This shortcut needs the actual, unchanged accepted prefix, even
+        // when the rolling ten-word display has already moved past it.
+        if (localOnly && ordinal >= 0 && active != null && fresh != null
+                && fresh.size() >= 3 && fresh.size() <= 10 && extension.isEmpty()) {
+            if (adjacentOpening(out, nearby, active, fresh, ordinal)) return true;
+        }
         boolean interrupted = false;
         if (atEnd && fresh != null && fresh.size() == 1 && !queries.isEmpty()) {
             // The first word of the next verse can occur near the end of the
@@ -440,12 +448,78 @@ public final class VoiceFollowTracker {
                 anchored = true;
             }
         }
+        // A cumulative provider can retain several earlier bad words
+        // indefinitely. A complete, distinctive new ayah can independently
+        // restore a local position without certifying the earlier speech.
+        if (!anchored && localOnly && ordinal >= 0 && !update.primaryTextTruncated
+                && !update.previousPrimaryTextTruncated && update.utteranceHypotheses.size() == 1
+                && queries.size() == 1 && queries.get(0).size() >= 6) {
+            Candidate recovered = wholeForwardAyah(nearby, ordinal, primary);
+            if (recovered != null) {
+                out.put(recovered.id, recovered);
+                anchored = true;
+            }
+        }
         if (localOnly && queries.size() == 1 && (atEnd || interrupted)
                 && ambiguousDirection(out, currentId, ordinal, atEnd)) {
             out.clear();
             return true;
         }
         return anchored;
+    }
+
+    /**
+     * Recover from one or two lost words at an ayah break. Only a unique,
+     * contiguous primary run in the immediate successor can override stale
+     * alternatives. Never certify a gap, a clipped qualifier or a repeat.
+     */
+    private boolean adjacentOpening(Map<String, Candidate> out, List<Ayah> nearby, Prepared current, List<String> fresh, int ordinal) {
+        int next = tokenAfter(current, lastAcceptedEnd);
+        if (next < 1 || current.keys.length - next > 2) return false;
+        for (int i = next - 1; i < current.keys.length; i++) {
+            if (VoiceTranscript.preserveBoundaryWord(current.keys[i])
+                    || WordSpacing.possibleJoinedNegative(current.keys[i])) return false;
+        }
+        for (Ayah ayah : nearby) {
+            if (ayah.ordinal != ordinal + 1) continue;
+            Prepared successor = prepare(ayah);
+            for (int skip = 0; skip <= Math.min(1, fresh.size() - 3); skip++) {
+                if (skip > 0 && (!Arabic.hasArabic(fresh.get(0))
+                        || VoiceTranscript.preserveBoundaryWord(fresh.get(0))
+                        || WordSpacing.possibleJoinedNegative(fresh.get(0)))) return false;
+                List<String> opening = fresh.subList(skip, fresh.size());
+                if (!agreesAt(successor, 0, opening)) continue;
+                // A common opening may occur in the current ayah or twice
+                // in the successor. When the last word was lost, hold the
+                // current highlight for another word instead of rewinding.
+                if (next < current.keys.length && opening.size() <= 5) {
+                    if (literalRun(current, opening) != null) return true;
+                    for (int i = 1; i + opening.size() <= successor.keys.length; i++)
+                        if (agreesAt(successor, i, opening)) return true;
+                }
+                if (String.join("", opening).length() < (skip == 0 ? 8 : 10)) return false;
+                Match match = literalRun(successor, opening);
+                if (match == null || match.exact < 3) return false;
+                for (Ayah other : nearby) {
+                    Prepared source = prepare(other);
+                    for (int i = other.ordinal == ayah.ordinal ? 1 : 0; i + opening.size() <= source.keys.length; i++)
+                        if (agreesAt(source, i, opening)) {
+                            // Even a partial repeat can cause a spurious
+                            // backwards jump after a noisy first word.
+                            return skip > 0 && next < current.keys.length && opening.size() <= 5
+                                    && literalRun(current, opening.subList(1, opening.size())) != null;
+                        }
+                }
+                // The optional intrusion contributes neither a match nor
+                // completion evidence. Retain the full query's denominator.
+                if (skip > 0) match = new Match(successor.source, 0, opening.size()-1,
+                        opening.size(), match.exact, fresh.size(), Math.min(6, opening.size()), true, fresh.size());
+                out.put(ayah.id, new Candidate(ayah, match));
+                return true;
+            }
+            break;
+        }
+        return false;
     }
 
     private Candidate nextOpening(List<Ayah> nearby, List<String> fresh, int ordinal) {
@@ -472,6 +546,58 @@ public final class VoiceFollowTracker {
             }
         }
         return result;
+    }
+
+    private Candidate wholeForwardAyah(List<Ayah> nearby, int ordinal, String primary) {
+        List<String> heard = TextMatch.tokens(primary);
+        Candidate result = null;
+        for (Ayah ayah : nearby) {
+            if (ayah.ordinal <= ordinal || ayah.ordinal > ordinal + REVISIT_RADIUS) continue;
+            Prepared source = prepare(ayah);
+            int size = source.keys.length, start = heard.size() - size;
+            if (size < 4 || size > 8 || start < 2 || !source.keys[0].equals(heard.get(start))
+                    || !source.keys[size-1].equals(heard.get(heard.size()-1))) continue;
+            List<String> run = heard.subList(start, heard.size());
+            if (String.join("", run).length() < 14) continue;
+            // Never trim a pending qualification off the new line. Require
+            // two separate, unprotected words separating it from older noise.
+            boolean unsafe = false;
+            for (int i = start - 2; i < start; i++) {
+                String word = heard.get(i);
+                if (!Arabic.hasArabic(word) || VoiceTranscript.preserveBoundaryWord(word)
+                        || WordSpacing.possibleJoinedNegative(word)) unsafe = true;
+            }
+            if (unsafe || !closeRun(source, 0, run)) continue;
+            if (result != null) return null;
+            for (Ayah other : nearby) {
+                if (other.ordinal == ayah.ordinal) continue;
+                Prepared alternative = prepare(other);
+                for (int i = 0; i + size <= alternative.keys.length; i++)
+                    if (closeRun(alternative, i, run)) return null;
+            }
+            int exact = 0;
+            for (int i = 0; i < size; i++) if (run.get(i).equals(source.keys[i])) exact++;
+            Match match = new Match(source.source, 0, size-1, size, exact, size,
+                    Math.min(6,size), true, heard.size());
+            result = new Candidate(ayah.id, ayah.ordinal, match, false, Collections.emptyList(), primary, false);
+        }
+        return result;
+    }
+
+    // Count competing near-copies as ambiguous too. The active word
+    // itself and at least four words of the selected ayah must be literal.
+    private static boolean closeRun(Prepared source, int start, List<String> run) {
+        boolean edited = false;
+        for (int i = 0; i < run.size(); i++) {
+            String actual = source.keys[start+i], spoken = run.get(i);
+            if (actual.equals(spoken)) continue;
+            if (edited || run.size() < 5 || actual.length() < 4 || spoken.length() < 4
+                    || VoiceTranscript.preserveBoundaryWord(spoken) || VoiceTranscript.preserveBoundaryWord(actual)
+                    || WordSpacing.possibleJoinedNegative(actual) || WordSpacing.possibleJoinedNegative(spoken)
+                    || TextMatch.distance(actual, spoken, 1) > 1) return false;
+            edited = true;
+        }
+        return true;
     }
 
     private Candidate forwardRun(List<Ayah> nearby, List<String> fresh, int ordinal) {

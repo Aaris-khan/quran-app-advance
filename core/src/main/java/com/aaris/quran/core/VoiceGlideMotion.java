@@ -9,7 +9,8 @@ public final class VoiceGlideMotion {
     private static final double MAX_ACCELERATION_DP_PER_SECOND_SQUARED = 900.;
     private final double density;
     private double velocity, carry, pace = 1.;
-    private long lastTargetMs = -1;
+    private long lastTargetMs = -1, lastLineMs = -1;
+    private double lastLinePx, linePace;
     private boolean repositioning;
 
     /**
@@ -39,10 +40,34 @@ public final class VoiceGlideMotion {
         lastTargetMs = nowMs;
     }
 
+    /**
+     * A word on a new card can be several times farther away than a wrapped
+     * word inside the same card. Measure actual content travel independently
+     * of scrolling. Never extrapolate beyond the recognized line.
+     */
+    public void onLine(long nowMs, double contentY, boolean reposition) {
+        if (!Double.isFinite(contentY)) return;
+        if (reposition || lastLineMs < 0 || nowMs < lastLineMs || nowMs - lastLineMs > 3000) {
+            linePace = 0;
+        } else {
+            double travel = (contentY - lastLinePx) / density;
+            if (Math.abs(travel) < 4) return; // More words on the same line.
+            long elapsed = nowMs - lastLineMs;
+            if (travel < 0) linePace = 0;
+            else if (elapsed >= 90) {
+                double observed = Math.min(4.5, 1250 * travel / (elapsed * MAX_SPEED_DP_PER_SECOND));
+                linePace = Math.max(observed, .6 * linePace);
+            }
+        }
+        lastLineMs = nowMs;
+        lastLinePx = contentY;
+    }
+
     public void clearPace() {
         reset();
         pace = 1.;
-        lastTargetMs = -1;
+        lastTargetMs = lastLineMs = -1;
+        linePace = 0;
         repositioning = false;
     }
 
@@ -84,6 +109,8 @@ public final class VoiceGlideMotion {
         // Keep the default step contract for callers without timed reading targets.
         double catchUp = lastTargetMs < 0 ? 0. : Math.min(3., Math.abs(distancePx) / (240. * density));
         double factor = repositioning ? 3.5 : Math.max(pace, catchUp);
+        if (!repositioning && distancePx > 0)
+            factor = Math.max(factor, linePace * Math.min(1., distancePx / (64 * density)));
         double desiredStep = distancePx * -Math.expm1(-dt * Math.sqrt(factor) / TIME_CONSTANT_SECONDS);
         double desiredVelocity = sign * Math.min(Math.abs(desiredStep / dt), MAX_SPEED_DP_PER_SECOND * density * factor);
         double acceleration = MAX_ACCELERATION_DP_PER_SECOND_SQUARED * density * dt * factor;

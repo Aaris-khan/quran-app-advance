@@ -766,6 +766,34 @@ public final class VoiceDispatchTest {
         }
     }
 
+    @Test public void correctedFinalPreemptsABlockedProvisionalSearch() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class);
+            WorkerBlock blocked=new WorkerBlock(app.quranSearchWorker)) {
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();
+            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)
+                    field(field(activity,"voiceController"),"listener");
+            VoiceTranscript words=new VoiceTranscript();
+            listener.onTranscript(words.accept(1,Collections.singletonList("قل اعوذ بحفظ الفلق"),false,0));
+            pump(150);
+            // A cold index submits a source preview to this same worker.
+            Future<?> partial=(Future<?>)field(activity,"quranPreviewTask");
+            if (partial == null) partial=(Future<?>)field(activity,"quranSearchTask");
+            assertNotNull(partial);
+            assertFalse(partial.isDone());
+            int generation=((AtomicInteger)field(activity,"searchGeneration")).get();
+            listener.onTranscript(words.accept(1,Collections.singletonList("قل اعوذ برب الفلق"),true,400));
+            pump(30);
+            assertTrue(partial.isCancelled());
+            assertEquals(generation+1,((AtomicInteger)field(activity,"searchGeneration")).get());
+            assertEquals("قل اعوذ برب الفلق",((EditText)field(activity,"searchField")).getText().toString());
+            blocked.release();
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            await(()->!queue.isBusy()&&!queue.hasPending(),60);
+        }
+    }
+
     @Test public void speechBurstKeepsOneSearchAndDeliversNewestFinalWithoutCancelChurn() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
