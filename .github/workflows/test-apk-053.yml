@@ -1,4 +1,4 @@
-name: Aaris Quran 0.5.3 testing APK and Android smoke test
+name: Aaris Quran 0.5.3 Android test of the signed testing APK
 on:
   push:
     branches: [build/search-test-053-2556a52b]
@@ -7,39 +7,11 @@ on:
       - .github/testing/**
 permissions:
   contents: read
+  actions: read
 env:
   APP_COMMIT: 2556a52bddd941058d565681ed07f9ad67468d81
 jobs:
-  package:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/testing
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ env.APP_COMMIT }}
-          persist-credentials: false
-          path: source
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Assemble the merged source and verify test identity, signature, revision and search code
-        run: bash .github/testing/assemble.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Aaris-Quran-Test-0.5.3-2556a52b
-          path: |
-            deliverables/Aaris-Quran-Test-0.5.3.apk
-            deliverables/Aaris-Quran-Test-0.5.3.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
   android:
-    needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -51,6 +23,11 @@ jobs:
         with:
           name: Aaris-Quran-Test-0.5.3-2556a52b
           path: deliverables
+          run-id: 49699493797
+          github-token: ${{ github.token }}
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools emulator'
       - name: Install next to 0.5.2 and exercise search on an Android 15 emulator
         run: bash .github/testing/device.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
