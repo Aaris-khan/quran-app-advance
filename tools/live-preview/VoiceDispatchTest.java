@@ -777,7 +777,9 @@ public final class VoiceDispatchTest {
             VoiceTranscript words=new VoiceTranscript();
             listener.onTranscript(words.accept(1,Collections.singletonList("قل اعوذ بحفظ الفلق"),false,0));
             pump(150);
-            Future<?> partial=(Future<?>)field(activity,"quranSearchTask");
+            // A cold index submits a source preview to this same worker.
+            Future<?> partial=(Future<?>)field(activity,"quranPreviewTask");
+            if (partial == null) partial=(Future<?>)field(activity,"quranSearchTask");
             assertNotNull(partial);
             assertFalse(partial.isDone());
             int generation=((AtomicInteger)field(activity,"searchGeneration")).get();

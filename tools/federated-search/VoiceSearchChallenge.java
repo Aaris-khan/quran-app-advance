@@ -1,0 +1,64 @@
+package com.aaris.quran;
+
+import android.content.Context;
+import com.aaris.quran.core.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** Offline diagnostic. Strict first coordinates include repeated phrases and UI-only suggestions. */
+public final class VoiceSearchChallenge {
+    public static void main(String[] args) throws Exception {
+        Context context = new Context(new File(args[0]), new File(args[1]));
+        try (ContentStore content = new ContentStore(context);
+             TranslationStore translations = new TranslationStore(context);
+             BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+            for (int mode = 0; mode < 3; mode++) drop(content, mode);
+            SearchEngine engine = content.buildSearch(translations);
+            Map<String,int[]> scores = new LinkedHashMap<>();
+            for (String line; (line = input.readLine()) != null;) {
+                String[] fields = line.split(" ", 3);
+                String group = fields[0], expected = "Q:"+fields[1], text = fields[2];
+                int[] score = scores.computeIfAbsent(group, k -> new int[2]);
+                boolean voice = (score[1]++ & 1) == 1;
+                List<String> query = List.of(text);
+                if (voice) query = new VoiceTranscript().accept(1, query, true, 0).searchHypotheses;
+                List<FederatedSearch.Entry> results = FederatedSearch.merge(
+                        FederatedSearch.quran(content, () -> engine, query, UnifiedQuery.QURAN, voice, null), null);
+                String actual = results.isEmpty() ? "-" : results.get(0).id;
+                if (expected.equals(actual)) score[0]++;
+                else System.out.printf("%s expected %s first %s input %s%n", group, expected, actual, text);
+            }
+            scores.forEach((group, score) -> System.out.printf("%s rank one %d/%d%n", group, score[0], score[1]));
+        }
+    }
+
+    private static void drop(ContentStore content, int mode) {
+        int eligible = 0, locked = 0, recovered = 0, wrong = 0;
+        for (int s = 1; s <= 114; s++) {
+            for (int i = 1; i < content.surah(s).count; i++) {
+                Ayah a = content.ayah("Q:"+s+":"+i), b = content.ayah("Q:"+s+":"+(i+1));
+                List<String> left = TextMatch.tokens(a.arabic), right = TextMatch.tokens(b.arabic);
+                if (left.size() < 4 || right.size() < 3) continue;
+                int end = left.size()-1;
+                if (VoiceTranscript.preserveBoundaryWord(left.get(end))
+                        || VoiceTranscript.preserveBoundaryWord(left.get(end-1))) continue;
+                eligible++;
+                RecitationReplay.Reader reader = new RecitationReplay.Reader(content, a.id);
+                String before = String.join(" ", left.subList(Math.max(0,end-7), end));
+                VoiceFollowTracker.Candidate lock = reader.accept(1, before, true, 0);
+                if (lock == null || !lock.id.equals(a.id) || lock.match.activeWordIndex != end-1) continue;
+                locked++;
+                String next = String.join(" ", right.subList(0,3));
+                List<String> heard = mode == 0 ? List.of(next) : mode == 1 ? List.of("ضجيج "+next)
+                        : List.of(next, String.join(" ",left.subList(end-2,end+1)));
+                VoiceFollowTracker.Candidate target = reader.accept(2, heard, false, 430);
+                if (target == null) continue;
+                if (target.id.equals(b.id) && target.match.activeWordIndex == 2) recovered++;
+                else if (!target.id.equals(a.id) || target.match.activeWordIndex < end-1) wrong++;
+            }
+        }
+        System.out.printf("drop mode=%d eligible=%d initial=%d recovered=%d wrong=%d%n",
+                mode, eligible, locked, recovered, wrong);
+    }
+}

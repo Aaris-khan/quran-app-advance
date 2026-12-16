@@ -81,6 +81,12 @@ public final class TextMatch {
         );
         accepted=allowed&&matched>0&&(total==1||matched>=2&&coverage>=.18||sparseRecall);
     }
+    /** A contiguous transliterated meaning has no literal quotation evidence. */
+    static TextMatch translatedRun(int total, int aliases) {
+        double weight = (.9 * (total - aliases) + .75 * aliases) / total;
+        return new TextMatch(total,total,0,total,total,weight,1,1,true,false,false,false,false,false,true);
+    }
+
     /** Measured across one passage. A single ayah is never labelled as the whole quotation. */
     static TextMatch orderedPassage(int matched,int total,int exact){
         double coverage=(double)matched/total;

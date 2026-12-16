@@ -448,6 +448,18 @@ public final class VoiceFollowTracker {
                 anchored = true;
             }
         }
+        // A cumulative provider can retain several earlier bad words
+        // indefinitely. A complete, distinctive new ayah can independently
+        // restore a local position without certifying the earlier speech.
+        if (!anchored && localOnly && ordinal >= 0 && !update.primaryTextTruncated
+                && !update.previousPrimaryTextTruncated && update.utteranceHypotheses.size() == 1
+                && queries.size() == 1 && queries.get(0).size() >= 6) {
+            Candidate recovered = wholeForwardAyah(nearby, ordinal, primary);
+            if (recovered != null) {
+                out.put(recovered.id, recovered);
+                anchored = true;
+            }
+        }
         if (localOnly && queries.size() == 1 && (atEnd || interrupted)
                 && ambiguousDirection(out, currentId, ordinal, atEnd)) {
             out.clear();
@@ -534,6 +546,58 @@ public final class VoiceFollowTracker {
             }
         }
         return result;
+    }
+
+    private Candidate wholeForwardAyah(List<Ayah> nearby, int ordinal, String primary) {
+        List<String> heard = TextMatch.tokens(primary);
+        Candidate result = null;
+        for (Ayah ayah : nearby) {
+            if (ayah.ordinal <= ordinal || ayah.ordinal > ordinal + REVISIT_RADIUS) continue;
+            Prepared source = prepare(ayah);
+            int size = source.keys.length, start = heard.size() - size;
+            if (size < 4 || size > 8 || start < 2 || !source.keys[0].equals(heard.get(start))
+                    || !source.keys[size-1].equals(heard.get(heard.size()-1))) continue;
+            List<String> run = heard.subList(start, heard.size());
+            if (String.join("", run).length() < 14) continue;
+            // Never trim a pending qualification off the new line. Require
+            // two separate, unprotected words separating it from older noise.
+            boolean unsafe = false;
+            for (int i = start - 2; i < start; i++) {
+                String word = heard.get(i);
+                if (!Arabic.hasArabic(word) || VoiceTranscript.preserveBoundaryWord(word)
+                        || WordSpacing.possibleJoinedNegative(word)) unsafe = true;
+            }
+            if (unsafe || !closeRun(source, 0, run)) continue;
+            if (result != null) return null;
+            for (Ayah other : nearby) {
+                if (other.ordinal == ayah.ordinal) continue;
+                Prepared alternative = prepare(other);
+                for (int i = 0; i + size <= alternative.keys.length; i++)
+                    if (closeRun(alternative, i, run)) return null;
+            }
+            int exact = 0;
+            for (int i = 0; i < size; i++) if (run.get(i).equals(source.keys[i])) exact++;
+            Match match = new Match(source.source, 0, size-1, size, exact, size,
+                    Math.min(6,size), true, heard.size());
+            result = new Candidate(ayah.id, ayah.ordinal, match, false, Collections.emptyList(), primary, false);
+        }
+        return result;
+    }
+
+    // Count competing near-copies as ambiguous too. The active word
+    // itself and at least four words of the selected ayah must be literal.
+    private static boolean closeRun(Prepared source, int start, List<String> run) {
+        boolean edited = false;
+        for (int i = 0; i < run.size(); i++) {
+            String actual = source.keys[start+i], spoken = run.get(i);
+            if (actual.equals(spoken)) continue;
+            if (edited || run.size() < 5 || actual.length() < 4 || spoken.length() < 4
+                    || VoiceTranscript.preserveBoundaryWord(spoken) || VoiceTranscript.preserveBoundaryWord(actual)
+                    || WordSpacing.possibleJoinedNegative(actual) || WordSpacing.possibleJoinedNegative(spoken)
+                    || TextMatch.distance(actual, spoken, 1) > 1) return false;
+            edited = true;
+        }
+        return true;
     }
 
     private Candidate forwardRun(List<Ayah> nearby, List<String> fresh, int ordinal) {

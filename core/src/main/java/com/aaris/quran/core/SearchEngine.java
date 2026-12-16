@@ -741,6 +741,7 @@ public final class SearchEngine {
         allCandidates.addAll(joinedArabic.keySet()); allCandidates.addAll(joinedGloss.keySet());
         boolean completeWords=!sourceOnly&&!variant.spacingRepaired&&!knownTopic&&!searchRequest
                 &&protectedJoined.isEmpty()&&hints.size()>=2&&hints.size()<=8;
+        HindiRun hindiRun = completeWords && hints.size() >= 4 ? HindiRun.plan(hints) : null;
         boolean partialPair = completeWords && !mixedScript && hints.size() >= 3
                 && new HashSet<>(hints).size() == hints.size()
                 && hints.get(hints.size()-1).length() >= 3
@@ -778,6 +779,8 @@ public final class SearchEngine {
             if(completeWords&&hint.accepted&&hint.coverage==1&&hint.exact<hint.total&&hint.proximity<.5)
                 hint=preferCompleteRepair(hint,compactTranslation(d,hints,glossRepairs,hintWeights));
             hint=preferCompleteRepair(hint,joinedGloss.get(d));
+            if (hindiRun != null && hint.accepted && !hint.phrase && hint.exact < hint.total)
+                hint = preferCompleteRepair(hint, hindiRun.match(gloss, d));
             if(anchors.get(d)&&(!ar.accepted||ar.coverage<1))
                 ar=preferCompleteRepair(ar,passage.search(arabic.tokens.get(d),alifSpellings.get(d),SearchEngine::cancelled));
             TextMatch focused=focusedHints.equals(hints)||!meaningEvidence.get(d)?hint:gloss.compare(d,focusedHints,glossRepairs,hintWeights);
@@ -1366,6 +1369,59 @@ public final class SearchEngine {
                 best=best==null?result:preferCompleteRepair(best,result);
         }
         return best;
+    }
+
+    /**
+     * Keep a remembered Hindi sentence in one translation. Source-aligned
+     * roman spellings provide context for up to two remembered synonyms.
+     * Matching scattered concepts across editions cannot pass this check.
+     */
+    private static final class HindiRun {
+        final List<String> words = new ArrayList<>();
+        final List<Set<String>> meanings = new ArrayList<>();
+
+        static HindiRun plan(List<String> query) {
+            HindiRun plan = new HindiRun();
+            boolean hasMeaning = false, hasRoman = false;
+            for (String word : query) {
+                if (word.length() > 32 || VoiceTranscript.preserveBoundaryWord(word)
+                        || !word.codePoints().allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.LATIN
+                            || Character.UnicodeScript.of(c) == Character.UnicodeScript.DEVANAGARI)) return null;
+                String roman = MeaningSearch.romanizeHindi(word);
+                if (roman.isEmpty() || plan.words.contains(roman)) return null;
+                hasRoman |= roman.equals(word);
+                plan.words.add(roman);
+                Set<String> alternatives = new HashSet<>();
+                for (String other : MeaningSearch.alternatives(word)) {
+                    if (other.isEmpty() || Character.UnicodeScript.of(other.codePointAt(0))
+                            != Character.UnicodeScript.DEVANAGARI || VoiceTranscript.preserveBoundaryWord(other)) continue;
+                    String translated = MeaningSearch.romanizeHindi(other);
+                    if (!translated.equals(roman)) alternatives.add(translated);
+                }
+                plan.meanings.add(alternatives);
+                hasMeaning |= !alternatives.isEmpty();
+            }
+            return hasMeaning && hasRoman ? plan : null;
+        }
+
+        TextMatch match(Index index, int doc) {
+            BitSet generated = index.generatedTokens.get(doc), starts = index.fieldStarts.get(doc);
+            if (generated == null || starts == null) return null;
+            List<String> text = index.tokens.get(doc);
+            int best = 3, n = words.size();
+            for (int pos = generated.nextSetBit(0); pos >= 0 && pos + n <= text.size();
+                    pos = generated.nextSetBit(pos+1)) {
+                if (starts.previousSetBit(pos+n-1) > pos) continue;
+                int aliases = 0, j = 0;
+                for (; j < n; j++) {
+                    String actual = text.get(pos+j);
+                    if (words.get(j).equals(actual)) continue;
+                    if (!meanings.get(j).contains(actual) || ++aliases > 2) break;
+                }
+                if (j == n && aliases > 0 && n-aliases >= 3) best = Math.min(best, aliases);
+            }
+            return best > 2 ? null : TextMatch.translatedRun(n,best);
+        }
     }
 
     /** An unfinished last word and a separate typo can arrive together.

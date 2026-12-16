@@ -71,6 +71,14 @@ public final class SmartQuranRuntimeChecks {
                 if(hit.match().pronunciation)check(!hit.match().phrase&&hit.match().exact==0
                         &&!hit.reference(),"Inferred sounds cannot prove a quotation");
             }
+            SearchEngine.Result remembered = engine.search("allah kisi jaan par bojh",5).results.get(0);
+            check(remembered.ayah.id.equals("Q:2:286") && remembered.meaning && !remembered.match.phrase
+                    && remembered.match.exact == 0 && !remembered.reference,
+                    "A compact Hinglish paraphrase is a meaning result, never an exact quote");
+            for (String request : List.of("surah baqara ayat do sau pachpan","सूरह बकरा आयत दो सौ पचपन",
+                    "سورہ بقرہ آیت دو سو پچپن"))
+                check(QuranReference.suggestNamedAyah(request).canonical.equals("2:255")
+                        && !QuranReference.parse(request).isReference(),"Spoken title preview keeps a deliberate tap");
             List<String> late = Arrays.asList("قل اعوذ بحفظ الفلق","قل اعوذ بمثل الفلق",
                     "قل اعوذ بحال الفلق","قل اعوذ برب الفلق");
             List<FederatedSearch.Entry> rescued = FederatedSearch.merge(

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dependencies", required=True, type=Path)
+    parser.add_argument("--challenge", action="store_true", help="Run the extended voice and ranking diagnostic alone")
     args = parser.parse_args()
     lock = json.loads((ROOT / "tools/host-search/dependencies.json").read_text())
     jars = []
@@ -43,6 +44,13 @@ def main():
             "-target", "17", "-Xlint:-options", "-encoding", "UTF-8",
             "-cp", dependencies, "-d", str(classes), *map(str, sources)
         ], check=True)
+        if args.challenge:
+            from voice_challenge import groups
+            queries = "".join(f"{group} {query}\n" for group, rows in groups(ROOT).items() for query in rows)
+            subprocess.run(["java", "-Xmx256m", "-cp", str(classes) + ":" + dependencies,
+                            "com.aaris.quran.VoiceSearchChallenge", str(ROOT / "app/src/main/assets"), str(files)],
+                           input=queries.encode("utf-8"), check=True, timeout=600)
+            return
         subprocess.run([
             "java", "-Xmx256m", "-cp", str(classes) + ":" + dependencies,
             "com.aaris.quran.FederatedRuntimeChecks", str(ROOT / "app/src/main/assets"), str(files)

@@ -42,6 +42,7 @@ public final class LiveReadingChecks {
 
     public static int run() {
         checks = 0;
+        longNoisyPrimary();
         droppedBoundary();
         rapidCardMotion();
         bidirectionalReading();
@@ -57,6 +58,28 @@ public final class LiveReadingChecks {
         dispatchAndPace();
         rapidSpeech();
         return checks;
+    }
+
+    private static void longNoisyPrimary() {
+        Ayah a = new Ayah(107,3,"ولا يحض على طعام المسكين","fixture",0);
+        Ayah b = new Ayah(107,4,"فويل للمصلين","fixture",1);
+        Ayah c = new Ayah(107,5,"الذين هم عن صلاتهم ساهون","fixture",2);
+        Reader reader = new Reader(a,Arrays.asList(a,b,c));
+        reader.hear(1,0,false,a.arabic);
+        String line = "الذين هم عن خلاتهم ساهون";
+        VoiceFollowTracker.Candidate result = reader.hear(1,1100,false,a.arabic+" فويل للمخلين "+line);
+        check(result != null && reader.current == c && result.match.exact == 4
+                && result.match.activeText(c.arabic).equals("ساهون"),
+                "A noisy retained phrase can reacquire a whole distinctive local ayah");
+        Reader guarded = new Reader(a,Arrays.asList(a,b,c));
+        guarded.hear(1,0,false,a.arabic);
+        check(guarded.hear(1,1100,false,a.arabic+" فويل لا "+line)==null,
+                "Do not strip a negative before a possible new ayah");
+        Ayah repeat = new Ayah(107,6,c.arabic,"duplicate fixture",3);
+        Reader ambiguous = new Reader(a,Arrays.asList(a,b,c,repeat));
+        ambiguous.hear(1,0,false,a.arabic);
+        check(ambiguous.hear(1,1100,false,a.arabic+" فويل للمخلين "+line)==null,
+                "A repeated close match remains unresolved");
     }
 
     private static void droppedBoundary() {
