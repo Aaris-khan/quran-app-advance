@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-26-arabic-preview";
+    public static final String VERSION = "ranked-27-ordered-passages";
     private enum Mode { FULL, ARABIC_PREVIEW, READER }
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
@@ -77,6 +77,7 @@ public final class SearchEngine {
         /** Verified source-word spacing for highlights only; the user's query remains unchanged. */
         public final String evidenceQuery;
         public final int sourceWordCount;
+        public final QuranPassage passage;
         Result(Ayah ayah,Strength strength,List<String> reasons,double score,List<Integer> variants,double cost) {
             this(ayah,strength,reasons,score,variants,cost,TextMatch.exactReference(),true,false);
         }
@@ -90,6 +91,11 @@ public final class SearchEngine {
             this(ayah,strength,reasons,score,variants,cost,match,reference,meaning,evidenceQuery,Arabic.tokens(ayah.arabic).size());
         }
         private Result(Ayah ayah,Strength strength,List<String> reasons,double score,List<Integer> variants,double cost,TextMatch match,boolean reference,boolean meaning,String evidenceQuery,int sourceWordCount) {
+            this(ayah,strength,reasons,score,variants,cost,match,reference,meaning,evidenceQuery,sourceWordCount,null);
+        }
+        private Result(Ayah ayah,Strength strength,List<String> reasons,double score,List<Integer> variants,double cost,
+                       TextMatch match,boolean reference,boolean meaning,String evidenceQuery,int sourceWordCount,QuranPassage passage) {
+            this.passage=passage;
             this.match=match;this.reference=reference;this.meaning=meaning;
             this.evidenceQuery=evidenceQuery==null?"":evidenceQuery;
             pronunciation=match.pronunciation;this.sourceWordCount=sourceWordCount;
@@ -105,15 +111,17 @@ public final class SearchEngine {
         public final int candidates;
         public final long elapsedNanos;
         public final FragmentSearch.Report fragments;
+        /** Non-null only for a unique, fully checked span of the original Arabic index. */
+        public final QuranPassage passage;
         Response(String query,String intent,List<Result> results,List<Variant> variants,Map<String,Integer> trace,long started) {
-            this(query,intent,results,variants,trace,started,null);
+            this(query,intent,results,variants,trace,started,null,null);
         }
-        Response(String query,String intent,List<Result> results,List<Variant> variants,Map<String,Integer> trace,long started,FragmentSearch.Report fragments) {
+        Response(String query,String intent,List<Result> results,List<Variant> variants,Map<String,Integer> trace,long started,FragmentSearch.Report fragments,QuranPassage passage) {
             this.query=query;this.intent=intent;this.results=Collections.unmodifiableList(new ArrayList<>(results));
             this.variants=Collections.unmodifiableList(new ArrayList<>(variants));
             this.trace=Collections.unmodifiableMap(new LinkedHashMap<>(trace));
             candidates=trace.getOrDefault("candidates",0);elapsedNanos=System.nanoTime()-started;
-            this.fragments=fragments;
+            this.fragments=fragments;this.passage=passage;
             gate=fragments!=null&&(results.isEmpty()||results.get(0).match.coverage<1)?"FRAGMENTS_ONLY":results.isEmpty()?(fragments==null?"NO_RELIABLE_MATCH":"FRAGMENTS_ONLY"):results.get(0).strength==Strength.STRONG_TEXT?"STRONG_TEXT":"RELATED";
         }
     }
@@ -203,6 +211,7 @@ public final class SearchEngine {
     private final List<Document> docs;
     private final List<String> safe=new ArrayList<>();
     private final Map<String,Integer> coordinates=new HashMap<>();
+    private final QuranPassage.Index passages;
     private final Index arabic=new Index(),gloss=new Index(),sound=new Index();
     // Only the source's actual dagger alif can supply an ordinary written alif.
     // Keep these postings separate from literal words and their frequency scores.
@@ -245,6 +254,7 @@ public final class SearchEngine {
             compact.add(new Document(doc.ayah,"",""));
         }
         docs=Collections.unmodifiableList(compact);
+        passages=new QuranPassage.Index(docs,arabic.tokens,alifSpellings);
         arabic.finish();gloss.finish();sound.finish();
         indexByLength(arabic.terms.keySet(),arabicByLength);indexByLength(gloss.terms.keySet(),glossByLength);indexByLength(sound.terms.keySet(),soundByLength);
         for(String word:sound.terms.keySet()){
@@ -527,17 +537,60 @@ public final class SearchEngine {
             results.add(new Result(r.ayah,r.strength,reasons,r.score+fused.get(e.getKey())*.0001,votes.get(e.getKey()),r.transformationCost,r.match,r.reference,r.meaning,r.evidenceQuery,r.sourceWordCount));
         }
         results.sort(RESULT_ORDER);
+        QuranPassage passage=null;
+        if(mode!=Mode.READER&&!longUser&&intent.equals("TEXT")&&originals.size()==1
+                &&originals.get(0).origin==Origin.USER&&raw.length()<=LongQuery.SHORT_CHARS
+                &&Arabic.hasArabic(raw)&&arabicOnly(raw)){
+            List<String> spoken=Arabic.tokens(Arabic.tolerant(raw));
+            passage=passages.find(spoken,word->wordDocuments(arabic,word));
+            if(passage!=null)prependPassage(passage,spoken,candidates,results,trace);
+        }
         trace.put("variants",variants.size());trace.put("candidates",candidates.size());trace.put("accepted",results.size());
         trace.put("rejected",Math.max(0,candidates.size()-results.size()));
         if(mode==Mode.READER)trace.put("recitation_source_only",1);
         if(mode==Mode.ARABIC_PREVIEW)trace.put("arabic_preview",1);
         if(longUser){trace.put("long_query",1);trace.put("source_windows",sourceWindows);}
         FragmentSearch.Report partial=null;
-        if(mode==Mode.FULL&&fragments!=null&&!longUser&&originals.size()==1&&originals.get(0).origin==Origin.USER&&intent.equals("TEXT")&&
+        if(passage==null&&mode==Mode.FULL&&fragments!=null&&!longUser&&originals.size()==1&&originals.get(0).origin==Origin.USER&&intent.equals("TEXT")&&
             (results.isEmpty()||results.get(0).strength!=Strength.STRONG_TEXT))partial=fragments.search(originals.get(0).original);
         if(partial!=null){trace.put("fragments",partial.fragments.size());trace.put("fragment_matched_words",partial.matchedTokens);trace.put("fragment_query_words",partial.totalTokens);}
         int count=Math.min(Math.max(1,Math.min(6236,limit)),results.size());
-        return new Response(raw,intent,new ArrayList<>(results.subList(0,count)),variants,trace,started,partial);
+        return new Response(raw,intent,new ArrayList<>(results.subList(0,count)),variants,trace,started,partial,passage);
+    }
+
+    /** Cheap rescue for lower-ranked speech alternatives. No fuzzy or translation scans. */
+    public Response exactSpeechPassage(String input) {
+        if(input==null||input.length()>LongQuery.SHORT_CHARS||!arabicOnly(input))return null;
+        long started=System.nanoTime();
+        List<String> words=Arabic.tokens(Arabic.tolerant(input));
+        QuranPassage span=passages.find(words,word->wordDocuments(arabic,word));
+        if(span==null||span.approximate)return null;
+        List<Result> results=new ArrayList<>();
+        Map<String,Integer> trace=new LinkedHashMap<>();
+        prependPassage(span,words,new HashSet<>(),results,trace);
+        trace.put("candidates",results.size());
+        trace.put("speech_alternative",1);
+        return new Response(input,"TEXT",results,Collections.singletonList(new Variant(new Query(input,Origin.USER,false))),
+                trace,started,null,span);
+    }
+
+    private void prependPassage(QuranPassage span,List<String> spoken,Set<Integer> candidates,
+                                List<Result> results,Map<String,Integer> trace){
+        results.removeIf(result->span.contains(result.ayah));
+        trace.put("passage_ayahs",span.last-span.first+1);
+        trace.put("passage_edits",span.approximate?1:0);
+        List<String> reasons=Collections.singletonList((span.approximate?"Possible passage, one word differs · ":
+            "Ordered Arabic passage · ")+span.reference());
+        // Each result describes the same full alignment. Its highlight belongs only to that ayah.
+        TextMatch match=span.match(passages,spoken);
+        List<Result> ordered=new ArrayList<>();
+        for(int d=span.firstDoc;d<=span.lastDoc;d++){
+            candidates.add(d);
+            ordered.add(new Result(docs.get(d).ayah,span.approximate?Strength.RELATED:Strength.STRONG_TEXT,
+                reasons,match.score,Collections.singletonList(0),span.approximate?1:0,match,false,false,
+                span.evidence(passages,d),arabic.tokens.get(d).size(),span));
+        }
+        results.addAll(0,ordered);
     }
     private static String variantKey(Variant variant){
         // A complete explicit formulation and an extracted text window can normalize to
@@ -564,7 +617,13 @@ public final class SearchEngine {
             if(WordSpacing.hasJoinedNegative(term,arabic.terms::containsKey,SearchEngine::cancelled))protectedJoined.add(term);
         Pronunciation.Matcher pronunciation=sourceOnly?null:new Pronunciation.Matcher(retrievalText);
         List<String> sounds=sourceOnly?Collections.emptyList():Pronunciation.keys(pronunciation.query);
-        boolean pronunciationEligible=!sourceOnly&&!hints.stream().anyMatch(term->TextMatch.negative(term)&&!Pronunciation.isNegation(term))&&!sounds.isEmpty()
+        // For a recognized standalone topic, an unrelated near-spelling can
+        // flood the first page (e.g. इंसाफ matching इंसान, or sood matching food).
+        // Keep source literals and the closed vocabulary when it has actual postings.
+        boolean knownTopic=!sourceOnly && (hints.size()==1||searchRequest) && hints.stream().allMatch(term->
+                !Arabic.hasArabic(term) && !TextMatch.negative(term)
+                && MeaningSearch.alternatives(term).stream().anyMatch(gloss.terms::containsKey));
+        boolean pronunciationEligible=!sourceOnly&&!knownTopic&&!hints.stream().anyMatch(term->TextMatch.negative(term)&&!Pronunciation.isNegation(term))&&!sounds.isEmpty()
             &&sounds.size()>=Math.min(2,hints.size())&&sounds.size()>=hints.size()*.6;
         boolean mixedScript=!sourceOnly&&mixedScripts(hints);
         if(variant.safe.codePointCount(0,variant.safe.length())<2)return Collections.emptyList();
@@ -581,13 +640,13 @@ public final class SearchEngine {
         for(List<String> alternatives:shortTranspositions.values())for(String word:alternatives)
             for(Posting posting:arabic.terms.get(word))pool.add(posting.doc);
         if(!sourceOnly)for(String term:new LinkedHashSet<>(hints)){
-            List<String> alternatives=mergeAlternatives(
+            List<String> alternatives=knownTopic?MeaningSearch.alternatives(term):mergeAlternatives(
                 // Arabic source tokens keep their own occurrence accounting. Translating an
                 // Arabic token into another field would let one source occurrence satisfy a
                 // repeated quotation via its own gloss (الصبر الصبر patience).
                 Arabic.hasArabic(term)?Collections.emptyList():MeaningSearch.alternatives(term),
                 mergeAlternatives(wordFormAlternatives(term,glossVocabulary,hints.size()>1),glossRepairs(term)));
-            alternatives=mergeAlternatives(alternatives,heldKeyRepairs(term,gloss));
+            if(!knownTopic)alternatives=mergeAlternatives(alternatives,heldKeyRepairs(term,gloss));
             glossRepairs.put(term,alternatives);for(String w:alternatives){List<Posting> postings=gloss.terms.get(w);if(postings!=null)for(Posting p:postings)pool.add(p.doc);}
         }
         if(pronunciationEligible&&sounds.size()>=3)for(String term:new LinkedHashSet<>(sounds)){List<String> alternatives=spellingAlternatives(term,soundVocabulary,soundByLength,3,soundRepairCache);soundRepairs.put(term,alternatives);for(String word:alternatives)for(Posting p:sound.terms.get(word))pool.add(p.doc);}
@@ -610,7 +669,7 @@ public final class SearchEngine {
         // rebuilding positions for an unrelated full field on every live-search candidate.
         // The literal anchor is already in the posting pool even when all other
         // words are missing from the dictionary. No vocabulary scan is required.
-        boolean contextAllowed=!sourceOnly&&!mixedScript&&!variant.spacingRepaired&&protectedJoined.isEmpty();
+        boolean contextAllowed=!sourceOnly&&!knownTopic&&!mixedScript&&!variant.spacingRepaired&&protectedJoined.isEmpty();
         BitSet arabicContext=contextAllowed?contextCandidates(arabic,terms):new BitSet();
         BitSet glossContext=contextAllowed?contextCandidates(gloss,hints):new BitSet();
         boolean joinedAllowed=contextAllowed&&!searchRequest;

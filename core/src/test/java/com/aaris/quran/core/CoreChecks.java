@@ -184,6 +184,7 @@ public final class CoreChecks {
         check(!References.verify("[Q:1:1] and [Q:bad]",snapshot).passed(),"Malformed citation is not ignored beside valid citation");
         check(!References.verify("[Q:1:1] plus \"unsourced quote\"",snapshot).passed(),"Unsupported quote cannot receive a verified badge");
         checks+=FragmentChecks.run();
+        checks+=PassageChecks.run();
         checks+=RankingChecks.run();
         checks+=PronunciationChecks.run();
         checks+=AdvancedSearchChecks.run();

@@ -84,6 +84,26 @@ public final class VoiceGainChecks {
         }
         check(peak(dc) <= 2, "The high-pass stage removes sustained DC offset");
 
+        // Exercise the 20 ms phase boundary with a faint fundamental plus
+        // second harmonic and noise. Count gain, never infer speech accuracy.
+        for (int pitch : new int[]{50,60,70,72,75,100,270,520}) {
+            int lifted=0;
+            for (int phase=0;phase<16;phase++) {
+                java.util.Random noise=new java.util.Random(34+phase);
+                VoiceGain filter=new VoiceGain();
+                for (int n=0;n<6;n++) {
+                    short[] frame=new short[VoiceGain.FRAME_SAMPLES];
+                    for (int i=0;i<frame.length;i++) {
+                        double t=(n*frame.length+i)*2*Math.PI*pitch/VoiceGain.SAMPLE_RATE+phase*Math.PI/8;
+                        frame[i]=(short)Math.round(10*Math.sin(t)+(pitch>60?2*Math.sin(2*t)+noise.nextGaussian():0));
+                    }
+                    double input=rms(frame);
+                    filter.process(frame);
+                    if (rms(frame)>2*input) lifted++;
+                }
+            }
+            check(pitch<=60?lifted==0:lifted>=90, "Voiced lift and mains rejection at "+pitch+" Hz: "+lifted+"/96");
+        }
         return checks;
     }
 }

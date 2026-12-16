@@ -61,7 +61,7 @@ public final class VoiceDispatchQueue {
     /** Key the evidence the consumer actually uses; reader mode includes endpoint provenance. */
     public boolean offer(VoiceTranscript.Update update, long now, boolean primaryContextOnly) {
         if (update == null || update.revision <= newestRevision) return hasPending();
-        List<String> selected = primaryContextOnly ? update.primaryContextHypotheses : update.hypotheses;
+        List<String> selected = primaryContextOnly ? update.primaryContextHypotheses : update.searchHypotheses;
         if (selected.isEmpty()) return hasPending();
         newestRevision = update.revision;
         String key = primaryContextOnly ? followKey(update) : "S" + key(selected);

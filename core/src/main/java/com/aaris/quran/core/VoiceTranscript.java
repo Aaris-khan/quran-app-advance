@@ -25,6 +25,8 @@ public final class VoiceTranscript {
         public final String displayText;
         /** Up to five bounded combinations of provider-supplied recent alternatives, for search only. */
         public final List<String> hypotheses;
+        /** Search can use the entire retained Arabic phrase, while reader alignment stays bounded. */
+        public final List<String> searchHypotheses;
         /** Previous primary context plus current alternatives; use this list for reader alignment and continuity proof. */
         public final List<String> primaryContextHypotheses;
         /** Current utterance alternatives, useful when context has changed. */
@@ -44,12 +46,13 @@ public final class VoiceTranscript {
         /** True when the primary rolling search window has omitted any spoken history in this phrase. */
         public final boolean primaryContextTruncated;
 
-        private Update(String displayText, List<String> hypotheses, List<String> primaryContextHypotheses, List<String> utteranceHypotheses,
+        private Update(String displayText, List<String> hypotheses, List<String> searchQueries, List<String> primaryContextHypotheses, List<String> utteranceHypotheses,
                 boolean isFinal, long utteranceId, long revision, boolean retrievalChanged,
                 long previousUtteranceId, String previousPrimaryText, boolean primaryTextTruncated,
                 boolean previousPrimaryTextTruncated, boolean primaryContextTruncated) {
             this.displayText = displayText;
             this.hypotheses = Collections.unmodifiableList(hypotheses);
+            this.searchHypotheses = Collections.unmodifiableList(searchQueries);
             this.primaryContextHypotheses = Collections.unmodifiableList(primaryContextHypotheses);
             this.utteranceHypotheses = Collections.unmodifiableList(utteranceHypotheses);
             this.isFinal = isFinal;
@@ -143,7 +146,12 @@ public final class VoiceTranscript {
         String display = join(boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS));
         List<List<String>> beam = extendBeam(fresh ? Collections.emptyList() : prefixAlternatives, utterances);
         ArrayList<String> retrieval = new ArrayList<>();
-        for (List<String> context : beam) retrieval.add(join(boundedTail(context, SEARCH_TOKENS, SEARCH_CHARS)));
+        ArrayList<String> searchQueries = new ArrayList<>();
+        for (List<String> context : beam) {
+            String tail = join(boundedTail(context, SEARCH_TOKENS, SEARCH_CHARS));
+            if (!retrieval.contains(tail)) retrieval.add(tail);
+            searchQueries.add(searchText(context, tail));
+        }
         if (isFinal) {
             completedSearchReference = null;
             committed = boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS);
@@ -153,9 +161,9 @@ public final class VoiceTranscript {
             lastFinalId = utteranceId; lastFinalPrimary = utterances.get(0); lastFinalTruncated = primaryTruncated;
             finalized = true;
         }
-        boolean changed = !retrieval.equals(lastQueries);
-        lastQueries = new ArrayList<>(retrieval);
-        return new Update(display, retrieval, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, ++revision, changed,
+        boolean changed = !searchQueries.equals(lastQueries);
+        lastQueries = new ArrayList<>(searchQueries);
+        return new Update(display, retrieval, searchQueries, new ArrayList<>(primaryQueries), utterances, isFinal, utteranceId, ++revision, changed,
                 fresh ? -1 : prefixFinalId, fresh ? "" : prefixFinalPrimary, primaryTruncated,
                 !fresh && prefixFinalTruncated, contextTruncated);
     }
@@ -243,12 +251,22 @@ public final class VoiceTranscript {
                 if (next < 0 || next >= utterances.size()) continue;
                 List<String> combined = stitch(prefixes.get(previous), utterances.get(next));
                 String query = join(boundedTail(combined, SEARCH_TOKENS, SEARCH_CHARS));
-                if (!seen.add(query)) continue;
+                if (!seen.add(searchText(combined, query))) continue;
                 contexts.add(combined);
                 if (contexts.size() == MAX_ALTERNATIVES) return contexts;
             }
         }
         return contexts;
+    }
+
+    // A short matching suffix must not win because the opening was dropped.
+    // Use the same identity during beam de-duplication and dispatch.
+    private static String searchText(List<String> context, String tail) {
+        String whole = join(context);
+        if (whole.equals(tail) || whole.length() > LongQuery.SHORT_CHARS || !Arabic.hasArabic(whole)) return tail;
+        return Arabic.tolerant(whole).codePoints().allMatch(cp -> cp == ' '
+                || Character.UnicodeScript.of(cp) == Character.UnicodeScript.ARABIC && Character.isLetter(cp))
+                ? whole : tail;
     }
 
     private static List<String> stitch(List<String> before, List<String> current) {

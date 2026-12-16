@@ -81,6 +81,12 @@ public final class TextMatch {
         );
         accepted=allowed&&matched>0&&(total==1||matched>=2&&coverage>=.18||sparseRecall);
     }
+    /** Measured across one passage. A single ayah is never labelled as the whole quotation. */
+    static TextMatch orderedPassage(int matched,int total,int exact){
+        double coverage=(double)matched/total;
+        return new TextMatch(matched,total,exact,matched,total,(exact+.9*(matched-exact))/total,
+                coverage,1,true,false);
+    }
     public static TextMatch exactReference(){return new TextMatch(1,1,1,1,1,1,1,1,true,true);}
     /** Lossy pronunciation shadows never prove literal source tokens or an exact quotation. */
     static TextMatch pronunciation(int matched,int total,double quality,double continuity,double proximity){
