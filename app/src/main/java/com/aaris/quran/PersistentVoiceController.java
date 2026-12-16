@@ -42,6 +42,7 @@ public final class PersistentVoiceController implements AutoCloseable {
     public interface Listener {
         void onStateChanged(State state, String detail);
         void onTranscript(VoiceTranscript.Update update);
+        default boolean followingReader() { return false; }
         /** Supply current, visible source text via setBiasingPhrases once per supported request. */
         default void onPrepareHints() { }
         /** A bounded visual input level, 0..1; no audio samples are exposed. */
@@ -789,7 +790,9 @@ public final class PersistentVoiceController implements AutoCloseable {
         if (candidates == null || candidates.isEmpty()) return false;
         // Provider order is retained; optional/missing/-1 confidence values never
         // manufacture an accuracy percentage or discard a useful alternative.
-        VoiceTranscript.Update update = transcript.accept(currentUtterance, candidates, isFinal, now());
+        VoiceTranscript.Update update = listener.followingReader()
+                ? transcript.acceptReader(currentUtterance, candidates, isFinal, now())
+                : transcript.accept(currentUtterance, candidates, isFinal, now());
         if (update == null) return false;
         observeSpeech(epoch, request, true);
         listener.onTranscript(update);

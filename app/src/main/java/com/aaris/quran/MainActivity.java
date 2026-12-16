@@ -2921,6 +2921,7 @@ public final class MainActivity extends Activity {
     }
     private void initializeVoice(){
         voiceController=new PersistentVoiceController(this,new PersistentVoiceController.Listener(){
+            public boolean followingReader(){return voiceFollowMode;}
             public void onPrepareHints(){refreshVoiceBiasHints();}
             public void onStateChanged(PersistentVoiceController.State state,String detail){
                 voiceState=state;voiceDetail=detail;
@@ -2948,7 +2949,12 @@ public final class MainActivity extends Activity {
                     }
                 }
                 if(!voiceFollowMode)voiceController.markSearchReference(update,searching?searchScope:UnifiedQuery.ALL);
-                voiceDispatchQueue.offer(update,SystemClock.uptimeMillis(),voiceFollowMode);scheduleVoiceDispatch();
+                boolean pending=voiceDispatchQueue.offer(update,SystemClock.uptimeMillis(),voiceFollowMode);
+                // A newer partial preempts optional distant retrieval only. Finish
+                // local proof in order, including buffered finalized endpoints.
+                if(pending&&voiceFollowMode&&voiceHadithRecord==null&&voiceFollowCancellation!=null)
+                    voiceFollowCancellation.cancel();
+                scheduleVoiceDispatch();
             }
             public void onLevel(float level){if(voiceDock!=null)voiceDock.level(level);if(hadithVoiceDock!=null)hadithVoiceDock.level(level);}
         });
@@ -2963,6 +2969,9 @@ public final class MainActivity extends Activity {
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->scheduleVoiceDockPosition());
     }
     private void scheduleVoiceDispatch(){
+        // An already-posted reader tick polls the latest text. Reposting it on
+        // every callback would starve the runnable during a provider burst.
+        if(voiceFollowMode&&voiceDispatch!=null)return;
         if(voiceDispatch!=null)ui.removeCallbacks(voiceDispatch);voiceDispatch=null;
         if(!voiceEnabled()||!resumed||isDestroyed())return;
         long delay=voiceDispatchQueue.nextDelayMs(SystemClock.uptimeMillis());
@@ -3373,38 +3382,46 @@ public final class MainActivity extends Activity {
                     retrieval=voiceTracker.new Retrieval(phrases);
                     joinedHadith=retrieval.considerCurrentHadith(candidates,currentHadith.id,currentHadith.arabic,update);
                 }
-                int from=currentAyah==null?start:Math.max(1,currentAyah.number-VoiceFollowTracker.REVISIT_RADIUS);
-                int currentSurah=currentAyah==null?surah:currentAyah.surah;
-                List<Ayah> nearby=new ArrayList<>(content.page(currentSurah,from,14));
-                if(currentAyah!=null&&currentSurah>1&&currentAyah.number<=VoiceFollowTracker.REVISIT_RADIUS){
-                    int preceding=VoiceFollowTracker.REVISIT_RADIUS-currentAyah.number+1;
-                    nearby.addAll(content.page(currentSurah-1,Math.max(1,content.surah(currentSurah-1).count-preceding+1),preceding));
-                }
-                if(currentSurah<114&&from+13>=content.surah(currentSurah).count)
-                    nearby.addAll(content.page(currentSurah+1,1,4));
+                List<Ayah> nearby=currentAyah==null?content.page(surah,start,14):content.followWindow(currentAyah);
                 boolean anchored=voiceTracker.addLocalCandidates(candidates,nearby,phrases,update,currentId,ordinal);
                 VoiceFollowTracker.Candidate hadithAnchor=currentHadith==null?null:candidates.get(currentId);
                 if(hadithAnchor!=null&&hadithAnchor.match.exact>=2&&hadithAnchor.match.tailTokens>=2
                         &&hadithAnchor.match.coverage>=.75&&hadithAnchor.match.tailMatched)anchored=true;
-                if(!anchored&&!joinedHadith){
-                    if(retrieval==null)retrieval=voiceTracker.new Retrieval(phrases);
-                    for(String phrase:phrases){
-                        if(Thread.currentThread().isInterrupted())return;
-                        // A distant one-word guess cannot pass the follow evidence gate.
-                        // Local one-word ayahs/continuations were already checked above.
-                        int arabicWords=0;
-                        for(String word:Arabic.tokens(phrase))if(Arabic.hasArabic(word)&&++arabicWords>=2)break;
-                        if(arabicWords<2)continue;
-                        SearchEngine index=app.recitationSearchIndex();
-                        if(currentAyah!=null&&phrase.equals(phrases.get(0))){
-                            VoiceFollowTracker.Candidate located=voiceTracker.locateRecitation(index,update,currentId,ordinal);
-                            if(located!=null){candidates.put(located.id,located);break;}
+                if(!anchored&&!joinedHadith&&!voiceSignal.isCanceled()){
+                    if(currentAyah!=null){
+                        // A substantial, distinctive passage outside the window can
+                        // still reposition on one partial. Only the exact word index
+                        // is probed. No ranked search or Hadith SQL runs on a partial.
+                        if(voiceTracker.mayLocateRecitation(update,currentId,ordinal)){
+                            SearchEngine index=app.readyRecitationIndex();
+                            if(index==null)index=recoveryLookup(voiceSignal,app::recitationSearchIndex,false,null);
+                            if(index!=null&&!voiceSignal.isCanceled()){
+                                VoiceFollowTracker.Candidate located=voiceTracker.locateRecitation(index,update,currentId,ordinal);
+                                if(located!=null){candidates.put(located.id,located);anchored=true;}
+                            }
                         }
-                        SearchEngine.Response quran=index.searchRecitation(phrase,16);
-                        for(SearchEngine.Result result:quran.results)retrieval.consider(candidates,result.ayah.id,result.ayah.ordinal,result.ayah.arabic);
-                        if(app.hadith!=null){
-                            HadithStore.SearchPage hadith=app.hadith.searchPage(phrase,16,0,voiceSignal);
-                            for(HadithStore.Hit hit:hadith.hits)if(!hit.topic){records.put(hit.record.id,hit.record);retrieval.consider(candidates,hit.record.id,-1,hit.record.arabic);}
+                    }
+                    if(!anchored&&(currentHadith!=null||update.isFinal)){
+                        if(retrieval==null)retrieval=voiceTracker.new Retrieval(phrases);
+                        for(String phrase:phrases){
+                            if(Thread.currentThread().isInterrupted())return;
+                            if(voiceSignal.isCanceled())break;
+                            int arabicWords=0;
+                            for(String word:Arabic.tokens(phrase))if(Arabic.hasArabic(word)&&++arabicWords>=2)break;
+                            if(arabicWords<2)continue;
+                            SearchEngine.Response quran=recoveryLookup(voiceSignal,
+                                    ()->app.recitationSearchIndex().searchRecitation(phrase,16),true,null);
+                            if(quran==null)break;
+                            for(SearchEngine.Result result:quran.results)retrieval.consider(candidates,result.ayah.id,result.ayah.ordinal,result.ayah.arabic);
+                            if(app.hadith!=null){
+                                // SQLite owns its cancellation listener. Keep it separate
+                                // from the one that releases the worker's Future.
+                                CancellationSignal sql=new CancellationSignal();
+                                HadithStore.SearchPage hadith=recoveryLookup(voiceSignal,
+                                        ()->app.hadith.searchPage(phrase,16,0,sql),true,sql);
+                                if(hadith==null)break;
+                                for(HadithStore.Hit hit:hadith.hits)if(!hit.topic){records.put(hit.record.id,hit.record);retrieval.consider(candidates,hit.record.id,-1,hit.record.arabic);}
+                            }
                         }
                     }
                 }
@@ -3413,7 +3430,10 @@ public final class MainActivity extends Activity {
                 if(target!=null){HadithStore.Record record=records.get(target.id);ui.post(()->{
                     if(generation==voiceGeneration.get()&&voiceEnabled()&&voiceFollowMode&&resumed)applyVoiceTarget(target,record);
                 });}
-                successful=true;
+                // A same-text final can still supply distant fuzzy candidates
+                // after an unresolved local partial. Successful locks deduplicate.
+                successful=target!=null||anchored||currentAyah==null||update.isFinal;
+                if(!successful)voiceTracker.deferDiscovery(update);
             }catch(CancellationException|OperationCanceledException ignored){}
             catch(Exception error){android.util.Log.w("AarisVoice","Voice passage lookup could not finish",error);}
             finally{final boolean completed=successful;ui.post(()->{
@@ -3424,6 +3444,24 @@ public final class MainActivity extends Activity {
                 if(newest!=null&&voiceEnabled()&&voiceFollowMode&&resumed)followRecognizedSpeech(newest);
             });}
         });
+    }
+    /** Keep mutable tracking state on voiceWorker. New speech releases its
+     * wait immediately, even if the optional index builder is still unwinding. */
+    private <T> T recoveryLookup(CancellationSignal signal,Callable<T> lookup,
+                                 boolean interrupt,CancellationSignal sql) throws Exception{
+        if(signal.isCanceled())return null;
+        FutureTask<T> task=new FutureTask<>(lookup);
+        // Once started the shared source index can finish once in the
+        // background. Repeated partials should never restart its construction.
+        signal.setOnCancelListener(()->{task.cancel(interrupt);if(sql!=null)sql.cancel();});
+        try{
+            if(signal.isCanceled())return null;
+            app.readerWorker.execute(task);
+            return task.get();
+        }catch(CancellationException cancelled){return null;}
+        catch(InterruptedException interrupted){
+            task.cancel(true);Thread.currentThread().interrupt();throw new CancellationException();
+        }finally{signal.setOnCancelListener(null);}
     }
     private void markManualVoiceNavigation(){
         if(automaticVoiceNavigation||!voiceEnabled())return;

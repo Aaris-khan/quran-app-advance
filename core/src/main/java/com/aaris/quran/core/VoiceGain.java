@@ -4,7 +4,7 @@ package com.aaris.quran.core;
 public final class VoiceGain {
     public static final int SAMPLE_RATE = 16_000;
     public static final int FRAME_SAMPLES = SAMPLE_RATE / 50;
-    private static final double MAX_GAIN = 14, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
+    private static final double MAX_GAIN = 22, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
     private int voiceHold;
@@ -12,13 +12,17 @@ public final class VoiceGain {
     /** Remove low-frequency rumble, lift soft speech smoothly and limit peaks before conversion. */
     public void process(short[] frame) {
         if (frame.length != FRAME_SAMPLES) throw new IllegalArgumentException("Expected one 20 ms frame");
-        double energy = 0, peak = 0;
+        double energy = 0, peak = 0, difference = 0;
         for (int i = 0; i < frame.length; i++) {
             double input = frame[i];
             highPass = .972 * (highPass + input - lastInput); // ~72 Hz
             lastInput = input;
             frame[i] = (short) Math.round(Math.max(-32768, Math.min(32767, highPass)));
             energy += (double) frame[i] * frame[i];
+            if (i > 0) {
+                double delta = frame[i] - frame[i - 1];
+                difference += delta * delta;
+            }
             peak = Math.max(peak, Math.abs((int) frame[i]));
         }
         double rms = Math.sqrt(energy / frame.length);
@@ -32,14 +36,24 @@ public final class VoiceGain {
         double contrast = rms / Math.max(6, floor);
         if (rms < floor || voiceHold == 0)
             floor += (Math.min(500, rms) - floor) * (rms < floor ? .25 : .10);
+        // Derivative energy separates a breathy speech-band onset from
+        // rumble and broadband hiss. It only shapes gain, never drops PCM.
+        double flux = difference / Math.max(1, energy);
+        boolean speechBand = rms >= 4 && peak < 5.5 * rms && flux > .045 && flux < 1.55;
         double lift = Math.min(1, Math.max(0, (contrast - 1.15) / 1.5));
         // A single weak vowel can be the whole request. Keep the gain ceiling,
         // but use periodicity to reach it sooner, even below the initial floor.
-        if (voiced) lift = Math.max(lift, Math.min(1, (rms - 2) / 9));
+        if (voiced) lift = Math.max(lift, Math.min(1, (rms - 2) / 7));
+        else if (speechBand && voiceHold > 0)
+            lift = Math.max(lift, .22 * voiceHold / 4.);
         // A whisper or a fricative may have no pitch. Keep it audible without
         // applying full gain to unvoiced background or a single transient.
-        double maximum = voiceHold > 0 ? MAX_GAIN : 3;
+        double maximum = voiced || speechBand && voiceHold > 0 ? MAX_GAIN : speechBand ? 5 : 3;
         double target = 1 + lift * (Math.min(maximum, TARGET_RMS / Math.max(1, rms)) - 1);
+        // A soft expander attenuates sustained background between syllables.
+        // Bypass it immediately on voice onset. No silence or look-ahead gate.
+        if (!voiced && voiceHold == 0 && contrast < 1.25)
+            target *= .74 + .26 * Math.max(0, (contrast - .95) / .30);
         double ceiling = PEAK_LIMIT / Math.max(1, peak);
         double start = Math.min(gain, ceiling);
         double response = target < gain ? .75 : voiced ? .82 : .35;

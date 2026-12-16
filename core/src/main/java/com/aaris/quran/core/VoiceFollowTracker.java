@@ -311,6 +311,21 @@ public final class VoiceFollowTracker {
         Prepared active = nearbySources.get(currentId);
         boolean atEnd = active != null && currentId.equals(lastAcceptedId)
                 && tokenAfter(active, lastAcceptedEnd) == active.keys.length;
+        // A continuously growing, verified primary inside the locked ayah
+        // has an exact next position. Do not run fourteen alignments for it.
+        if (localOnly && queries.size() == 1 && update.utteranceHypotheses.size() == 1
+                && !extension.isEmpty() && active != null && fresh != null) {
+            int end = tokenAfter(active, lastAcceptedEnd) + fresh.size();
+            int start = end - extension.size(), exact = 0;
+            for (int i = 0; i < extension.size(); i++)
+                if (extension.get(i).equals(active.keys[start + i])) exact++;
+            if (exact >= 2 && agreesAt(active, start, extension)) {
+                Match step = new Match(active.source, start, end - 1, extension.size(), exact,
+                        extension.size(), Math.min(6, extension.size()), true, extension.size());
+                out.put(currentId, new Candidate(currentId, ordinal, step));
+                return true;
+            }
+        }
         boolean interrupted = false;
         if (atEnd && fresh != null && fresh.size() == 1 && !queries.isEmpty()) {
             // The first word of the next verse can occur near the end of the
@@ -403,12 +418,90 @@ public final class VoiceFollowTracker {
             if (candidate.isReposition() || (current || next) && !suffixOnly && eligible(candidate, currentId, ordinal)
                     && candidate.match.coverage >= .75) anchored = true;
         }
+        // Some recognizers truncate the first word after a boundary. A
+        // verified predecessor plus a distinctive second word can confirm
+        // the adjacent line, without certifying the typo as a literal.
+        if (!anchored && localOnly && atEnd && fresh != null && fresh.size() == 2
+                && queries.size() == 1 && update.utteranceHypotheses.size() == 1) {
+            Candidate opening = nextOpening(nearby, fresh, ordinal);
+            if (opening != null) {
+                out.put(opening.id, opening);
+                anchored = true;
+            }
+        }
+        // After a verified boundary, one bad input token must not poison
+        // the entire rolling phrase. Use only an unambiguous exact forward
+        // run. A skipped token is never used as source-completion evidence.
+        if (!anchored && localOnly && atEnd && fresh != null && queries.size() == 1
+                && update.utteranceHypotheses.size() == 1 && fresh.size() >= 3 && fresh.size() <= 10) {
+            Candidate recovered = forwardRun(nearby, fresh, ordinal);
+            if (recovered != null) {
+                out.put(recovered.id, recovered);
+                anchored = true;
+            }
+        }
         if (localOnly && queries.size() == 1 && (atEnd || interrupted)
                 && ambiguousDirection(out, currentId, ordinal, atEnd)) {
             out.clear();
             return true;
         }
         return anchored;
+    }
+
+    private Candidate nextOpening(List<Ayah> nearby, List<String> fresh, int ordinal) {
+        String first = fresh.get(0), second = fresh.get(1);
+        if (first.length() < 4 || second.length() < 5 || first.length() > 32 || second.length() > 32
+                || !Arabic.hasArabic(first) || !Arabic.hasArabic(second)
+                || VoiceTranscript.preserveBoundaryWord(first) || WordSpacing.possibleJoinedNegative(first)
+                || VoiceTranscript.preserveBoundaryWord(second)) return null;
+        Candidate result = null;
+        for (Ayah ayah : nearby) {
+            Prepared source = prepare(ayah);
+            for (int i = 1; i < source.keys.length; i++) {
+                if (!second.equals(source.keys[i]) && !second.equals(source.withAlif[i])) continue;
+                String opening = source.keys[i - 1];
+                if (opening.length() < 4 || first.charAt(0) != opening.charAt(0)
+                        || TextMatch.distance(first, opening, 1) > 1) continue;
+                if (i != 1 || result != null || ayah.ordinal != ordinal + 1
+                        || first.equals(opening) || first.equals(source.withAlif[0])
+                        || VoiceTranscript.preserveBoundaryWord(opening)
+                        || WordSpacing.possibleJoinedNegative(opening)) return null;
+                int exact = second.equals(source.keys[1]) ? 1 : 0;
+                Match pair = new Match(source.source, 0, 1, 2, exact, 2, 2, true, 2);
+                result = new Candidate(ayah.id, ayah.ordinal, pair, false, Collections.emptyList(), null, true);
+            }
+        }
+        return result;
+    }
+
+    private Candidate forwardRun(List<Ayah> nearby, List<String> fresh, int ordinal) {
+        // Skip at most two provider intrusions and at most three ayahs.
+        // Short quotations, competing locations, and missing qualifiers abstain.
+        for (int skip = 0; skip <= Math.min(2, fresh.size() - 3); skip++) {
+            if (skip > 0 && (VoiceTranscript.preserveBoundaryWord(fresh.get(skip - 1))
+                    || WordSpacing.possibleJoinedNegative(fresh.get(skip - 1)))) return null;
+            List<String> suffix = fresh.subList(skip, fresh.size());
+            if (String.join("", suffix).length() < 11) return null;
+            Candidate result = null;
+            for (Ayah ayah : nearby) {
+                Prepared source = prepare(ayah);
+                Match match = literalRun(source, suffix);
+                if (match == null) continue;
+                if (result != null || ayah.ordinal <= ordinal || ayah.ordinal > ordinal + REVISIT_RADIUS
+                        || match.exact < 3) return null;
+                int start = match.activeWordIndex + 1 - suffix.size();
+                for (int i = 0; i < start; i++)
+                    if (VoiceTranscript.preserveBoundaryWord(source.keys[i])) return null;
+                for (int i = start + 1; i + suffix.size() <= source.keys.length; i++)
+                    if (agreesAt(source, i, suffix)) return null;
+                // The leading noise is never a restart witness. Retain only
+                // source offsets, and clear the old boundary on reposition.
+                result = new Candidate(ayah.id, ayah.ordinal, match, false, Collections.emptyList(),
+                        String.join(" ", fresh), false);
+            }
+            if (result != null) return result;
+        }
+        return null;
     }
 
     private boolean ambiguousDirection(Map<String, Candidate> candidates, String currentId, int ordinal, boolean atEnd) {
@@ -592,6 +685,20 @@ public final class VoiceFollowTracker {
     private static boolean literalPrefix(Prepared source, List<String> words) {
         if (words.size() > source.keys.length) return false;
         for (int i = 0; i < words.size(); i++) if (!words.get(i).equals(source.keys[i])) return false;
+        return true;
+    }
+
+    /** Test the actual new words before asking for a cold index. Old
+     * progress in a rolling ten-word phrase cannot start a whole-corpus job. */
+    public boolean mayLocateRecitation(VoiceTranscript.Update update, String currentId, int ordinal) {
+        if (ordinal < 0 || update.revision <= lastTranscriptRevision || update.utteranceHypotheses.isEmpty()) return false;
+        List<String> fresh = afterLocalPrefix(update, currentId);
+        if (fresh != null && fresh.size() < 3) return false;
+        String witness = primaryWitness(update, currentId, ordinal, update.utteranceHypotheses.get(0));
+        if (witness == null) return false;
+        List<String> words = TextMatch.tokens(witness);
+        if (words.size() < 3 || words.size() > MAX_QUERY_TOKENS || String.join("", words).length() < 14) return false;
+        for (String word : words) if (!Arabic.hasArabic(word)) return false;
         return true;
     }
 
@@ -819,6 +926,14 @@ public final class VoiceFollowTracker {
         if (++confirmations < 2) return null;
         resetContender();
         return accepted(best);
+    }
+
+    /** A local-only miss looked at fewer sources than a provider final
+     * can inspect. Allow that final to supply new candidates once. Never
+     * erase accepted evidence or count an unchanged contender twice. */
+    public void deferDiscovery(VoiceTranscript.Update partial) {
+        if (!partial.isFinal && partial.revision == lastTranscriptRevision && !lastEvidence.equals(lastAcceptedEvidence))
+            lastEvidence = "";
     }
 
     /**

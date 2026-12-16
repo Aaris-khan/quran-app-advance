@@ -217,8 +217,11 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         lastFrameNanos = frameTimeNanos;
         // An initial lock or an explicit repeat can be several screens away.
         // Reveal the real line on this frame, then glide the last short distance.
-        // Sequential targets always follow the cadence-limited motion.
-        boolean reveal = revealTarget && Math.abs(distance) > readableHeight() * .38;
+        // A batch of sequential words can also outrun smooth scrolling.
+        // Rescue a forward line below the viewport on this frame, then
+        // glide into place. Small movements and manual yielding are unchanged.
+        boolean reveal = revealTarget && Math.abs(distance) > readableHeight() * .38
+                || distance > readableHeight() * (1 - VoiceGlideMotion.OPTICAL_CENTER);
         revealTarget = false;
         int delta = reveal ? (int) (distance - Math.copySign(readableHeight() * .12, distance))
                 : motion.step(distance, elapsed);

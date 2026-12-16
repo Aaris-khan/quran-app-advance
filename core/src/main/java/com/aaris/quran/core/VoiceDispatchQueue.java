@@ -13,9 +13,6 @@ public final class VoiceDispatchQueue {
     public static final long PARTIAL_SETTLE_MS = 120;
     public static final long MAX_PARTIAL_WAIT_MS = 350;
     public static final long MIN_PARTIAL_INTERVAL_MS = 200;
-    // Reader partials need to keep up with speech. A separate interval leaves
-    // ordinary multilingual search and its more expensive dispatch budget unchanged.
-    public static final long FOLLOW_SETTLE_MS = 45, FOLLOW_MAX_WAIT_MS = 120, FOLLOW_INTERVAL_MS = 100;
     public static final int MAX_PENDING_FOLLOW_FINALS = 3;
 
     public static final class Ticket {
@@ -37,11 +34,11 @@ public final class VoiceDispatchQueue {
     private final int maxHypotheses;
     private final List<PendingFinal> followFinals = new ArrayList<>(MAX_PENDING_FOLLOW_FINALS);
     private VoiceTranscript.Update pending;
+    private PendingFinal sameTextFinal;
     private Ticket active;
     private String pendingKey = "", latestKey = "", lastIssuedKey = "";
     private long sequence, newestRevision = -1, firstPendingAt, lastChangedAt;
     private long lastIssuedAt = Long.MIN_VALUE;
-    private boolean lastWasPartial;
 
     public VoiceDispatchQueue() { this(3); }
     public VoiceDispatchQueue(int maxHypotheses) {
@@ -66,6 +63,7 @@ public final class VoiceDispatchQueue {
         newestRevision = update.revision;
         String key = primaryContextOnly ? followKey(update) : "S" + key(selected);
         latestKey = key;
+        sameTextFinal = null;
         if (primaryContextOnly) return offerFollow(update, key, now);
         // Mode changes normally reset the owner. Search still has newest-only semantics
         // even if a caller switches consumers without first clearing pending follow work.
@@ -83,6 +81,11 @@ public final class VoiceDispatchQueue {
         for (int index = 0; index < followFinals.size(); index++)
             if (followFinals.get(index).update.utteranceId == update.utteranceId) { queued = index; break; }
         if (active != null && active.key.equals(key) || active == null && lastIssuedKey.equals(key)) {
+            // A provisional local miss may still need final-only discovery.
+            // Hold the actual provider event until the active job reports
+            // success. A newer callback supersedes it immediately.
+            if (update.isFinal && active != null && !active.update.isFinal)
+                sameTextFinal = new PendingFinal(update, key);
             if (pending != null && pending.utteranceId == update.utteranceId) clearPending();
             if (queued >= 0) followFinals.remove(queued);
             // Deduplicating this endpoint must never erase a different committed endpoint.
@@ -124,7 +127,7 @@ public final class VoiceDispatchQueue {
             active = new Ticket(++sequence, pending, pendingKey);
             clearPending();
         }
-        lastIssuedKey = active.key; lastIssuedAt = now; lastWasPartial = !active.update.isFinal;
+        lastIssuedKey = active.key; lastIssuedAt = now;
         return active;
     }
 
@@ -136,7 +139,11 @@ public final class VoiceDispatchQueue {
     /** Failed work may be requested by later speech again; it never schedules its own retry. */
     public boolean complete(long ticketId, boolean successful) {
         if (!isActive(ticketId)) return false;
-        if (!successful && active.key.equals(lastIssuedKey)) lastIssuedKey = "";
+        if (!successful && active.key.equals(lastIssuedKey)) {
+            lastIssuedKey = "";
+            if (sameTextFinal != null && !hasPending()) followFinals.add(sameTextFinal);
+        }
+        sameTextFinal = null;
         active = null;
         return true;
     }
@@ -152,20 +159,19 @@ public final class VoiceDispatchQueue {
         if (active != null) return Long.MAX_VALUE;
         if (!followFinals.isEmpty()) return 0;
         if (pending == null) return Long.MAX_VALUE;
-        if (pending.isFinal) return 0;
-        boolean following = pendingKey.startsWith("F");
-        long due = Math.min(deadline(lastChangedAt, following ? FOLLOW_SETTLE_MS : PARTIAL_SETTLE_MS),
-                deadline(firstPendingAt, following ? FOLLOW_MAX_WAIT_MS : MAX_PARTIAL_WAIT_MS));
-        // Keep the existing gap after draining buffered finals. Consecutive
-        // partials within active speech can be served at most ten times a second.
-        if (lastIssuedAt != Long.MIN_VALUE) due = Math.max(due, deadline(lastIssuedAt,
-                following && lastWasPartial ? FOLLOW_INTERVAL_MS : MIN_PARTIAL_INTERVAL_MS));
+        // Reader work starts on the next main-loop turn. One in-flight ticket
+        // and the newest pending partial provide backpressure without a timer.
+        if (pending.isFinal || pendingKey.startsWith("F")) return 0;
+        long due = Math.min(deadline(lastChangedAt, PARTIAL_SETTLE_MS),
+                deadline(firstPendingAt, MAX_PARTIAL_WAIT_MS));
+        if (lastIssuedAt != Long.MIN_VALUE)
+            due = Math.max(due, deadline(lastIssuedAt, MIN_PARTIAL_INTERVAL_MS));
         return due <= now ? 0 : due - now;
     }
 
     /** Stop, background, mode/manual navigation or owner replacement discards all queued work. */
     public void reset() {
-        active = null; clearPending(); followFinals.clear(); latestKey = lastIssuedKey = "";
+        active = null; sameTextFinal = null; clearPending(); followFinals.clear(); latestKey = lastIssuedKey = "";
         newestRevision = -1; lastIssuedAt = Long.MIN_VALUE;
         // Never reset sequence: a late completion from before reset must not match a new ticket.
     }

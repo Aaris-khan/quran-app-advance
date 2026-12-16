@@ -9,7 +9,7 @@ import java.util.List;
 public final class VoiceDispatchChecks {
     private static int checks;
     public static void main(String[] args){System.out.println("Voice dispatch checks passed: "+run());}
-    public static int run(){checks=0;burstsAndFinal();duplicateFinal();orderedAlternatives();staleCompletionAndReset();failedWorkAllowsLaterSpeechRetry();negationCorrection();followEndpointProvenance();followClippedCorrection();followAlternativeEvidence();followFinalSourceContinuity();followPartialFinalOrder();followDedupKeepsFinals();followQueuedFinalCorrection();followOverflowSourceSafety();followFinalNegation();followBurstOwnership();searchFinalsRemainNewest();followFailureKeepsFinals();return checks;}
+    public static int run(){checks=0;burstsAndFinal();duplicateFinal();orderedAlternatives();staleCompletionAndReset();failedWorkAllowsLaterSpeechRetry();negationCorrection();followEndpointProvenance();followClippedCorrection();followAlternativeEvidence();followFinalSourceContinuity();followPartialFinalOrder();followDedupKeepsFinals();followQueuedFinalCorrection();followOverflowSourceSafety();followFinalNegation();followBurstOwnership();searchFinalsRemainNewest();followFailureKeepsFinals();unresolvedLocalPartial();return checks;}
 
     private static void burstsAndFinal(){
         VoiceTranscript transcript=new VoiceTranscript();VoiceDispatchQueue queue=new VoiceDispatchQueue(3);
@@ -34,6 +34,24 @@ public final class VoiceDispatchChecks {
         require(latest!=null&&latest.update==finalText&&latest.id!=first.id,"Only the newest final survives the pending slot");
         require(queue.isLatest(latest.id),"The newly issued final is current");
         require(!queue.complete(first.id)&&queue.isActive(latest.id),"A duplicate old completion cannot release the new active final");
+    }
+
+    private static void unresolvedLocalPartial() {
+        for (boolean deliveredEarly : new boolean[]{true, false}) {
+            VoiceTranscript speech = new VoiceTranscript();
+            VoiceDispatchQueue queue = new VoiceDispatchQueue();
+            VoiceTranscript.Update partial = speech.acceptReader(1, Collections.singletonList("نص مختلف"), false, 0);
+            queue.offer(partial, 0, true);
+            VoiceDispatchQueue.Ticket local = queue.poll(0);
+            VoiceTranscript.Update done = speech.acceptReader(1, Collections.singletonList("نص مختلف"), true, 20);
+            if (deliveredEarly) require(!queue.offer(done, 20, true), "The active local owner stays exclusive");
+            queue.complete(local.id, false);
+            if (!deliveredEarly) queue.offer(done, 20, true);
+            VoiceDispatchQueue.Ticket discovery = queue.poll(20);
+            require(discovery != null && discovery.update == done, "An unresolved local partial retains the real provider final");
+            queue.complete(discovery.id, false);
+            require(queue.poll(21) == null, "No retry after the final");
+        }
     }
 
     private static void duplicateFinal(){
@@ -250,8 +268,8 @@ public final class VoiceDispatchChecks {
         follow.complete(issued.id);issued=follow.poll(250);
         require(issued!=null&&issued.update==third&&issued.update.isFinal,"A same-endpoint final replaces its pending partial exactly once");
         follow.complete(issued.id);
-        require(follow.poll(449)==null&&follow.nextDelayMs(449)==1,"The remaining partial still respects the minimum dispatch interval");
-        issued=follow.poll(450);
+        require(follow.nextDelayMs(250)==0,"Speech immediately after buffered finals has no search cooldown");
+        issued=follow.poll(250);
         require(issued!=null&&issued.update==fourth,"Only the latest provisional correction survives behind retained finals");
         follow.complete(issued.id);require(!follow.hasPending(),"Intermediate partial hypotheses never accumulate");
     }

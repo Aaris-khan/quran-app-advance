@@ -65,7 +65,7 @@ public final class MeaningSearch {
         surfaceGroup(surface,"क़िबला","किबला","qibla","قبلة");
         surfaceGroup(surface,"काबा","kaaba","kaba","كعبة");
         surfaceGroup(surface,"नहीं","नही","nahin","nahi","نہیں","نهيں");
-        surfaceGroup(surface,"सब्र","sabr","sabar","صبر","الصبر");
+        surfaceGroup(surface,"सब्र","सबर","sabr","sabar","صبر","الصبر");
         surfaceGroup(surface,"नीयत","नियत","निय्यत","niyat","niyyah","niya","نية");
         surfaceGroup(surface,"अमल","amal","عمل");
         surfaceGroup(surface,"सदका","सदक़ा","sadaqah","sadaqa","صدقة");
@@ -96,7 +96,7 @@ public final class MeaningSearch {
         // Closed topic vocabulary, grounded in ordinary source words rather than guessed
         // sentence meanings. A bridge is always labelled meaning/topic retrieval by callers.
         // Keep separate religious concepts (for example sadaqah and zakat) separate.
-        group(map,"सब्र","धैर्य","sabr","sabar","patience","صبر","الصبر","الصابرين","صابرين");
+        group(map,"सब्र","सबर","धैर्य","sabr","sabar","patience","صبر","الصبر","الصابرين","صابرين");
         group(map,"नीयत","नियत","निय्यत","niyat","niyyah","niya","intention","intentions","نية","النية","نيات","النيات","بالنيات");
         group(map,"अमल","कर्म","कर्मों","amal","aamal","deed","deeds","actions","عمل","العمل","أعمال","الأعمال","الاعمال");
         group(map,"सदका","सदक़ा","दान","खैरात","sadaqah","sadaqa","charity","alms","صدقة","الصدقة","صدقات","الصدقات");

@@ -104,6 +104,29 @@ public final class VoiceGainChecks {
             }
             check(pitch<=60?lifted==0:lifted>=90, "Voiced lift and mains rejection at "+pitch+" Hz: "+lifted+"/96");
         }
+        // A low-pitched vowel followed by a very quiet, unpitched,
+        // band-limited consonant. Raw levels never drive reader movement.
+        VoiceGain relaxed = new VoiceGain();
+        java.util.Random random = new java.util.Random(462);
+        short[] input = new short[VoiceGain.FRAME_SAMPLES];
+        for (int frame=0; frame<25; frame++) {
+            for (int i=0; i<input.length; i++) input[i]=(short)Math.round(random.nextGaussian()*8);
+            relaxed.process(input);
+        }
+        check(rms(input)<7.5,"Stationary background attenuates without hard gating");
+        input=tone(18,0);
+        double before=rms(input);
+        relaxed.process(input);
+        check(rms(input)>14*before,"Faint syllable lifts on its first 20 ms frame");
+        double previous=0;
+        for (int i=0; i<input.length; i++) {
+            previous=.66*previous+random.nextGaussian()*5;
+            input[i]=(short)Math.round(previous);
+        }
+        before=rms(input);
+        relaxed.process(input);
+        check(rms(java.util.Arrays.copyOfRange(input,100,input.length))>3*before,
+                "Consonant below the old noise floor remains audible after the gain ramp");
         return checks;
     }
 }

@@ -25,6 +25,58 @@ public final class SmartQuranRuntimeChecks {
             check(cancelled,"A cancelled cold search must stop before normalizing the complete translation corpus");
             SearchEngine engine=content.buildSearch(translations);
             System.out.printf(Locale.ROOT,"Smart Quran actual-factory cold build: %.1f ms%n",(System.nanoTime()-started)/1e6);
+            // The real source+translation factory, including both the typed
+            // and the bounded speech entry points. No test vocabulary is indexed.
+            String[][] difficult={
+                {"الحمد لله رب العالمين","1:2"},{"الحمد للہ رب العالمین","1:2"},
+                {"العالمين الحمد لله","1:2"},{"اياك نعبد نستعين","1:5"},
+                {"يغم الدين","1:4"},{"قل هو الله احمد","112:1"},
+                {"الحمد العال","1:2"},{"اهدنا المست","1:6"},{"اياك نستع","1:5"},
+                {"نور السماو","24:35"},{"مالك يوم الد","1:4"},
+                {"الحمد لله rabbil alameen","1:2"},{"الحمد لله रब्बिल आलमीन","1:2"},
+                {"अल्हम्दुलिल्लाह रब्बिल आलमीन","1:2"},{"कुल हुवल्लाह अहद","112:1"},
+                {"qul huwallahu ahad","112:1"},{"qul hu Allah ahad","112:1"},
+                {"कुल هو अल्लाह अहद","112:1"},{"कुल huwa allah احد","112:1"},
+                {"alhamdulillahi rabbil alamin","1:2"},{"alhamdu rabbil alameen","1:2"},
+                {"alhamdulilah rab lil almin","1:2"},{"alhamdu lillahi rabbil ala","1:2"},
+                {"ذکر dil sukoon","13:28"},{"अल्लाह zikr दिल sukoon","13:28"},
+                {"اللہ کے ذکر سے دلوں کو اطمینان","13:28"},
+                {"الله لا اله الا هو الحي القيوم لا تاخذه سنة","2:255"},
+                {"كل نفس ذائقة الموت وانما توفون","3:185"},
+                {"انا اعطيناك الكو","108:1"},{"inna atainakal kausar","108:1"},
+                {"इन्ना आतैनाकल कौसर","108:1"},{"قل اعوذ birabbil falaq","113:1"},
+                {"qul auzu bi rabbil falaq","113:1"},{"برب الفلق قل","113:1"},
+                {"اقرأ बिस्मि rabbika","96:1"},{"اقرا باسم الذي خلق","96:1"},
+                {"सबर और नमाज","2:45"},{"صبْر اور نماز","2:45"},
+                {"सब्र नमाज","2:45"},{"sabrr aur namaz","2:45"},
+                {"لکم دینکم ولی دین","109:6"},{"lakum deenukum waliya deen","109:6"},
+                {"تبت يدا لهب وتب","111:1"},{"ان الانسان خسر","103:2"}
+            };
+            for(int i=0;i<difficult.length;i++){
+                String text=difficult[i][0],id="Q:"+difficult[i][1];
+                boolean voice=(i&1)==1;
+                List<String> input=Collections.singletonList(text);
+                if(voice)input=new VoiceTranscript().accept(1,input,false,0).searchHypotheses;
+                List<FederatedSearch.Entry> matches=FederatedSearch.merge(
+                        FederatedSearch.quran(content,()->engine,input,UnifiedQuery.QURAN,voice,null),null);
+                check(!matches.isEmpty()&&matches.get(0).id.equals(id),"First result for "+text+" should be "+id);
+                FederatedSearch.Entry hit=matches.get(0);
+                check(hit.query.equals(text)&&hit.quran.ayah.arabic.equals(content.ayah(id).arabic),
+                        "Search must retain the original query and source for "+text);
+                if(hit.match().pronunciation)check(!hit.match().phrase&&hit.match().exact==0
+                        &&!hit.reference(),"Inferred sounds cannot prove a quotation");
+            }
+            for(String noise:Arrays.asList("الرحمن الرحيم xyzabc qzxw","الله في blahzz qqq","قل هو الله qwerty asdfgh"))
+                check(engine.search(noise,10).results.isEmpty(),"Incidental overlap surfaced for "+noise);
+            System.out.println("Full-corpus difficult queries at rank one: "+difficult.length+"/"+difficult.length);
+            for(String coordinate:new String[]{"1:1","1:7","2:1","2:2","2:277","2:286","3:1","106:3","114:6"}){
+                Ayah row=content.ayah("Q:"+coordinate);
+                List<Ayah> window=content.followWindow(row);
+                check(window.size()<=14&&window.get(0).ordinal==Math.max(0,row.ordinal-3)
+                        &&window.get(window.size()-1).ordinal==Math.min(6235,row.ordinal+10),"Bounded canonical reader window");
+                for(int i=1;i<window.size();i++)check(window.get(i).ordinal==window.get(i-1).ordinal+1,
+                        "No gap at Surah or cache boundaries");
+            }
             String ikhlas="قل هو الله احد الله الصمد لم يلد ولم يولد";
             String misheard=ikhlas.replace("احد","احمد");
             for (String[] sample : new String[][]{

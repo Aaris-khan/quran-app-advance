@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Replay short, local test recordings through VoiceGain, a host ASR and the local reader.
+
+No network, recording or downloads. This optional experiment is separate from the
+app, CI and the deterministic ReaderFollowTest. See docs/RECITATION_SEARCH_2026_12_16.md.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+RATE = 16000
+FRAME = RATE // 50
+
+
+def host(dependencies, work):
+    lock = json.loads((ROOT / "tools/host-search/dependencies.json").read_text())
+    jars = []
+    for artifact in lock["artifacts"]:
+        jar = dependencies.resolve() / artifact["file"]
+        if hashlib.sha256(jar.read_bytes()).hexdigest() != artifact["sha256"]:
+            raise ValueError("Incorrect dependency " + jar.name)
+        jars.append(str(jar))
+    files = list((ROOT / "core/src/main/java").rglob("*.java"))
+    files += list((ROOT / "tools/host-search/android").rglob("*.java"))
+    files += [ROOT / "app/src/main/java/com/aaris/quran" / (name + ".java") for name in
+              ("ContentStore", "TranslationStore", "EasyHindiStore", "ReadingAlignment")]
+    files.append(ROOT / "tools/federated-search/RecitationReplay.java")
+    subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", os.pathsep.join(jars),
+                    "-d", str(work), *map(str, files)], check=True)
+    return ["java", "-Xmx256m", "-cp", os.pathsep.join([str(work), *jars]), "com.aaris.quran.RecitationReplay"]
+
+
+def pcm(args):
+    import numpy as np
+    fmt = ["-f", "s16le", "-ar", str(RATE), "-ac", "1"]
+    ffmpeg = ["ffmpeg", "-loglevel", "error", "-protocol_whitelist", "file,pipe"]
+    raw = b"".join(subprocess.check_output([*ffmpeg, "-i", str(path.resolve()), *fmt, "pipe:1"])
+                   for path in args.files)
+    adjusted = subprocess.check_output([*ffmpeg, *fmt, "-i", "pipe:0", "-af", f"atempo={args.speed}",
+                                        "-f", "s16le", "pipe:1"], input=raw)
+    samples = np.frombuffer(adjusted, dtype="<i2").astype(float)
+    return np.round(samples * 10 ** (-args.attenuate / 20)).astype("<i2").tobytes()
+
+
+def describe(name, data):
+    import numpy as np
+    samples = np.frombuffer(data, dtype="<i2").astype(float)
+    print(f"{name} {len(samples)/RATE:.3f}s RMS {np.sqrt(np.mean(samples**2)):.1f} "
+          f"peak {max(abs(samples)):.0f}", flush=True)
+
+
+def recognition(args, data):
+    if args.whisper:
+        from faster_whisper import WhisperModel
+        import numpy as np
+        model = WhisperModel(str(args.whisper.resolve()), device="cpu", compute_type="int8",
+                             cpu_threads=3, local_files_only=True)
+        segments, _ = model.transcribe(np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768,
+                                       language="ar", beam_size=4, temperature=0., word_timestamps=True,
+                                       condition_on_previous_text=False, vad_filter=False)
+        return "--words", "".join(f"{int(w.end*1000)}\t{w.word.strip()}\n"
+                                  for segment in segments for w in segment.words if w.word.strip())
+    import vosk
+    vosk.SetLogLevel(-1)
+    recognizer = vosk.KaldiRecognizer(vosk.Model(str(args.vosk.resolve())), RATE)
+    callbacks, previous = [], ""
+    for offset in range(0, len(data), FRAME * 2):
+        done = recognizer.AcceptWaveform(data[offset:offset + FRAME * 2])
+        text = json.loads(recognizer.Result() if done else recognizer.PartialResult())["text" if done else "partial"]
+        if text and (text != previous or done):
+            callbacks.append(f"{offset * 500 // RATE + 20}\t{int(done)}\t{text}\n")
+        previous = text
+    final = json.loads(recognizer.FinalResult())["text"]
+    if final:
+        callbacks.append(f"{len(data)*500//RATE}\t1\t{final}\n")
+    return "--events", "".join(callbacks)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dependencies", type=Path, required=True)
+    model = parser.add_mutually_exclusive_group(required=True)
+    model.add_argument("--whisper", type=Path, help="Local faster-whisper model directory")
+    model.add_argument("--vosk", type=Path, help="Local Vosk model directory")
+    parser.add_argument("--speed", type=float, default=1.5)
+    parser.add_argument("--attenuate", type=float, default=42)
+    parser.add_argument("--start", default="Q:1:1")
+    parser.add_argument("files", nargs="+", type=Path)
+    args = parser.parse_args()
+    if not 0.5 <= args.speed <= 2 or not 0 <= args.attenuate <= 80:
+        parser.error("Use speed 0.5–2 and attenuation 0–80 dB")
+    with tempfile.TemporaryDirectory(prefix="aaris-replay-") as temporary:
+        work = Path(temporary)
+        command = host(args.dependencies, work)
+        raw = pcm(args)
+        filtered = subprocess.check_output([*command, "--filter"], input=raw)
+        if not filtered:
+            parser.error("Provide at least one complete 20 ms audio frame")
+        describe("Input", raw)
+        describe("Filtered", filtered)
+        mode, events = recognition(args, filtered)
+        if not events:
+            raise SystemExit("Recognizer supplied no words")
+        print("Audio time (ms)\tSpeech\tAnchor\tWord (1-based)", flush=True)
+        subprocess.run([*command, mode, str(ROOT / "app/src/main/assets"), str(work), args.start],
+                       check=True, input=events.encode("utf-8"))
+
+
+if __name__ == "__main__":
+    main()

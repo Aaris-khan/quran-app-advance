@@ -168,6 +168,59 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void cumulativePartialsMoveFatihaBeforeAnyEndpoint() throws Exception {
+        checkContinuousFatiha(false);
+    }
+
+    @Test public void quietRecordingTranscriptTracksTheNextLineDespiteMisheardWords() throws Exception {
+        checkContinuousFatiha(true);
+    }
+
+    private void checkContinuousFatiha(boolean recorded) throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,1,1);
+            startMicrophone(activity);
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            int startY=scroll.getScrollY();
+            String phrase="";
+            // Offline timestamps from the attenuated 1.5x recording. They are
+            // playback positions, not measurements of Android recognition lag.
+            int[] ends={600,1180,1560,3480,4340,6340,7260,7600,9580,10400,10840,11680,13920,
+                    14700,15280,17640,18380,19020,19660,20320,20680,21440,22140,22340,25280};
+            int count=0;
+            String[] ayahs={"الحمد لله رب العالمين","الرحمن الرحيم","مالك يوم الدين",
+                    "إياك نعبد وإياك نستعين",recorded?"إهدن الصراط المستقين":"اهدنا الصراط المستقيم",
+                    recorded?"صراط الذين أنعمت عليهم غير المغبوب عليهم ولا الضالين":
+                            "صراط الذين انعمت عليهم غير المغضوب عليهم ولا الضالين"};
+            for(int n=0;n<ayahs.length;n++){
+                for(String word:ayahs[n].split(" ")){
+                    phrase=phrase.isEmpty()?word:phrase+" "+word;
+                    Bundle partial=new Bundle();
+                    partial.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
+                            new ArrayList<>(Collections.singletonList(phrase)));
+                    if(recorded)pump(ends[count]-(count==0?0:ends[count-1])-60);
+                    count++;
+                    provider.triggerOnPartialResults(partial);
+                    pump(15);worker(activity);pump(45);
+                }
+                String id="Q:1:"+(n+2);
+                assertFalse((Boolean)field(activity,"voiceHeardFinal"));
+                assertEquals("Latest source after "+phrase,id,field(activity,"voiceAnchorId"));
+                QuranText active=verse(activity,id);
+                assertEquals(app.content.ayah(id).arabic,active.getText().toString());
+                if(recorded && n==4){
+                    int end=(Integer)field(active,"voiceEnd");
+                    assertTrue("The misheard ending cannot certify the last word",end>0 && end<active.length());
+                }else assertEquals("Final spoken word highlighted before silence",active.length(),field(active,"voiceEnd"));
+            }
+            assertTrue("Fast partials alone scroll the page",scroll.getScrollY()>startY);
+            double distance=(Double)result(glide(activity),"distanceToAnchor");
+            assertTrue("Last target is inside the viewport",Math.abs(distance)<scroll.getHeight()*.58);
+            if(!recorded)assertNull("Continuous reading must not build the cold corpus index",field(app,"recitationSearch"));
+        }
+    }
+
     @Test public void mergedOrAccentedSpeechPaintsTheOriginalFinalWord() throws Exception {
         for(String spoken:new String[]{"قلهواللهاحد","كل هو الله اهد"}){
             try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){

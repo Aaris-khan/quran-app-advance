@@ -150,6 +150,30 @@ final class ContentStore implements AutoCloseable {
         }
         List<Ayah> result=Collections.unmodifiableList(list);pageCache.put(key,result);return result;
     }
+    /** One indexed read per block, shared by overlapping reader windows across Surah boundaries. */
+    List<Ayah> followWindow(Ayah current) {
+        final int block = 8, back = VoiceFollowTracker.REVISIT_RADIUS, ahead = 10;
+        int first = current.ordinal / block * block;
+        String key = "follow:" + first;
+        List<Ayah> rows = pageCache.get(key);
+        if (rows == null) {
+            List<Ayah> loaded = new ArrayList<>(back + block + ahead);
+            try (Cursor cursor = db.rawQuery("SELECT id,surah,number,arabic,sha256,ordinal FROM ayah "
+                    + "WHERE ordinal BETWEEN ? AND ? ORDER BY ordinal",
+                    new String[]{String.valueOf(first - back), String.valueOf(first + block - 1 + ahead)})) {
+                while (cursor.moveToNext()) {
+                    Ayah row = ayah(cursor);
+                    loaded.add(row);
+                    cacheAyah(row);
+                }
+            }
+            rows = Collections.unmodifiableList(loaded);
+            if (rows.isEmpty()) return rows;
+            pageCache.put(key, rows);
+        }
+        int at = current.ordinal - rows.get(0).ordinal;
+        return rows.subList(Math.max(0, at - back), Math.min(rows.size(), at + ahead + 1));
+    }
     List<Word> words(String ayahId) {
         if(ayahId==null)return Collections.emptyList();List<Word> cached=wordCache.get(ayahId);if(cached!=null)return cached;
         List<Word> list=new ArrayList<>();

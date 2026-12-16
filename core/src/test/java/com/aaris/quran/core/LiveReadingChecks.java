@@ -28,7 +28,7 @@ public final class LiveReadingChecks {
         Reader(Ayah current) { this(current, PAGE); }
         Reader(Ayah current, List<Ayah> page) { this.current = current; this.page = page; }
         VoiceFollowTracker.Candidate hear(long id, long ms, boolean done, String... spoken) {
-            VoiceTranscript.Update update = speech.accept(id, Arrays.asList(spoken), done, ms);
+            VoiceTranscript.Update update = speech.acceptReader(id, Arrays.asList(spoken), done, ms);
             List<String> phrases = new ArrayList<>();
             for (String phrase : update.primaryContextHypotheses) phrases.add(VoiceTranscript.trailingQuery(phrase, 10));
             Map<String, VoiceFollowTracker.Candidate> local = new LinkedHashMap<>();
@@ -53,6 +53,7 @@ public final class LiveReadingChecks {
         alternateRetrieval();
         softVoiceFrames();
         dispatchAndPace();
+        rapidSpeech();
         return checks;
     }
 
@@ -409,16 +410,91 @@ public final class LiveReadingChecks {
         return Math.sqrt((double)energy / frame.length);
     }
 
+    private static void rapidSpeech() {
+        VoiceTranscript speech = new VoiceTranscript();
+        speech.acceptReader(1, Arrays.asList("الحمد لله", "نص مختلف"), true, 0);
+        VoiceTranscript.Update next = speech.acceptReader(2, Arrays.asList("رب", "كبر"), false, 60);
+        check(next.primaryContextHypotheses.equals(Arrays.asList("الحمد لله رب", "الحمد لله كبر"))
+                && next.searchHypotheses.equals(next.primaryContextHypotheses),
+                "Reader publication carries no previous secondary into a new utterance");
+        speech.reset();
+        check(speech.accept(3, Collections.singletonList("رب"), false, 80).displayText.equals("رب"),
+                "A new search cannot inherit reader context");
+
+        String start = "الحمد لله رب العالمين";
+        Reader reciter = new Reader(SECOND);
+        reciter.hear(1,0,false,start);
+        String resumed = start+" ضجيج اياك نعبد واياك";
+        VoiceFollowTracker.Candidate recovered = reciter.hear(1,60,false,resumed);
+        check(recovered!=null && reciter.anchored && reciter.current==FIFTH && recovered.match.activeWordIndex==2,
+                "A local skip plus provider intrusion recovers on the first distinctive three-word run");
+        check(reciter.hear(1,120,false,resumed+" نستعين").match.activeWordIndex==3,
+                "The next word follows the recovered source");
+        for(String negative:Arrays.asList("لا","ما","ولم")){
+            Reader guarded = new Reader(SECOND);
+            guarded.hear(1,0,false,start);
+            check(guarded.hear(1,60,false,start+" "+negative+" اياك نعبد واياك")==null,
+                    "A dropped qualifier cannot authorize recovery");
+        }
+        Reader ambiguous=new Reader(SECOND,Arrays.asList(SECOND,THIRD,FOURTH,FIFTH,first(6,FIFTH.arabic)));
+        ambiguous.hear(1,0,false,start);
+        check(ambiguous.hear(1,60,false,resumed)==null,"Two matching runs cannot certify a recovery");
+        Ayah repeated=first(5,FIFTH.arabic+" "+FIFTH.arabic);
+        Reader duplicate=new Reader(SECOND,Arrays.asList(SECOND,THIRD,FOURTH,repeated));
+        duplicate.hear(1,0,false,start);
+        check(duplicate.hear(1,60,false,resumed)==null,"A duplicate run in one ayah is equally ambiguous");
+        Ayah six=first(6,"اهدنا الصراط المستقيم");
+        String opening=FIFTH.arabic+" إهدن الصراط";
+        Reader soft=new Reader(FIFTH,Arrays.asList(FIFTH,six));
+        soft.hear(1,0,false,FIFTH.arabic);
+        VoiceFollowTracker.Candidate nextLine=soft.hear(1,60,false,opening);
+        check(nextLine!=null && soft.current==six && nextLine.match.exact==1
+                && nextLine.match.activeWordIndex==1,"A clipped first word can resume at the next distinctive word");
+        Reader uncertain=new Reader(FIFTH,Arrays.asList(FIFTH,six,first(7,six.arabic)));
+        uncertain.hear(1,0,false,FIFTH.arabic);
+        check(uncertain.hear(1,60,false,opening)==null,"A second plausible opening suppresses fuzzy advancement");
+        Reader unsupported=new Reader(FIFTH,Arrays.asList(FIFTH,six));
+        check(unsupported.hear(1,60,false,"إهدن الصراط")==null,"An isolated clipped pair cannot switch ayahs");
+        Reader missed = new Reader(SECOND);
+        missed.hear(1,0,false,"الحمد لله رب العامين");
+        check(missed.hear(1,60,false,"الحمد لله رب العامين الرحمن الرحيم")!=null && missed.current==THIRD,
+                "Recover after an STT substitution without an endpoint");
+        check(missed.hear(1,120,false,"الحمد لله رب العامين الرحمن الرحيم يوم الدين")!=null && missed.current==FOURTH,
+                "Recover the next ayah after a skipped first word");
+    }
+
+    /** Host diagnostic, excluding audio decoding, provider delay and rendering. */
+    private static void benchmark() {
+        String[] words="الحمد لله رب العالمين الرحمن الرحيم مالك يوم الدين اياك نعبد واياك نستعين".split(" ");
+        long[] times=new long[100*words.length];
+        int measured=0;
+        for(int run=-20;run<100;run++){
+            Reader reader=new Reader(OPENING);
+            String phrase="";
+            for(int i=0;i<words.length;i++){
+                phrase=(phrase+" "+words[i]).trim();
+                long before=System.nanoTime();
+                reader.hear(1,60L*i,false,phrase);
+                long duration=System.nanoTime()-before;
+                if(run>=0)times[measured++]=duration;
+            }
+            check(reader.current==FIFTH,"Uninterrupted partial replay");
+        }
+        Arrays.sort(times);
+        System.out.printf(Locale.ROOT,"Host callbacks %d, median %.3f ms, p95 %.3f ms, p99 %.3f ms%n",
+                measured,times[measured/2]/1e6,times[measured*95/100]/1e6,times[measured*99/100]/1e6);
+    }
+
     private static void dispatchAndPace() {
         VoiceTranscript speech = new VoiceTranscript();
         VoiceDispatchQueue queue = new VoiceDispatchQueue();
         queue.offer(speech.accept(1, Collections.singletonList("الحمد لله"), false, 0), 0, true);
-        check(queue.poll(44) == null && queue.nextDelayMs(44) == 1, "Short reader debounce remains bounded");
-        VoiceDispatchQueue.Ticket first = queue.poll(45);
-        check(first != null && queue.complete(first.id), "Settled reader partial can dispatch at 45 ms");
+        check(queue.nextDelayMs(0) == 0, "An idle reader has no debounce");
+        VoiceDispatchQueue.Ticket first = queue.poll(0);
+        check(first != null && queue.complete(first.id), "First reader partial dispatches at arrival");
         for (int ms = 50; ms <= 150; ms += 10)
             queue.offer(speech.accept(1, Collections.singletonList("الحمد لله " + ms), false, ms), ms, true);
-        check(queue.nextDelayMs(150) == 20 && queue.poll(170) != null, "Sustained changes cannot starve a reader update");
+        check(queue.nextDelayMs(150) == 0 && queue.poll(150).update.displayText.endsWith("150"), "Sustained changes cannot starve a reader update");
         int slow = move(1400, 60), fast = move(180, 60), fast120 = move(180, 120);
         check(fast > slow + 20 && fast < 180, "Fast speech catches up faster, without overshoot");
         check(Math.abs(fast - fast120) <= 3, "Cadence stays stable on a 120Hz screen");
@@ -436,5 +512,8 @@ public final class LiveReadingChecks {
         for (int i = 0; i < hz / 3; i++) y += motion.step(180 - y, 1. / hz);
         return y;
     }
-    public static void main(String[] args) { System.out.println("Live reader checks passed: " + run()); }
+    public static void main(String[] args) {
+        System.out.println("Live reader checks passed: " + run());
+        if (Arrays.asList(args).contains("--benchmark")) benchmark();
+    }
 }

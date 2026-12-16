@@ -77,7 +77,10 @@ final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
                 if (count < 0) throw new IOException("Mic read failed");
                 if (count == 0) {
                     if (android.os.SystemClock.elapsedRealtime() - lastRead > 1500) throw new IOException("Mic stalled");
-                    Thread.sleep(8);
+                    // Wake closer to the end of a partially filled frame,
+                    // retaining bounded nonblocking reads for stop/mute.
+                    int remainingMs = (frame.length - used) * 1000 / VoiceGain.SAMPLE_RATE;
+                    Thread.sleep(Math.max(2, Math.min(8, remainingMs)));
                     continue;
                 }
                 lastRead = android.os.SystemClock.elapsedRealtime();
