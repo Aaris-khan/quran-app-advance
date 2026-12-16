@@ -62,8 +62,9 @@ try:
     by_name("Search for 2:255")
     field = wait_for("Search input", lambda n: "EditText" in n.get("class", ""))
     tap(field)
+    time.sleep(1)
     adb("shell", "input", "text", "sabr")
-    capture("04-typing")
+    time.sleep(1)
     wait_for("sabr result card", lambda n: ". Open ayah" in label(n) or "· 103:3" in label(n))
     capture("05-results")
     tap(by_name("Clear search"))
@@ -71,6 +72,7 @@ try:
     capture("06-cleared")
     print("PASS both installs, launch, search, reference result, typed search, cleared state")
 except Exception:
-    capture("failure")
-    print(adb("logcat","-b","crash","-d","-t","80").decode(errors="replace"))
+    if subprocess.run(["adb","get-state"],timeout=8).returncode==0:
+        capture("failure")
+        print(adb("logcat","-b","crash","-d","-t","80").decode(errors="replace"))
     raise

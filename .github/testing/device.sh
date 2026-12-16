@@ -24,8 +24,10 @@ fi
 if [[ ! -w /dev/kvm ]]; then
     sudo chown "$(id -u):$(id -g)" /dev/kvm
 fi
+# Use the guest renderer for custom canvas drawing on a headless runner.
+ulimit -c 0
 adb start-server
-"$ANDROID_HOME/emulator/emulator" -avd aaris35 -no-window -no-audio -no-snapshot -gpu swiftshader -feature -Vulkan \
+"$ANDROID_HOME/emulator/emulator" -avd aaris35 -no-window -no-audio -no-snapshot -gpu off -feature -Vulkan \
   -no-boot-anim -camera-back none -camera-front none -no-metrics -accel on -cores 2 -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
 trap 'if ! kill -0 "$emulator_pid" 2>/dev/null; then tail -n 50 "$RUNNER_TEMP/emulator.log"; fi; adb emu kill >/dev/null 2>&1 || true' EXIT
@@ -45,6 +47,7 @@ adb install --no-streaming "$apk"
 adb shell pm path com.aaris.quran
 adb shell pm path com.aaris.quran.testing
 adb shell dumpsys package com.aaris.quran.testing | grep -F 'versionName=0.5.3'
+adb logcat -v time -s AndroidRuntime:E ActivityManager:W libc:F > "$RUNNER_TEMP/device.log" &
 adb shell am start -W -n com.aaris.quran.testing/com.aaris.quran.MainActivity
-python3 .github/testing/search-test.py
+python3 .github/testing/search-test.py || { tail -n 30 "$RUNNER_TEMP/device.log"; exit 1; }
 adb shell pidof com.aaris.quran.testing
