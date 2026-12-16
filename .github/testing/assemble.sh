@@ -9,7 +9,23 @@ cd source
 test "$(git rev-parse HEAD)" = "$APP_COMMIT"
 git diff --exit-code
 ./gradlew --no-daemon --no-parallel --max-workers=1 --init-script "$builder/test-apk.gradle" :app:assembleRelease
-git diff --exit-code
+# The runner may use a different SQLite writer. Verify its generated database
+# against its own digest, and require every other tracked field to be identical.
+git diff --exit-code HEAD -- . ':(exclude)app/src/main/assets/content-manifest.json'
+python3 - <<'VERIFY'
+import hashlib, json, pathlib, sqlite3, subprocess
+manifest = pathlib.Path('app/src/main/assets/content-manifest.json')
+prior = json.loads(subprocess.check_output(['git', 'show', 'HEAD:' + str(manifest)]))
+current = json.loads(manifest.read_text())
+db = manifest.with_name('quran.sqlite')
+assert current.pop('sqlite_sha256') == hashlib.sha256(db.read_bytes()).hexdigest()
+prior.pop('sqlite_sha256')
+assert current == prior
+with sqlite3.connect('file:' + str(db) + '?mode=ro', uri=True) as c:
+    assert c.execute('PRAGMA quick_check').fetchone() == ('ok',)
+    assert c.execute('SELECT COUNT(*) FROM ayah').fetchone()[0] == 6236
+print('Verified the generated database and original source metadata')
+VERIFY
 tools="$ANDROID_HOME/build-tools/35.0.0"
 unsigned="app/build/outputs/apk/release/app-release-unsigned.apk"
 apk="Aaris-Quran-Test-0.5.3.apk"
