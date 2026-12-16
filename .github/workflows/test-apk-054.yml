@@ -1,0 +1,67 @@
+name: Aaris Audio Test 0.5.4 from merged main
+on:
+  push:
+    branches: [build/audio-test-054-84cb6760]
+    paths:
+      - .github/workflows/test-apk-054.yml
+      - .github/testing/**
+permissions:
+  contents: read
+env:
+  APP_COMMIT: 84cb6760c78fd951fbdc9d59ce1ba4f74eb849aa
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/testing
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.APP_COMMIT }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble the merged source and verify test identity, signature, revision and playback code
+        run: bash .github/testing/assemble.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Aaris-Audio-Test-0.5.4-84cb6760
+          path: |
+            deliverables/Aaris-Audio-Test-0.5.4.apk
+            deliverables/Aaris-Audio-Test-0.5.4.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+  draft:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.ref == 'refs/heads/build/audio-test-054-84cb6760'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Aaris-Audio-Test-0.5.4-84cb6760
+          path: deliverables
+      - name: Stage the verified test package and checksum for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: sundamunda299-rok/quran-app-advance
+          TAG: testing-0.5.4-84cb6760
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd deliverables
+          apk=Aaris-Audio-Test-0.5.4.apk
+          sum=Aaris-Audio-Test-0.5.4.sha256
+          sha256sum -c "$sum"
+          unzip -p "$apk" META-INF/version-control-info.textproto | grep -F "$APP_COMMIT"
+          gh release create "$TAG" --repo "$GH_REPO" --target "$APP_COMMIT" --draft --prerelease --latest=false --title 'Aaris Audio Test 0.5.4 — Reciter playback' --notes 'This test version installs separately. Play uses the selected reciter. Tap an Arabic word for its pronunciation.' "$apk" "$sum"
