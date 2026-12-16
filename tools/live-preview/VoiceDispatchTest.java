@@ -637,7 +637,7 @@ public final class VoiceDispatchTest {
                 assertNull("Preview does not wait for the held multilingual constructor",app.search);
                 assertTrue(app.searchIndexPreparing());
                 assertNotNull("Exactly the current round continues waiting for full results",field(activity,"searchIndexReadyCheck"));
-                assertTrue(((String)field(activity,"renderedSearchSummary")).contains("More languages are preparing"));
+                assertEquals("Source preview keeps the loader until the full index is ready",View.VISIBLE,((View)field(activity,"searchProgress")).getVisibility());
                 SearchEngine.Result result=(SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0);
                 assertEquals(app.content.ayah(phrase[1]).arabic,result.ayah.arabic);
             }
@@ -672,7 +672,7 @@ public final class VoiceDispatchTest {
                 &&firstQuran(activity,"Q:17:23"),90);
             assertEquals("parents kindness",((EditText)field(activity,"searchField")).getText().toString());
             assertNull(field(activity,"searchIndexReadyCheck"));
-            assertFalse(((String)field(activity,"renderedSearchSummary")).contains("preparing"));
+            assertEquals(View.GONE,((View)field(activity,"searchProgress")).getVisibility());
             assertEquals(app.content.ayah("Q:17:23").arabic,
                 ((SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0)).ayah.arabic);
         }
@@ -1095,7 +1095,7 @@ public final class VoiceDispatchTest {
                 if(expected.id.equals(hit.record.id)){found=true;assertEquals(source,hit.record.arabic);}
             }
             assertTrue("The original archived Hadith remains reachable through the previous provider alternative",found);
-            TextView explanation=findText(activity.getWindow().getDecorView(),"Alternative recognition wording from recent speech: إنما الأعمال بالنيات");
+            TextView explanation=findText(activity.getWindow().getDecorView(),"Voice alternative · إنما الأعمال بالنيات");
             assertNotNull("The result exposes which recognition wording supported it",explanation);
         }
     }

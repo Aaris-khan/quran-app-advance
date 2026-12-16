@@ -217,7 +217,7 @@ public final class SmartSearchUiTest {
         }
     }
 
-    @Test public void combinedTypingErrorsShowApproximateSourceWithoutChangingInput() throws Exception {
+    @Test public void combinedTypingErrorsShowSourceWithoutChangingInput() throws Exception {
         app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);
@@ -229,12 +229,15 @@ public final class SmartSearchUiTest {
             assertEquals(typed,query.getText().toString());
             assertFalse(first.match.phrase||first.match.verifiedSpacing||first.reference);
             View root=(View)field(activity,"root");
-            assertNotNull(findText(root,"QURAN · "+first.match.band+" APPROXIMATE MATCH · 4 / 4 words"));
+            assertTrue(first.match.spacingRepaired);assertFalse(first.match.verifiedSpacing);
+            assertNotNull(findText(root,app.content.surah(112).name+" · 112:1"));
+            assertNotNull(findText(root,"Add to PDF"));assertNotNull(findText(root,"Save shortcut"));
+            assertNoMatchDetails(root);
             assertNotNull(findText(root,app.content.ayah(first.ayah.id).arabic));
         }
     }
 
-    @Test public void joinedAndReorderedQueriesKeepTheirSourceAndApproximateLabels() throws Exception {
+    @Test public void joinedAndReorderedQueriesKeepSourcesWithoutRankingLabels() throws Exception {
         app.quranSearchWorker.submit(()->app.searchIndex()).get(60,TimeUnit.SECONDS);
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText query=search(activity);
@@ -244,11 +247,12 @@ public final class SmartSearchUiTest {
             assertEquals(ayah,query.getText().toString());
             SearchEngine.Result first=(SearchEngine.Result)((List<?>)field(activity,"quranHits")).get(0);
             assertEquals("Q:1:6",first.ayah.id);
-            assertNotNull(findText((View)field(activity,"root"),"QURAN · "+first.match.band+" APPROXIMATE MATCH · 3 / 3 words"));
+            assertTrue(first.match.spacingRepaired);assertFalse(first.match.verifiedSpacing);
+            assertNoMatchDetails((View)field(activity,"root"));
             assertNotNull(findText((View)field(activity,"root"),app.content.ayah(first.ayah.id).arabic));
-            for(String[] example:new String[][]{{"بالنيات انماالاعمال","bukhari","1"," APPROXIMATE MATCH"},
-                    {"انماالاعمالبالنياث","bukhari","1"," PRONUNCIATION MATCH"},
-                    {"ابيتالب قال نحاني","muslim","3876"," PRONUNCIATION MATCH"}}){
+            for(String[] example:new String[][]{{"بالنيات انماالاعمال","bukhari","1","approximate"},
+                    {"انماالاعمالبالنياث","bukhari","1","pronunciation"},
+                    {"ابيتالب قال نحاني","muslim","3876","pronunciation"}}){
                 String typed=example[0];
                 query.setText(typed);pump(180);
                 await(()->typed.equals(field(activity,"renderedSearchQuery"))&&!((List<?>)field(activity,"hadithHits")).isEmpty()
@@ -257,7 +261,11 @@ public final class SmartSearchUiTest {
                 assertEquals(typed,query.getText().toString());
                 assertEquals(example[1],hit.record.collectionId);assertEquals(example[2],hit.record.number);
                 assertFalse(hit.match.phrase||hit.match.verifiedSpacing||hit.reference);
-                assertNotNull(findText((View)field(activity,"root"),"HADITH · "+hit.match.band+example[3]));
+                assertEquals("pronunciation".equals(example[3]),hit.match.pronunciation);
+                if(!hit.match.pronunciation)assertTrue(hit.match.spacingRepaired);
+                View root=(View)field(activity,"root");
+                assertNotNull(findText(root,app.hadith.collection(hit.record.collectionId).nameEn+" · "+hit.record.number));
+                assertNotNull(findText(root,"Select for PDF"));assertNoMatchDetails(root);
             }
         }
     }
@@ -445,6 +453,16 @@ public final class SmartSearchUiTest {
     }
     private static void await(Condition condition,int seconds)throws Exception{long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(seconds);while(!condition.ready()&&System.nanoTime()<until){pump(10);Thread.sleep(10);}assertTrue("Asynchronous search completed before deadline",condition.ready());}
     private static void pump(long millis){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));}
+    private static void assertNoMatchDetails(View view){
+        if(view instanceof TextView){
+            String text=((TextView)view).getText().toString();
+            assertFalse(text,text.contains("Why this match?")||text.contains(" MATCH")||text.contains("Remember this match"));
+        }
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)assertNoMatchDetails(group.getChildAt(i));
+        }
+    }
     private static View findDescription(View view,String description){if(description.contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){View found=findDescription(((ViewGroup)view).getChildAt(i),description);if(found!=null)return found;}return null;}
     private static TextView findText(View view,String text){if(view instanceof TextView&&text.contentEquals(((TextView)view).getText()))return (TextView)view;if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){TextView found=findText(((ViewGroup)view).getChildAt(i),text);if(found!=null)return found;}return null;}
     private static Object field(Object owner,String name)throws Exception{Field f=owner.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(owner);}

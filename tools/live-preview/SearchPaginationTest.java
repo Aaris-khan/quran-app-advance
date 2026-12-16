@@ -262,12 +262,12 @@ public final class SearchPaginationTest {
         List<String> ids=hadithIds(activity);assertEquals(size,ids.size());assertTrue(size<=50);
         assertEquals(size,new HashSet<>(ids).size());assertTrue(expected.containsAll(ids));assertTrue(quranIds(activity).isEmpty());
         assertEquals("Only this page's Hadith source cards remain attached",size,checkboxes(root(activity)).size());
-        assertEquals(size,countText(root(activity),"Remember this match"));return ids;
+        assertEquals(size,countText(root(activity),"Save shortcut"));return ids;
     }
     private static List<String> quranPage(MainActivity activity,Set<String> expected)throws Exception{
         List<String> ids=quranIds(activity);assertEquals(50,ids.size());assertEquals(50,new HashSet<>(ids).size());
         assertTrue(expected.containsAll(ids));assertTrue(hadithIds(activity).isEmpty());
-        assertEquals("Only this page's Quran source cards remain attached",50,countText(root(activity),"Remember this match"));
+        assertEquals("Only this page's Quran source cards remain attached",50,countText(root(activity),"Save shortcut"));
         assertEquals(50,evidenceControls(activity).size());return ids;
     }
     private static void assertHadithSelection(MainActivity activity,Set<String> chosen)throws Exception{
