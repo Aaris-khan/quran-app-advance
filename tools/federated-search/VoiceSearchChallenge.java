@@ -9,19 +9,25 @@ import java.util.*;
 /** Offline diagnostic. Strict first coordinates include repeated phrases and UI-only suggestions. */
 public final class VoiceSearchChallenge {
     public static void main(String[] args) throws Exception {
-        for (int hz : new int[]{30,60,120}) glide(hz);
+        boolean recordings = args.length > 2 && "recordings".equals(args[2]);
+        if (!recordings) for (int hz : new int[]{30,60,120}) glide(hz);
         Context context = new Context(new File(args[0]), new File(args[1]));
         try (ContentStore content = new ContentStore(context);
              TranslationStore translations = new TranslationStore(context);
              BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
-            for (int mode = 0; mode < 3; mode++) drop(content, mode);
+            if (!recordings) for (int mode = 0; mode < 3; mode++) drop(content, mode);
             SearchEngine engine = content.buildSearch(translations);
             Map<String,int[]> scores = new LinkedHashMap<>();
             for (String line; (line = input.readLine()) != null;) {
                 String[] fields = line.split(" ", 3);
                 String group = fields[0], expected = "Q:"+fields[1], text = fields[2];
                 int[] score = scores.computeIfAbsent(group, k -> new int[2]);
-                boolean voice = (score[1]++ & 1) == 1;
+                boolean voice = (score[1] & 1) == 1 || recordings;
+                score[1]++;
+                if (text.isBlank()) {
+                    System.out.printf("%s expected %s first - (no transcript)%n", group, expected);
+                    continue;
+                }
                 List<String> query = List.of(text);
                 if (voice) query = new VoiceTranscript().accept(1, query, true, 0).searchHypotheses;
                 List<FederatedSearch.Entry> results = FederatedSearch.merge(

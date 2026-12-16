@@ -17,6 +17,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 RATE = 16000
 FRAME = RATE // 50
+FORMAT = ("-f", "s16le", "-ar", str(RATE), "-ac", "1")
+FFMPEG = ("ffmpeg", "-loglevel", "error", "-protocol_whitelist", "file,pipe")
 
 
 def host(dependencies, work):
@@ -37,13 +39,15 @@ def host(dependencies, work):
     return ["java", "-Xmx128m", "-cp", os.pathsep.join([str(work), *jars]), "com.aaris.quran.RecitationReplay"]
 
 
-def pcm(args):
+def decode(files):
+    return [subprocess.check_output([*FFMPEG, "-i", str(path.resolve()), *FORMAT, "pipe:1"])
+            for path in files]
+
+
+def pcm(args, parts):
     import numpy as np
-    fmt = ["-f", "s16le", "-ar", str(RATE), "-ac", "1"]
-    ffmpeg = ["ffmpeg", "-loglevel", "error", "-protocol_whitelist", "file,pipe"]
-    raw = b"".join(subprocess.check_output([*ffmpeg, "-i", str(path.resolve()), *fmt, "pipe:1"])
-                   for path in args.files)
-    adjusted = subprocess.check_output([*ffmpeg, *fmt, "-i", "pipe:0", "-af", f"atempo={args.speed}",
+    raw = b"".join(parts)
+    adjusted = subprocess.check_output([*FFMPEG, *FORMAT, "-i", "pipe:0", "-af", f"atempo={args.speed}",
                                         "-f", "s16le", "pipe:1"], input=raw)
     samples = np.frombuffer(adjusted, dtype="<i2").astype(float)
     samples *= 10 ** (-args.attenuate / 20)
@@ -105,12 +109,17 @@ def describe(name, data):
           f"peak {max(abs(samples)):.0f}", flush=True)
 
 
-def recognition(args, data):
+def whisper_model(directory):
+    from faster_whisper import WhisperModel
+    return WhisperModel(str(directory.resolve()), device="cpu", compute_type="int8",
+                        cpu_threads=3, local_files_only=True)
+
+
+def recognition(args, data, model=None):
     if args.whisper:
-        from faster_whisper import WhisperModel
         import numpy as np
-        model = WhisperModel(str(args.whisper.resolve()), device="cpu", compute_type="int8",
-                             cpu_threads=3, local_files_only=True)
+        if model is None:
+            model = whisper_model(args.whisper)
         segments, _ = model.transcribe(np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768,
                                        language="ar", beam_size=4, temperature=0., word_timestamps=True,
                                        condition_on_previous_text=False, vad_filter=False)
@@ -163,7 +172,7 @@ def main():
         if args.corpus:
             subprocess.run([*command, "--corpus", str(ROOT / "app/src/main/assets"), str(work)], check=True)
             return
-        reference, raw = pcm(args)
+        reference, raw = pcm(args, decode(args.files))
         filtered = subprocess.check_output([*command, "--filter"], input=raw)
         if not filtered:
             parser.error("Provide at least one complete 20 ms audio frame")

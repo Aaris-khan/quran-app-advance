@@ -26,6 +26,19 @@ The test includes 99 manually written inputs and a seeded set selected across al
 
 The selected inputs emphasize specific failure modes. They do not estimate the distribution of production queries. Eight manual misses were phrases shared by several ayahs. For example, the opening of 2:255 also appears in 3:2. The requested coordinate ranked second in those eight. Three approximate spoken titles correctly offered a separate 2:255 preview in the UI. All three still count as misses here because the benchmark scores the text list. A guessed title cannot authorize navigation.
 
+### Fresh search inputs
+
+Once the app changes were fixed, a second seed (20261216 plus the surah number) generated windows with the same transformations. The generator excluded all 241 expected coordinates and all literal input strings from the first set. The second set contains 198 other coordinates across 112 surahs. We checked both intersections were empty. This measures generalization to other verses under those transformations. It does not cover every way a person could phrase a request.
+
+| Expected coordinate at rank one | Previous | Updated |
+| --- | ---: | ---: |
+| Plain Arabic | 102/111 | 102/111 |
+| Roman letters with moved word break | 2/109 | 98/109 |
+| Arabic plus joined and clipped Roman words | 95/109 | 95/109 |
+| Joined Roman words with one missing letter | 0/109 | 90/109 |
+| Arabic transposition plus clipped last word | 55/86 | 72/86 |
+| **All** | **254/524** | **457/524** |
+
 ## Reader and scroll
 
 The replay removed one final word and supplied the next three words in a new utterance 430 ms later. Of 5,119 eligible boundaries, 5,111 had a confirmed prior position on both versions. The eight missing initial locks are excluded. The right position requires both the next ayah and its third word. A wrong movement means the reader rewound or selected an incorrect new position. Other outcomes held or continued within the old ayah.
@@ -56,6 +69,20 @@ Word edits count insertions, deletions and substitutions against the whole surah
 
 The filter learns stable background power for at least eight 20 ms blocks before applying frequency-dependent gain. It retains no audio history. Across 20,659 noisy blocks with clean RMS at least the specified noise level, the mean projected signal-to-residual ratio rose from 3.43 to 7.35 dB. This metric fits one gain per block against the clean reference and averages the resulting dB values equally. It measures distortion plus remaining noise. It does not measure intelligibility.
 
+### Voice search from the recordings
+
+The same recordings also went through the Quran voice search entry point. For each whole-surah transcript, the test assigns words by their end timestamps to the original clip intervals after compensating for tempo and leading background. Each interval becomes one independent final hypothesis. Only the scorer sees the expected verse number. No spelling correction or expected-text alignment is applied by the diagnostic. The 208 attempts include empty transcripts as misses (three before and four after).
+
+| Expected ayah first | Previous | Updated |
+| --- | ---: | ---: |
+| Clean | 47/52 | 47/52 |
+| Slow and quiet, clean | 47/52 | 47/52 |
+| Fast and quiet, noise 6 | 27/52 | 35/52 |
+| Normal speed and quiet, noise 12 | 24/52 | 32/52 |
+| **All** | **145/208** | **161/208** |
+
+Of the 104 noisy inputs, 22 turned into correct first results and six lost their prior first place. Whole-surah context can help the recognizer. Timestamp drift can assign a word to the adjacent verse. A phone user speaking an isolated phrase may see different results.
+
 ### Inputs and reproduction
 
 Use the normal content build, pinned dependencies from the host search checks and a JDK 21 preview environment. The comparison used FFmpeg 7.1.6, signed little-endian mono PCM at 16 kHz and 800 ms of leading background. The noise parameter is the standard deviation in sample units of white Gaussian noise, plus a 60 Hz tone at 0.7 times that amplitude. The NumPy generator seed is 411 plus the first global verse number. The files came from `https://cdn.islamic.network/quran/audio/128/ar.alafasy/{number}.mp3`.
@@ -77,7 +104,11 @@ python3 tools/build_content.py
 python3 tools/check.py
 python3 tools/check_federated_search.py --dependencies "$JARS"
 python3 tools/check_federated_search.py --dependencies "$JARS" --challenge
-python3 tools/live_preview.py --check-lifecycle --check-voice-recovery --check-search --check-audio --voice-soak-seconds 60
+python3 tools/check_federated_search.py --dependencies "$JARS" --holdout
+python3 tools/check_federated_search.py --dependencies "$JARS" --recordings "$CLIPS" --whisper "$MODEL"
+python3 tools/live_preview.py --check-lifecycle --check-voice-recovery --check-search \
+  --check-audio --check-layout --check-input --check-snippets --check-downloads \
+  --check-storage --check-startup-state --voice-soak-seconds 60
 python3 tools/replay_recitation.py --dependencies "$JARS" --corpus
 python3 tools/replay_recitation.py --dependencies "$JARS" --whisper "$MODEL" \
   --score-surah --start Q:112:1 --lead-ms 800 --seed 6633 --speed 1 \
@@ -88,7 +119,7 @@ For a baseline, use a separate checkout of `1a84b07f` with the same source packs
 
 ## Verification limits and phone checks
 
-The core suite reported 54,694 passing checks. Android resources and Java compiled against API 35. Host Android tests covered provider errors, segment transitions, mute, manual navigation, search dispatch, stale results, audio handoff and recovery. A 60-second paced soak used simulated provider callbacks. The reader cancellation test now injects a real pending callback before the loop dispatches it, so Back and mute both exercise cancellation.
+The core suite reported 54,694 passing checks. Android resources and Java compiled against API 35. Across the local runs, 304 Android JVM tests passed. They covered provider errors, segment transitions, mute, manual navigation, search dispatch, stale results, audio handoff and recovery. A 60-second paced soak used simulated provider callbacks. The reader cancellation test now injects a real pending callback before the loop dispatches it, so Back and mute both exercise cancellation.
 
 The recording replay used a single professional Arabic voice with controlled attenuation and added noise. Hindi, Urdu, Hinglish and mixed requests were evaluated as text and provider hypotheses. Live microphone latency, switching between spoken languages, room noise and actual rendered frames still require device verification.
 
