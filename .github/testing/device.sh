@@ -8,9 +8,19 @@ unzip -p "$apk" META-INF/version-control-info.textproto | grep -F "$APP_COMMIT"
 curl -fsSL --retry 3 --max-time 150 https://github.com/sundamunda299-rok/quran-app-advance/releases/download/v0.5.2-6968dea8/Aaris-Quran-0.5.2.apk -o "$RUNNER_TEMP/old.apk"
 printf '%s  %s\n' f57c0524eda155a8e4042d8a3433b8dca553f114212c3f32aab20df89b3fcadc "$RUNNER_TEMP/old.apk" | sha256sum -c -
 img="system-images;android-35;google_apis;x86_64"
-export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-sdkmanager --install "$img" > "$RUNNER_TEMP/android-image.log" || { tail -c 1200 "$RUNNER_TEMP/android-image.log"; exit 1; }
-echo no | avdmanager create avd -n aaris35 -k "$img" -d pixel_6 --force
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+export ANDROID_USER_HOME="$RUNNER_TEMP/android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+
+sdkmanager --install emulator platform-tools "$img" > "$RUNNER_TEMP/android-image.log" || { tail -c 1200 "$RUNNER_TEMP/android-image.log"; exit 1; }
+echo no | avdmanager create avd -n aaris35 -k "$img" -d pixel_6 --force -p "$ANDROID_AVD_HOME/aaris35.avd"
+avdmanager list avd
+if [[ ! -s "$ANDROID_AVD_HOME/aaris35.ini" && -s "$ANDROID_AVD_HOME/aaris35.avd/config.ini" ]]; then
+    printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/aaris35.avd" > "$ANDROID_AVD_HOME/aaris35.ini"
+fi
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -F aaris35
 if [[ ! -w /dev/kvm ]]; then
     sudo chown "$(id -u):$(id -g)" /dev/kvm
 fi

@@ -25,9 +25,6 @@ jobs:
           path: deliverables
           run-id: 49699493797
           github-token: ${{ github.token }}
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: 'platform-tools emulator'
       - name: Install next to 0.5.2 and exercise search on an Android 15 emulator
         run: bash .github/testing/device.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
