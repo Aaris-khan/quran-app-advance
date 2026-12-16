@@ -1,0 +1,13 @@
+// Limit this overlay to the isolated installable test package.
+gradle.beforeProject { p ->
+    p.pluginManager.withPlugin('com.android.application') {
+        p.androidComponents.finalizeDsl { android ->
+            if (android.defaultConfig.applicationId != 'com.aaris.quran' ||
+                android.defaultConfig.versionCode != 9 || android.defaultConfig.versionName != '0.5.3') {
+                throw new GradleException('Unexpected application or version')
+            }
+            android.buildTypes.release.applicationIdSuffix = '.testing'
+            android.sourceSets.release.manifest.srcFile(new File(System.getenv('AARIS_TEST_OVERLAY')))
+        }
+    }
+}
