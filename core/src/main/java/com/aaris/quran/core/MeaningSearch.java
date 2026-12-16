@@ -112,6 +112,17 @@ public final class MeaningSearch {
         group(map,"पक्षी","पक्षियों","परिंदे","parinde","bird","birds","طير","الطير","طيرا","طائر");
         group(map,"आकाश","आसमान","aasman","asman","sky","سماء","السماء");
 
+        group(map,"सुकून","शांति","इत्मीनान","sukoon","sukun","tranquility","طمأنينة","اطمينان","تطمئن");
+        group(map,"ज़िक्र","जिक्र","zikr","dhikr","remembrance","ذكر","الذكر","بذكر");
+        group(map,"यतीम","यतीमों","अनाथ","yateem","yatim","orphan","orphans","يتيم","اليتيم","اليتامي");
+        group(map,"शुक्र","शुक्रिया","कृतज्ञता","shukr","shukar","gratitude","grateful","شكر","شكرتم");
+        group(map,"इंसाफ","इंसाफ़","न्याय","insaf","insaaf","justice","عدل","العدل","بالعدل");
+        group(map,"तौबा","तौबाह","tauba","tawba","tawbah","repentance","repent","توبة","توبوا");
+        group(map,"वादा","वचन","वायदा","waada","wada","promise","وعد","الوعد");
+        group(map,"ब्याज","सूद","sood","riba","usury","ربا","الربا");
+        group(map,"दिल","दिलों","हृदय","dil","heart","hearts","قلب","قلوب","القلوب");
+        group(map,"रिज़्क़","रिज़्क","रिज्क","रोज़ी","rizq","rizk","sustenance","provision","رزق","الرزق");
+
         Map<String,List<String>> frozen=new HashMap<>();
         for(Map.Entry<String,LinkedHashSet<String>> e:map.entrySet())
             frozen.put(e.getKey(),Collections.unmodifiableList(new ArrayList<>(e.getValue())));

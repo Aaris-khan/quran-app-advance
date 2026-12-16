@@ -25,6 +25,49 @@ public final class SmartQuranRuntimeChecks {
             check(cancelled,"A cancelled cold search must stop before normalizing the complete translation corpus");
             SearchEngine engine=content.buildSearch(translations);
             System.out.printf(Locale.ROOT,"Smart Quran actual-factory cold build: %.1f ms%n",(System.nanoTime()-started)/1e6);
+            String ikhlas="قل هو الله احد الله الصمد لم يلد ولم يولد";
+            String misheard=ikhlas.replace("احد","احمد");
+            for (String[] sample : new String[][]{
+                    {ikhlas,"112","1","3"}, {misheard,"112","1","3"},
+                    {"الحمد لله رب العالمين الرحمن الرحيم مالك يوم الدين","1","2","4"},
+                    {"انا اعطيناك الكوثر فصل لربك وانحر ان شانئك هو الابتر","108","1","3"},
+                    {"فان مع العسر يسرا ان مع العسر يسرا","94","5","6"},
+                    {"والعصر ان الانسان لفي خسر","103","1","2"}}) {
+                int first=Integer.parseInt(sample[2]),last=Integer.parseInt(sample[3]);
+                for(boolean preview:new boolean[]{true,false}){
+                    FederatedSearch.Plan plan=new FederatedSearch.Plan(Collections.singletonList(sample[0]), UnifiedQuery.ALL, null);
+                    FederatedSearch.QuranLane lane=FederatedSearch.quran(content,()->engine,plan,true,null,preview);
+                    List<FederatedSearch.Entry> ranked=FederatedSearch.merge(lane,null);
+                    for(int verse=first;verse<=last;verse++){
+                        FederatedSearch.Entry hit=ranked.get(verse-first);
+                        check(hit.id.equals("Q:"+sample[1]+":"+verse),"Ordered passage rank for "+sample[0]);
+                        check(hit.quran.passage!=null&&hit.quran.passage.approximate==sample[0].equals(misheard),
+                            "Approximate match is distinguished in cold and full results");
+                        check(hit.quran.ayah.arabic.equals(content.ayah(hit.id).arabic),"Display only original source Arabic");
+                    }
+                }
+            }
+            FederatedSearch.QuranLane resolved=FederatedSearch.quran(engine,Arrays.asList(misheard,ikhlas),UnifiedQuery.ALL,true,null);
+            List<FederatedSearch.Entry> ordered=FederatedSearch.merge(resolved,null);
+            for(int i=0;i<3;i++)check(ordered.get(i).hypothesis==1&&ordered.get(i).id.equals("Q:112:"+(i+1)),
+                    "A complete speech alternative resolves a one-word error without mixing hypotheses");
+            FederatedSearch.QuranLane changed=FederatedSearch.quran(engine,Arrays.asList(ikhlas.replace("لم ",""),ikhlas),UnifiedQuery.ALL,true,null);
+            check(changed.orderedResponse==null&&changed.entries.values().stream().noneMatch(e->e.quran.passage!=null),"Alternative omitting a protected particle cannot take over the passage");
+            List<String> hypotheses=Arrays.asList(misheard,misheard+" كلمة",misheard+" كلام",misheard+" صوت",ikhlas);
+            FederatedSearch.QuranLane rescue=FederatedSearch.quran(engine,hypotheses,UnifiedQuery.QURAN,true,null);
+            check(FederatedSearch.merge(rescue,null).get(0).hypothesis==4&&rescue.responses.size()==4,
+                    "A fifth provider hypothesis can prove a complete passage without five full scans");
+            check(rank(engine.search("sood",10),"Q:2:275")==1,"Known topic must beat unrelated fuzzy spelling");
+            check(rank(engine.search("मुझे इंसाफ की आयत दिखाओ",10),"Q:2:17")==-1,
+                    "A spelling neighbor must not displace the requested topic");
+            check(rank(engine.search("zikr dil sukoon",10),"Q:13:28")==1,"Three linked concepts retain a source witness");
+            StringBuilder fatiha=new StringBuilder();
+            for(int i=1;i<=7;i++)fatiha.append(content.ayah("Q:1:"+i).arabic).append(' ');
+            VoiceTranscript.Update spoken=new VoiceTranscript().accept(1,Collections.singletonList(fatiha.toString()),true,1);
+            check(spoken.searchHypotheses.get(0).equals(fatiha.toString().trim()),"Full spoken Fatiha fits the search window");
+            List<SearchEngine.Result> all=engine.searchText(spoken.searchHypotheses.get(0),7).results;
+            for(int i=0;i<7;i++)check(all.get(i).ayah.id.equals("Q:1:"+(i+1)),"Complete Fatiha preserves all seven ayahs");
+            System.out.println("Ordered passages, provider alternatives and seven-ayah voice window: PASS");
             String[][] examples={
                 {"मुझे नमाज और सब्र वाली आयत दिखाओ","Q:2:45"},
                 {"सब्र नमाज के बारे में आयत दिखाओ","Q:2:45"},

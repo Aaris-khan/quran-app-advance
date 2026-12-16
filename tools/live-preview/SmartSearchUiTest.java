@@ -119,6 +119,29 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void passagePreviewOffersDirectAyahLinksAndRejectsStaleTaps() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText field=search(activity);View root=(View)field(activity,"root");
+            assertNotNull(findDescription(root,"Adjust soft voice boost"));
+            assertTrue(findDescription(root,"Quran").performClick());
+            String input="قل هو الله احمد الله الصمد لم يلد ولم يولد";
+            field.setText(input);pump(200);
+            await(()->findText(root,"POSSIBLE MATCH")!=null&&hasAyah(activity,"Q:112:3"),60);
+            assertEquals(input,field.getText().toString());
+            View jump=findDescription(root,"Open ayah 112:2");
+            View oldPdf=findText(root,"Add to PDF");
+            assertNotNull(jump);assertNotNull(oldPdf);
+            field.setText(input.replace("احمد","احد"));
+            assertTrue(jump.performClick());assertTrue(oldPdf.performClick());
+            assertTrue((Boolean)field(activity,"searching"));
+            assertTrue(((java.util.Set<?>)field(activity,"selectedEvidence")).isEmpty());
+            await(()->findText(root,"MATCHED PASSAGE")!=null,60);
+            assertTrue(findDescription(root,"Open ayah 112:2").performClick());pump(50);
+            assertFalse((Boolean)field(activity,"searching"));
+            assertEquals("Q:112:2",((com.aaris.quran.core.ReadingPosition)field(activity,"readingPosition")).anchorId);
+        }
+    }
+
     @Test public void libraryIncludesHindiNamesAndOnlyTheRequestedNumber() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();

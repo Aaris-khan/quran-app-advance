@@ -37,6 +37,26 @@ records the reconciled microphone, search and download fixes, preserved historic
 reader inputs, and completed local validation of the combined source.
 The generated SQLite pack is not checked in; its archived sources and deterministic builder are.
 
+## Finding a passage in 0.5.5
+
+Choose Arabic in Search and recite consecutive ayahs. You can also paste the Arabic.
+For example, the opening three ayahs of Al-Ikhlaas appear together as **112:1–3**.
+Tap a numbered button to start reading there. The cards always show the original text.
+**Possible match** means one interior word differed, was repeated, or was missing.
+Check the wording before using the result. Tied locations, gaps between Surahs and
+changes to protected negatives do not qualify for an automatic passage boost.
+
+Arabic speech search retains up to 48 recent words, subject to a character limit.
+The first three provider alternatives can search both collections. Two further
+alternatives can recover a unique consecutive Quran passage through a word index.
+Reader following uses its own shorter context. The app never uses a search result
+as the transcript. Recognition still depends on the selected Android service.
+
+Try `आयतुल कुर्सी` for 2:255, `surah 112` for a chapter shortcut, or
+`zikr dil sukoon` to look for related wording in the translations.
+Use **Soft voice boost** on the empty Search screen on Android 13 or later to
+try the optional low-volume processing. Standard microphone input stays available.
+
 ## Spoken search
 
 Use the microphone on the Search screen, or hold it in the reader and choose

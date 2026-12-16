@@ -170,6 +170,9 @@ public final class QuranReference {
     private static final String PAIR_GAP = "\\s*(?:[,/:.]|\\s+)\\s*";
     private static final Pattern PREFIX = Pattern.compile(
         "^(?:quran|qur['’]an|कुरान|क़ुरआन|कुरआन|क़ुरान|قران|القران|q)(?=$|[\\s:#0-9+\\-])\\s*[:#]?\\s*(?:(?:में|mein)\\s+)?");
+    private static final Pattern AYAT_AL_KURSI = Pattern.compile(
+        "ayat(?:[ -]?(?:ul|al))?[ -]?kurs[iy]"
+        + "|आयत(?:ुल| उल| अल)?[ -]?कुर्सी|اية الكرسي|ايت الكرسي|ايت كرسي");
     private static final Pattern PAIR = Pattern.compile("^([0-9]+)" + PAIR_GAP + "([0-9]+)$");
     private static final Pattern FORWARD = Pattern.compile("^" + SURAH_PART + BETWEEN + AYAH_PART + "$" );
     // Indo-Aryan word order also puts the value before its label. Require
@@ -310,6 +313,24 @@ public final class QuranReference {
         return closest > 0 && verse > 0 && verse <= ayahCount(closest) ? coordinate(closest, verse) : NONE;
     }
 
+    /** A title shortcut may preview a reader action, never infer an ayah number. */
+    public static int searchSurah(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_CHARS) return 0;
+        String text = stripCommand(undecorate(normalize(raw)));
+        Matcher prefix = PREFIX.matcher(text);
+        if (prefix.find()) text = text.substring(prefix.end()).trim();
+        Matcher numbered = SURAH_PART_PATTERN.matcher(spokenNumbers(text));
+        if (numbered.matches()) return suggestSurah(text);
+        Matcher title = LIST_NAME.matcher(text);
+        if (!title.matches()) return 0;
+        String name = title.group(1);
+        int exact = namedSurah(name);
+        if (exact > 0) return exact;
+        // Bare topic words deserve a normal search. Only an explicit label enables a typo hint.
+        if (name.equals(text)) return SuggestionNames.ALL.getOrDefault(nameKey(name), 0);
+        return suggestedName(name);
+    }
+
     /** Optional extra row in the Surah list. A spelling match never opens the reader. */
     public static int suggestSurah(String raw) {
         if (raw == null || raw.length() > MAX_CHARS) return 0;
@@ -395,6 +416,8 @@ public final class QuranReference {
         }
         if (text.isEmpty()) return explicitQuran ? incomplete(0, 0) : NONE;
 
+        // A closed, whole-title lookup only. Never extract a title from surrounding prose.
+        if (AYAT_AL_KURSI.matcher(text).matches()) return coordinate(2, 255);
         Matcher match = PAIR.matcher(text);
         if (match.matches()) return coordinate(match.group(1), match.group(2));
         text = spokenNumbers(text);

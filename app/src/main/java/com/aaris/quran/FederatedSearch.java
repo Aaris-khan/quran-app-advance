@@ -51,6 +51,8 @@ final class FederatedSearch {
         final LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
         final Map<String,Integer> recitationRanks=new HashMap<>();
         final List<SearchEngine.Response> responses=new ArrayList<>();
+        SearchEngine.Response orderedResponse;
+        int passageHypothesis;
         /** Live voice is intentionally bounded; ordinary typed search has no voice cap. */
         boolean limited;
         /** A cold preview covers original Arabic only; full multilingual search still follows. */
@@ -91,11 +93,24 @@ final class FederatedSearch {
     /** One immutable interpretation per distinct phrase for this search generation only. */
     static final class Plan {
         final List<String> inputs;
+        final List<String> reserve;
         final List<UnifiedQuery> intents;
         final boolean quran,hadith,referencesOnly,canPreview;
 
         Plan(List<String> phrases,int scope,UnifiedQuery first) {
             inputs=Collections.unmodifiableList(queries(null,phrases));
+            // Keep the three full searches. Only the next two provider phrases can
+            // try the exact passage index, without extra Hadith/translation searches.
+            List<String> extra=new ArrayList<>();
+            if(phrases!=null && inputs.size()==MAX_HYPOTHESES && scope!=UnifiedQuery.HADITH){
+                for(int i=MAX_HYPOTHESES;i<Math.min(phrases.size(),VoiceTranscript.MAX_ALTERNATIVES);i++){
+                    String value=phrases.get(i);
+                    // Preserve provider order even if one reserved slot is not Arabic.
+                    extra.add(value!=null&&value.length()<=LongQuery.SHORT_CHARS&&Arabic.hasArabic(value)
+                            &&!inputs.contains(value)?value:"");
+                }
+            }
+            reserve=Collections.unmodifiableList(extra);
             List<UnifiedQuery> parsed=new ArrayList<>(inputs.size());
             boolean needQuran=false,needHadith=false,onlyReferences=true,preview=false;
             for(String input:inputs){
@@ -139,12 +154,24 @@ final class FederatedSearch {
                 :reference.isReference()?engine.get().search(inputs.get(i),liveVoice?201:6236)
                 :engine.get().searchText(intent.quranText,liveVoice?201:6236);
             cancelled(signal);lane.responses.add(response);
+            // Promote a single coherent run, never a set assembled from conflicting hypotheses.
+            // A complete alternative may resolve one uncertain primary word. It must preserve
+            // the primary's negatives, and a complete primary source phrase keeps precedence.
+            boolean eligible=response.passage!=null&&(i==0||eligibleAlternative(plan,lane,response.query));
+            if(eligible && (lane.orderedResponse==null ||
+                    lane.orderedResponse.passage.approximate && !response.passage.approximate)){
+                lane.orderedResponse=response;
+                lane.passageHypothesis=i;
+            }
             int count=liveVoice?Math.min(200,response.results.size()):response.results.size();
             lane.limited|=count<response.results.size();
             String spoken=liveVoice&&i==0&&!reference.isReference()&&Arabic.hasArabic(intent.quranText)
                 ?Arabic.tolerant(intent.quranText):"";
             for(int r=0;r<count;r++) {
                 if((r&31)==0)cancelled(signal);
+                // Passage scores summarize the entire run. Never split an unchosen
+                // alternative into individual high-scoring words in the ordinary list.
+                if(response.results.get(r).passage!=null)continue;
                 Entry entry=new Entry(response,response.results.get(r),i);
                 putBest(lane.entries,entry);
                 if(spoken.contains(" ")&&entry.match().matched==entry.match().total) {
@@ -153,8 +180,41 @@ final class FederatedSearch {
                 }
             }
         }
+        if(liveVoice && !plan.reserve.isEmpty() && !plan.referencesOnly
+                && (lane.orderedResponse==null||lane.orderedResponse.passage.approximate)){
+            for(int i=0;i<plan.reserve.size();i++){
+                cancelled(signal);
+                String candidate=plan.reserve.get(i);
+                if(candidate.isEmpty()||!eligibleAlternative(plan,lane,candidate))continue;
+                SearchEngine.Response verified=engine.get().exactSpeechPassage(candidate);
+                if(verified==null)continue;
+                lane.orderedResponse=verified;
+                lane.passageHypothesis=MAX_HYPOTHESES+i;
+                lane.responses.add(verified);
+                break;
+            }
+        }
+        if(lane.orderedResponse!=null){
+            for(SearchEngine.Result part:lane.orderedResponse.results){
+                if(part.passage==null)break;
+                Entry entry=new Entry(lane.orderedResponse,part,lane.passageHypothesis);
+                Entry previous=lane.entries.get(entry.id);
+                if(previous==null||!previous.reference())lane.entries.put(entry.id,entry);
+            }
+        }
         cancelled(signal);
         return lane;
+    }
+    private static boolean eligibleAlternative(Plan plan,QuranLane lane,String candidate){
+        UnifiedQuery first=plan.intents.get(0);
+        if(!first.quran||first.quranReference.isReference()||!Arabic.hasArabic(first.quranText)
+                ||!lane.recitationRanks.isEmpty())return false;
+        return protectedWords(first.quranText).equals(protectedWords(candidate));
+    }
+    private static List<String> protectedWords(String text){
+        List<String> words=new ArrayList<>();
+        for(String word:TextMatch.tokens(text))if(VoiceTranscript.preserveBoundaryWord(word))words.add(word);
+        return words;
     }
     // Speech services commonly spell a Quranic superscript alif as a full alif.
     // Compare whole words in search shadows only. Keep the displayed scripture intact.
@@ -205,6 +265,11 @@ final class FederatedSearch {
         if(quran!=null&&!quran.recitationRanks.isEmpty()){
             order=Comparator.comparingInt((Entry entry)->entry.reference()?-1:
                 quran.recitationRanks.getOrDefault(entry.id,2)).thenComparing(ORDER);
+        }
+        if(quran!=null&&quran.orderedResponse!=null){
+            order=Comparator.comparingInt((Entry entry)->entry.reference()?-1:
+                entry.response==quran.orderedResponse&&entry.quran.passage!=null
+                    ?entry.quran.ayah.number:Integer.MAX_VALUE).thenComparing(order);
         }
         result.sort(order);return result;
     }

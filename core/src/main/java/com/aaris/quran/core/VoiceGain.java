@@ -49,7 +49,7 @@ public final class VoiceGain {
             frame[i] = (short) Math.round(frame[i] * (i < RAMP_SAMPLES ? start + step * (i + 1) : gain));
     }
 
-    /** Bounded normalized autocorrelation at roughly 85–440 Hz. No audio survives this frame. */
+    /** Bounded normalized autocorrelation, including low-register onsets. No audio survives this frame. */
     private static boolean periodic(short[] frame, boolean faint) {
         // Reject DC steps, low rumble and alternating high-frequency samples.
         int crossings = 0;
@@ -59,9 +59,9 @@ public final class VoiceGain {
             if ((value < 0) != (previous < 0)) crossings++;
             previous = value;
         }
-        if (crossings < 3 || crossings > frame.length / 3) return false;
+        if (crossings < 2 || crossings > frame.length / 3) return false;
         boolean negativeLobe = false;
-        for (int lag = 16; lag <= 188; lag += 2) {
+        for (int lag = 16; lag <= 216; lag += 2) {
             double cross = 0, left = 0, right = 0;
             for (int i = faint ? lag + 1 : lag; i < frame.length; i += 2) {
                 int x = frame[i], y = frame[i - lag];
@@ -79,8 +79,12 @@ public final class VoiceGain {
             // Require a return to positive correlation after a negative lobe.
             if (cross < 0) negativeLobe = true;
             // Very quiet frames need a stronger correlation to rule out random hiss.
-            if (lag >= 36 && negativeLobe && cross > 0
-                    && cross * cross >= (faint ? .36 : .25) * left * right) return true;
+            // At 70–80 Hz the first return can fall beyond 188 samples. In a
+            // 20 ms frame only 2 crossings may be visible. Demand stronger
+            // correlation for that short overlap and keep a margin above mains hum.
+            double threshold = lag > 188 || crossings < 3 ? .72 : faint ? .36 : .25;
+            if (lag >= 30 && negativeLobe && cross > 0
+                    && cross * cross >= threshold * left * right) return true;
         }
         return false;
     }
