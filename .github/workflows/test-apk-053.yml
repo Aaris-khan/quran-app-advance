@@ -34,3 +34,33 @@ jobs:
           path: screenshots/
           if-no-files-found: warn
           retention-days: 14
+  attach-tested-apk:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.ref == 'refs/heads/build/search-test-053-2556a52b'
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Aaris-Quran-Test-0.5.3-2556a52b
+          path: deliverables
+          run-id: 49699493797
+          github-token: ${{ github.token }}
+      - name: Attach only the verified testing package and checksum to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: sundamunda299-rok/quran-app-advance
+          TAG: testing-0.5.3-2556a52b
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd deliverables
+          apk=Aaris-Quran-Test-0.5.3.apk
+          sum=Aaris-Quran-Test-0.5.3.sha256
+          printf '%s  %s\n' 4d71540a7511ca75dc4e9e98f6cc461c1660f0cb210d5f0fb4020875fb3d3bc1 "$apk" | cmp - "$sum"
+          sha256sum -c "$sum"
+          test "$(gh api "repos/$GH_REPO/releases/484167142" --jq '[.draft,.prerelease,.tag_name,.target_commitish, (.assets|length)] | join(" ")')" = "true true $TAG $APP_COMMIT 0"
+          gh release upload "$TAG" "$apk" "$sum"

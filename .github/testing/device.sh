@@ -25,17 +25,20 @@ if [[ ! -w /dev/kvm ]]; then
     sudo chown "$(id -u):$(id -g)" /dev/kvm
 fi
 adb start-server
-"$ANDROID_HOME/emulator/emulator" -avd aaris35 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect \
-  -no-boot-anim -camera-back none -camera-front none -accel on -cores 2 -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd aaris35 -no-window -no-audio -no-snapshot -gpu swiftshader -feature -Vulkan \
+  -no-boot-anim -camera-back none -camera-front none -no-metrics -accel on -cores 2 -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
-trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+trap 'if ! kill -0 "$emulator_pid" 2>/dev/null; then tail -n 50 "$RUNNER_TEMP/emulator.log"; fi; adb emu kill >/dev/null 2>&1 || true' EXIT
 for i in $(seq 1 120); do
     kill -0 "$emulator_pid" || { tail -n 45 "$RUNNER_TEMP/emulator.log"; exit 1; }
     if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
     sleep 2
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+adb shell wm size 720x1560
+adb shell wm density 300
 adb shell input keyevent 82
+sleep 4
 adb shell settings put secure show_ime_with_hard_keyboard 0
 adb install --no-streaming "$RUNNER_TEMP/old.apk"
 adb install --no-streaming "$apk"
