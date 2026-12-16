@@ -9,6 +9,7 @@ import java.util.*;
 /** Offline diagnostic. Strict first coordinates include repeated phrases and UI-only suggestions. */
 public final class VoiceSearchChallenge {
     public static void main(String[] args) throws Exception {
+        for (int hz : new int[]{30,60,120}) glide(hz);
         Context context = new Context(new File(args[0]), new File(args[1]));
         try (ContentStore content = new ContentStore(context);
              TranslationStore translations = new TranslationStore(context);
@@ -31,6 +32,30 @@ public final class VoiceSearchChallenge {
             }
             scores.forEach((group, score) -> System.out.printf("%s rank one %d/%d%n", group, score[0], score[1]));
         }
+    }
+
+    private static void glide(int hz) throws Exception {
+        VoiceGlideMotion motion = new VoiceGlideMotion(1);
+        // This same diagnostic can run on a checkout predating line-distance sampling.
+        java.lang.reflect.Method line;
+        try { line = VoiceGlideMotion.class.getMethod("onLine",long.class,double.class,boolean.class); }
+        catch (NoSuchMethodException old) { line = null; }
+        int y = 0, target = 0, max = 0, outside = 0, biggest = 0;
+        for (int frame = 0; frame < hz*10; frame++) {
+            if (frame % (hz/2) == 0) {
+                long now = frame*1000L/hz;
+                if (frame > 0) target += frame % (hz*2) == 0 ? 120 : 205;
+                motion.onTarget(now,false,1);
+                if (line != null) line.invoke(motion,now,(double)target,false);
+            }
+            int step = motion.step(target-y,1./hz);
+            biggest = Math.max(biggest,step);
+            y += step;
+            max = Math.max(max,target-y);
+            if (target-y > 300) outside++;
+        }
+        System.out.printf("Glide %d Hz peak lag %d dp, %d frames over 300 dp, max step %d dp%n",
+                hz, max, outside, biggest);
     }
 
     private static void drop(ContentStore content, int mode) {

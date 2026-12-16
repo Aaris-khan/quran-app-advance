@@ -200,6 +200,8 @@ the original text and the spoken or typed query available for review.
 
 See the [recitation and search audit](docs/RECITATION_SEARCH_2026_12_16.md)
 for the benchmark, test inputs, audio replay and phone checks.
+The [follow-up comparison](docs/VOICE_STREAM_SEARCH_2026_12_16.md) covers
+skipped words, noisy recordings, scroll motion and 659 search queries.
 
 ## Offline checks
 

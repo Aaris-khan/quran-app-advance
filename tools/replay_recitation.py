@@ -49,11 +49,28 @@ def pcm(args):
     samples *= 10 ** (-args.attenuate / 20)
     if args.lead_ms:
         samples = np.r_[np.zeros(RATE * args.lead_ms // 1000), samples]
+    reference = np.round(samples).astype("<i2").tobytes()
     if args.noise:
         rng = np.random.default_rng(args.seed)
         samples += args.noise * (rng.standard_normal(len(samples))
                                 + .7 * np.sin(2 * np.pi * 60 * np.arange(len(samples)) / RATE))
-    return np.clip(np.round(samples), -32768, 32767).astype("<i2").tobytes()
+    return reference, np.clip(np.round(samples), -32768, 32767).astype("<i2").tobytes()
+
+
+def frame_quality(reference, filtered, threshold):
+    """Equal-weight active frames. Projection removes the gain of each block."""
+    import numpy as np
+    count = min(len(reference), len(filtered)) // (2 * FRAME)
+    ref, out = (np.frombuffer(data, dtype="<i2", count=count*FRAME).astype(float).reshape(count, FRAME)
+                for data in (reference, filtered))
+    energy = (ref*ref).sum(axis=1)
+    active = energy >= FRAME * threshold**2
+    if active.any():
+        projection = (ref*out).sum(axis=1)**2 / np.maximum(energy, 1)
+        residual = (out*out).sum(axis=1) - projection
+        ratios = 10*np.log10(np.maximum(projection[active], 1) / np.maximum(residual[active], 1))
+        print(f"Active frames {len(ratios)}, mean projected signal to residual {ratios.mean():.4f} dB",
+              flush=True)
 
 
 def score_surah(start, events):
@@ -146,12 +163,14 @@ def main():
         if args.corpus:
             subprocess.run([*command, "--corpus", str(ROOT / "app/src/main/assets"), str(work)], check=True)
             return
-        raw = pcm(args)
+        reference, raw = pcm(args)
         filtered = subprocess.check_output([*command, "--filter"], input=raw)
         if not filtered:
             parser.error("Provide at least one complete 20 ms audio frame")
         describe("Input", raw)
         describe("Filtered", filtered)
+        if args.noise:
+            frame_quality(reference, filtered, args.noise)
         mode, events = recognition(args, filtered)
         if args.score_surah:
             score_surah(args.start, events)

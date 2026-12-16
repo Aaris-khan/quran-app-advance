@@ -3,7 +3,7 @@ package com.aaris.quran.core;
 import java.util.Arrays;
 
 /**
- * Per-request spectral subtraction for weak speech over steady background.
+ * Per-request spectral noise reduction for weak speech over steady background.
  * Uses the current 20 ms block only. Noise power estimates survive the frame,
  * audio does not. No look-ahead, per-frame allocation or discarded samples.
  */
@@ -20,15 +20,18 @@ final class SpeechNoiseReducer {
     }
     private final double[] real = new double[SIZE], imaginary = new double[SIZE];
     private final double[] noise = new double[BANDS], gain = new double[BANDS];
+    private final double[] speech = new double[BANDS];
     private int observations;
     private double background;
+
+    boolean established() { return observations >= 8; }
 
     void process(short[] samples, boolean learn, double rms) {
         // Don't learn a new floor from silence, a clipped peak or a loud voice.
         // Require a stable floor for at least 160 ms. A few breathy blocks
         // separated by digital silence must not become a speech noise model.
         boolean stable = observations == 0 || rms > .72 * background && rms < 1.35 * background;
-        if (observations < 8 && (!stable || !learn || rms < 3)) {
+        if (!established() && (!stable || !learn || rms < 3)) {
             observations = 0;
             return;
         }
@@ -50,8 +53,10 @@ final class SpeechNoiseReducer {
             }
             // A smooth floor preserves unvoiced consonants. Strong harmonics
             // keep their phase and approach unity without a hard threshold.
-            double ratio = noise[band] / Math.max(1, energy);
-            gain[band] = Math.max(.13, 1 - 1.25 * ratio);
+            double snr = Math.max(0, energy / Math.max(1, noise[band]) - 1);
+            double prior = .55 * speech[band] + .45 * snr;
+            gain[band] = .12 + .88 * prior / (1 + prior);
+            speech[band] = learn ? 0 : Math.min(16, gain[band] * gain[band] * (snr + 1));
         }
         if (learn) observations = Math.min(10, observations + 1);
         else {

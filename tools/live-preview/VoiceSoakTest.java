@@ -412,9 +412,20 @@ public final class VoiceSoakTest {
                 ((List<?>)field(activity,"voiceHypotheses")).get(0));
     }
 
+    private void queueReaderPartial(String text)throws Exception {
+        // Reader partials dispatch on the next main-loop turn. Inject the
+        // lifecycle event in this turn, before that tick can drain the queue.
+        assertTrue((Boolean)field(activity,"voiceFollowMode"));
+        providerListener(currentRecognizer()).onPartialResults(words(text));
+        partials++;
+        assertEquals(VoiceTranscript.trailingQuery(text,12),field(activity,"voiceHeardText"));
+        assertFalse((Boolean)field(activity,"voiceHeardFinal"));
+        assertTrue("An actual reader partial awaits dispatch",queue().hasPending());
+        assertFalse(queue().isBusy());
+    }
+
     private void manualNavigationDiscardsPendingSpeech()throws Exception {
-        partial("كلمات مختلفة");
-        assertTrue("A partial awaits its real dispatch settle interval",queue().hasPending());
+        queueReaderPartial("كلمات مختلفة");
         activity.onBackPressed();manualNavigations++;advance(180);awaitVoiceWorker();
         assertTrue("Manual Back preserves the user's on switch",voice().isEnabled());
         assertFalse("Queued speech cannot reopen search after Back",(Boolean)field(activity,"searching"));
@@ -464,8 +475,7 @@ public final class VoiceSoakTest {
 
     private void muteRequiresANewExplicitSession()throws Exception {
         SpeechRecognizer muted=currentRecognizer();RecognitionListener old=providerListener(muted);
-        partial("unfinished voice phrase");
-        assertTrue("The live partial is waiting before the mute arrives",queue().hasPending());
+        queueReaderPartial("unfinished voice phrase");
         AudioManager audio=app.getSystemService(AudioManager.class);
         try {
             audio.setMicrophoneMute(true);

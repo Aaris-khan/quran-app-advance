@@ -60,6 +60,10 @@ public final class VoiceGain {
         if (peak < 6000 && rms <= 600) {
             boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
             noiseReducer.process(frame, learn, rms);
+            // Keep quiet consonants connected through brief dips in pitch.
+            // Limit the decay for at most the five-frame syllable hold.
+            if (!voiced && voiceHold > 0 && noiseReducer.established() && rms < 120)
+                target = Math.max(target, .78 * gain);
             if (!learn)
                 for (short sample : frame) peak = Math.max(peak, Math.abs((int)sample));
         }
