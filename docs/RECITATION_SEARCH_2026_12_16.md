@@ -41,11 +41,14 @@ The review covered the app and core modules, the content and index builders, ins
 | Java host, 20 warm-up runs and 100 timed runs of 13 callbacks | One run measured median 0.203 ms, p95 0.554 ms and p99 1.523 ms for publication, local matching and state update on the five-ayah fixture. Hardware capture, recognition, worker scheduling and drawing are excluded. |
 | Android API 35 Robolectric, native graphics, real Activity and simulated speech callbacks | All six anchors from 1:2 through 1:7 and the last word of each were reached before a final. The page moved and the last line was in the viewport. The uninterrupted run left the cold recitation index unbuilt. |
 | Dropped and inserted words | After 1:2, `ضجيج اياك نعبد واياك` recovered at word 3 of 1:5. Replacing the intrusion with a protected negative or duplicating the candidate blocked the jump. A missed first word before `يوم الدين` recovered at 1:4. |
-| Entire Quran, incremental simulation | All 6,236 final positions were reached. Third-word matches occurred in 5,623 of 5,683 eligible ayahs. Some openings need more context. |
+| Entire Quran, incremental SQLite replay | 23,285 callbacks reached all 6,236 final positions. Third-word matches occurred in 5,623 of 5,683 eligible ayahs. Some openings need more context. The largest actual window contained 14 ayahs. |
+| Host SQLite replay with a 128 MiB Java heap cap | One run measured median 0.129 ms, p95 0.630 ms, p99 1.623 ms and maximum 48.648 ms for the local callback path. Sampled Java heap reached 78.7 MiB. These are host observations including occasional outliers, with no Android provider, screen drawing, ranked retrieval or recognition latency. |
 | Faint signal and transient checks | Reproducibly seeded noise, soft first frames, quiet trailing consonants, mains frequencies, high and low pitches, sudden peaks and clipping limits are tested in `VoiceGainChecks` and `LiveReadingChecks`. |
 | Recorded Al-Fatiha at 1.5× speed, digitally attenuated by 42 dB | Input RMS was 24.2 in signed 16-bit units. The old filter produced RMS 323.7, the new one 509.0, peak 3,457. This measures signal level only. |
 | Offline Arabic Whisper word timestamps from that filtered recording, replayed as partials | The real Android reader test visited all six ayahs. It reached 1:6 on `الصراط` despite `إهدن` and held the last verified word through `المستقين`. It reached 1:7 on `أنعمت` and finished at word 9. The timestamps describe audio positions. Offline decoding cannot measure live provider delay. |
 | Independent Vosk Arabic streaming replay at 1× | The model missed most of the recitation. The reader held at 1:2. Poor recognition can still prevent tracking even with stronger audio. Neither host model is bundled with the app. |
+
+The filter raised the signal level, with no consistent gain in word accuracy established. In the fast clip, Whisper produced `إهدنا` with the prior gain and `إهدن` with the new gain. To isolate matching, replaying the **same clipped transcript** against the old local tracker skipped 1:6. The new tracker locked on its second word. The recording is a single reciter under digital attenuation. Real soft articulation and background noise can differ.
 
 ### Search test set
 
@@ -110,12 +113,15 @@ Build the three offline packs as described in the README. The federation test us
 python3 tools/check.py --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
   --aapt2 "$ANDROID_HOME/build-tools/35.0.0/aapt2"
 python3 tools/check_federated_search.py --dependencies "$JARS"
+python3 tools/replay_recitation.py --dependencies "$JARS" --corpus
 ./gradlew :core:coreCheck :core:lint :app:lintDebug :app:assembleDebug
 java -cp core/build/classes/java/main:core/build/classes/java/test \
   com.aaris.quran.core.LiveReadingChecks --benchmark
 java -cp core/build/classes/java/main tools/federated-search/DispatchCadence.java
 python3 tools/live_preview.py --check-lifecycle --check-voice-recovery --check-search
 ```
+
+The `--corpus` command needs only Java 17+, Python and the pinned host JARs after content preparation. It starts each Surah fresh and feeds the first three partials for ayahs longer than three words, then the full ayah. It times reader transcript publication, queue handling, cached SQLite window access, local matching and position updates. Its measurements vary with JVM warm-up, garbage collection and host load. No model, FFmpeg or microphone input is needed for that mode.
 
 The cadence diagnostic also runs against the old core classes. It uses the common transcript API with the same input and a virtual clock to isolate queue behavior. For the ranking comparison, use the `difficult` matrix and alternating typed or voice input in `SmartQuranRuntimeChecks` with the same content pack. Record the first ID from the merged Quran results for each row.
 

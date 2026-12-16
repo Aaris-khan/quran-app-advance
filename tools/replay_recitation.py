@@ -32,7 +32,7 @@ def host(dependencies, work):
     files.append(ROOT / "tools/federated-search/RecitationReplay.java")
     subprocess.run(["javac", "--release", "17", "-encoding", "UTF-8", "-cp", os.pathsep.join(jars),
                     "-d", str(work), *map(str, files)], check=True)
-    return ["java", "-Xmx256m", "-cp", os.pathsep.join([str(work), *jars]), "com.aaris.quran.RecitationReplay"]
+    return ["java", "-Xmx128m", "-cp", os.pathsep.join([str(work), *jars]), "com.aaris.quran.RecitationReplay"]
 
 
 def pcm(args):
@@ -85,18 +85,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependencies", type=Path, required=True)
     model = parser.add_mutually_exclusive_group(required=True)
+    model.add_argument("--corpus", action="store_true", help="Replay every ayah locally without audio or an ASR")
     model.add_argument("--whisper", type=Path, help="Local faster-whisper model directory")
     model.add_argument("--vosk", type=Path, help="Local Vosk model directory")
     parser.add_argument("--speed", type=float, default=1.5)
     parser.add_argument("--attenuate", type=float, default=42)
     parser.add_argument("--start", default="Q:1:1")
-    parser.add_argument("files", nargs="+", type=Path)
+    parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args()
+    if args.corpus == bool(args.files):
+        parser.error("Provide audio files only with --whisper or --vosk")
     if not 0.5 <= args.speed <= 2 or not 0 <= args.attenuate <= 80:
         parser.error("Use speed 0.5–2 and attenuation 0–80 dB")
     with tempfile.TemporaryDirectory(prefix="aaris-replay-") as temporary:
         work = Path(temporary)
         command = host(args.dependencies, work)
+        if args.corpus:
+            subprocess.run([*command, "--corpus", str(ROOT / "app/src/main/assets"), str(work)], check=True)
+            return
         raw = pcm(args)
         filtered = subprocess.check_output([*command, "--filter"], input=raw)
         if not filtered:

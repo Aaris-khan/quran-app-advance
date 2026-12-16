@@ -9,6 +9,77 @@ import java.util.*;
 
 /** Offline host diagnostic. No audio, model or transcript is shipped in the app. */
 public final class RecitationReplay {
+    private static final class Reader {
+        final ContentStore content;
+        final VoiceDispatchQueue queue = new VoiceDispatchQueue();
+        final VoiceFollowTracker tracker = new VoiceFollowTracker();
+        final VoiceTranscript transcript = new VoiceTranscript();
+        Ayah anchor;
+        int maxWindow;
+
+        Reader(ContentStore content, String id) {
+            this.content = content;
+            anchor = Objects.requireNonNull(content.ayah(id));
+        }
+
+        VoiceFollowTracker.Candidate accept(long utterance, String spoken, boolean done, long now) {
+            VoiceTranscript.Update update = transcript.acceptReader(utterance, List.of(spoken), done, now);
+            if (!queue.offer(update, now, true)) return null;
+            VoiceDispatchQueue.Ticket ticket = Objects.requireNonNull(queue.poll(now), "Idle reader deferred speech");
+            List<String> phrases = List.of(VoiceTranscript.trailingQuery(ticket.update.primaryContextHypotheses.get(0), 10));
+            Map<String,VoiceFollowTracker.Candidate> candidates = new LinkedHashMap<>();
+            List<Ayah> window = content.followWindow(anchor);
+            maxWindow = Math.max(maxWindow, window.size());
+            tracker.addLocalCandidates(candidates, window, phrases, ticket.update, anchor.id, anchor.ordinal);
+            VoiceFollowTracker.Candidate target = tracker.update(new ArrayList<>(candidates.values()), ticket.update,
+                    VoiceFollowTracker.evidenceKey(phrases), anchor.id, anchor.ordinal, now);
+            if (target != null) anchor = content.ayah(target.id);
+            queue.complete(ticket.id);
+            return target;
+        }
+    }
+
+    /** Like CorpusChecks, but use the installed SQLite window, reader publication and queue.
+     * Keep input construction, optional distant recovery, ASR and rendering outside the timer. */
+    private static void corpus(ContentStore content) {
+        long[] times = new long[6236 * 4];
+        int n = 0, early = 0, eligible = 0, completed = 0, maxWindow = 0;
+        Runtime runtime = Runtime.getRuntime();
+        long used = 0;
+        for (int surah = 1; surah <= 114; surah++) {
+            Reader reader = new Reader(content, "Q:" + surah + ":1");
+            for (int block = 1; block <= content.surah(surah).count; block += 30) {
+                for (Ayah ayah : content.page(surah, block, 30)) {
+                    List<String> words = TextMatch.tokens(ayah.arabic);
+                    int prefixes = words.size() > 3 ? 3 : 0;
+                    if (prefixes > 0) eligible++;
+                    for (int i = 0; i <= prefixes; i++) {
+                        boolean done = i == prefixes;
+                        String heard = String.join(" ", words.subList(0, done ? words.size() : i + 1));
+                        long now = ayah.ordinal * 3000L + i * 450L;
+                        long start = System.nanoTime();
+                        VoiceFollowTracker.Candidate target = reader.accept(ayah.ordinal + 1, heard, done, now);
+                        times[n++] = System.nanoTime() - start;
+                        if (done || i == 2 && target != null) {
+                            if (!reader.anchor.id.equals(ayah.id))
+                                throw new AssertionError(ayah.id + " selected " + reader.anchor.id);
+                            if (done) completed++;
+                            else early++;
+                        }
+                        used = Math.max(used, runtime.totalMemory() - runtime.freeMemory());
+                    }
+                }
+            }
+            maxWindow = Math.max(maxWindow, reader.maxWindow);
+        }
+        if (completed != 6236 || maxWindow > 14) throw new AssertionError("Content coverage or window size");
+        Arrays.sort(times, 0, n);
+        System.out.printf("Callbacks %d, max window %d, third word %d/%d, final positions %d/6236%n",
+                n, maxWindow, early, eligible, completed);
+        System.out.printf(Locale.ROOT, "Host ms median %.3f p95 %.3f p99 %.3f max %.3f, sampled JVM heap up to %.1f MiB%n",
+                times[n/2]/1e6, times[n*95/100]/1e6, times[n*99/100]/1e6, times[n-1]/1e6, used/1048576.);
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length == 1 && args[0].equals("--filter")) {
             VoiceGain filter = new VoiceGain();
@@ -23,15 +94,14 @@ public final class RecitationReplay {
             }
             return;
         }
-        if (args.length != 4 || !Set.of("--words", "--events").contains(args[0]))
-            throw new IllegalArgumentException("--filter or (--words|--events) ASSETS CACHE Q:SURAH:AYAH");
+        boolean all = args.length == 3 && args[0].equals("--corpus");
+        if (!all && (args.length != 4 || !Set.of("--words", "--events").contains(args[0])))
+            throw new IllegalArgumentException("--filter, --corpus ASSETS CACHE or (--words|--events) ASSETS CACHE Q:SURAH:AYAH");
         Context context = new Context(new File(args[1]), new File(args[2]));
         try (ContentStore content = new ContentStore(context);
              BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
-            Ayah anchor = Objects.requireNonNull(content.ayah(args[3]));
-            VoiceDispatchQueue queue = new VoiceDispatchQueue();
-            VoiceFollowTracker tracker = new VoiceFollowTracker();
-            VoiceTranscript transcript = new VoiceTranscript();
+            if (all) { corpus(content); return; }
+            Reader reader = new Reader(content, args[3]);
             long utterance = 1;
             StringJoiner partial = new StringJoiner(" ");
             for (String line; (line = input.readLine()) != null;) {
@@ -40,19 +110,10 @@ public final class RecitationReplay {
                 boolean words = args[0].equals("--words");
                 boolean done = !words && columns[1].equals("1");
                 String spoken = words ? partial.add(columns[1]).toString() : columns[2];
-                VoiceTranscript.Update update = transcript.acceptReader(utterance, List.of(spoken), done, now);
+                VoiceFollowTracker.Candidate target = reader.accept(utterance, spoken, done, now);
                 if (done) utterance++;
-                if (!queue.offer(update, now, true)) continue;
-                VoiceDispatchQueue.Ticket ticket = Objects.requireNonNull(queue.poll(now));
-                List<String> phrases = List.of(VoiceTranscript.trailingQuery(ticket.update.primaryContextHypotheses.get(0), 10));
-                Map<String,VoiceFollowTracker.Candidate> candidates = new LinkedHashMap<>();
-                tracker.addLocalCandidates(candidates, content.followWindow(anchor), phrases, ticket.update, anchor.id, anchor.ordinal);
-                VoiceFollowTracker.Candidate target = tracker.update(new ArrayList<>(candidates.values()), ticket.update,
-                        VoiceFollowTracker.evidenceKey(phrases), anchor.id, anchor.ordinal, now);
-                if (target != null) anchor = content.ayah(target.id);
-                System.out.printf("%d\t%s\t%s\t%s%n", now, columns[columns.length-1], anchor.id,
+                System.out.printf("%d\t%s\t%s\t%s%n", now, columns[columns.length-1], reader.anchor.id,
                         target == null ? "hold" : String.valueOf(target.match.activeWordIndex + 1));
-                queue.complete(ticket.id);
             }
         }
     }
