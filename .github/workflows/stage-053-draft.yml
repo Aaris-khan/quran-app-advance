@@ -1,0 +1,45 @@
+name: Aaris Quran 0.5.3 stage the verified test APK for download
+on:
+  push:
+    branches: [build/search-test-053-2556a52b]
+    paths:
+      - .github/workflows/stage-053-draft.yml
+permissions:
+  contents: read
+  actions: read
+env:
+  APP_COMMIT: 2556a52bddd941058d565681ed07f9ad67468d81
+jobs:
+  attach-tested-apk:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.ref == 'refs/heads/build/search-test-053-2556a52b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Aaris-Quran-Test-0.5.3-2556a52b
+          path: deliverables
+          run-id: 49699493797
+          github-token: ${{ github.token }}
+      - name: Attach only the verified testing package and checksum to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: sundamunda299-rok/quran-app-advance
+          TAG: testing-0.5.3-2556a52b
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd deliverables
+          apk=Aaris-Quran-Test-0.5.3.apk
+          sum=Aaris-Quran-Test-0.5.3.sha256
+          printf '%s  %s\n' 4d71540a7511ca75dc4e9e98f6cc461c1660f0cb210d5f0fb4020875fb3d3bc1 "$apk" | cmp - "$sum"
+          sha256sum -c "$sum"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-manifest.txt"
+          grep -F "package: name='com.aaris.quran.testing' versionCode='9' versionName='0.5.3'" "$RUNNER_TEMP/apk-manifest.txt"
+          unzip -p "$apk" META-INF/version-control-info.textproto | grep -F "$APP_COMMIT"
+          test "$(gh api "repos/$GH_REPO/releases/484167142" --jq '[.draft,.prerelease,.tag_name,.target_commitish, (.assets|length)] | join(" ")')" = "true true $TAG $APP_COMMIT 0"
+          gh release upload "$TAG" "$apk" "$sum"
