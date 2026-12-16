@@ -1,0 +1,85 @@
+name: Build Aaris Quran latest 0.5.3 signed APK once
+
+on:
+  push:
+    branches: [build/signed-apk-0.5.3-48fa2e2]
+    paths:
+      - .github/workflows/signed-apk-once.yml
+      - .github/release-builder/signing.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-apk-once-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AARIS_SOURCE_COMMIT: 48fa2e22220825d981ad4c6308afed31c473356d
+
+jobs:
+  signed-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out the immutable builder
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: builder
+          persist-credentials: false
+
+      - name: Set up Java without a signing cache
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check out the validated application commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.AARIS_SOURCE_COMMIT }}
+          path: source
+          persist-credentials: false
+
+      - name: Prepare existing signing or a one-time request
+        id: signing
+        env:
+          AARIS_KEYSTORE_BASE64: ${{ secrets.AARIS_KEYSTORE_BASE64 }}
+          AARIS_KEYSTORE_PASSWORD: ${{ secrets.AARIS_KEYSTORE_PASSWORD }}
+          AARIS_KEY_PASSWORD: ${{ secrets.AARIS_KEY_PASSWORD }}
+        run: node builder/.github/release-builder/signing.mjs prepare
+
+      - name: Upload the public signing request
+        if: steps.signing.outputs.needs_request == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aaris-signing-request-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.signing.outputs.request_directory }}/request.json
+            ${{ steps.signing.outputs.request_directory }}/public-key.pem
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Build and verify the signed APK
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AARIS_KEYSTORE_BASE64: ${{ secrets.AARIS_KEYSTORE_BASE64 }}
+          AARIS_KEYSTORE_PASSWORD: ${{ secrets.AARIS_KEYSTORE_PASSWORD }}
+          AARIS_KEY_PASSWORD: ${{ secrets.AARIS_KEY_PASSWORD }}
+        run: node builder/.github/release-builder/signing.mjs build
+
+      - name: Upload the directly installable APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aaris-quran-v0.5.3-48fa2e2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            deliverables/Aaris-Quran-v0.5.3-48fa2e2.apk
+            deliverables/Aaris-Quran-v0.5.3-48fa2e2.apk.sha256
+            deliverables/build-info.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove private signing material
+        if: always()
+        run: node builder/.github/release-builder/signing.mjs cleanup
