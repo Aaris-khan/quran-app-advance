@@ -1486,15 +1486,11 @@ public final class MainActivity extends Activity {
         int target=Math.max(1,Math.min(content.surah(readerSurah).count,ayah));readerStart=readerPageStart(target);
         reading=true;tab=1;String pageId="Q:"+readerSurah+":"+readerStart,anchorId="Q:"+readerSurah+":"+target;
         readingPosition=new ReadingPosition(pageId,anchorId,0,0,target==readerStart);hideKeyboard();show();
-        if(voiceEnabled()&&!automaticVoiceNavigation){
-            // This selection fenced the old provider and the new page owns a fresh
-            // gesture arbiter. Its first words need no artificial four-second delay.
-            manualVoiceYieldUntilMs=0;
-            if(!voiceFollowMode&&!voiceLanguage.startsWith("ar")){
-                // A fixed Hindi/Urdu/English recognizer cannot hear Arabic recitation.
-                // Keep the saved search language for the next visit to Search.
-                voiceFollowMode=true;voiceLanguage="ar";startVoiceSession(false);
-            }
+        if(voiceEnabled()&&!automaticVoiceNavigation&&!voiceFollowMode&&!voiceLanguage.startsWith("ar")){
+            // Entering the reader from Search can follow Arabic immediately. When
+            // already following, preserve the manual page turn grace period set by show().
+            // The saved search language is unchanged.
+            voiceFollowMode=true;voiceLanguage="ar";startVoiceSession(false);
         }
     }
     private boolean moveReaderPage(int direction){
