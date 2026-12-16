@@ -43,6 +43,8 @@ public final class PersistentVoiceController implements AutoCloseable {
         void onStateChanged(State state, String detail);
         void onTranscript(VoiceTranscript.Update update);
         default boolean followingReader() { return false; }
+        /** A search microphone can also be armed over a freshly opened Quran page. */
+        default boolean readerContext() { return followingReader(); }
         /** Supply current, visible source text via setBiasingPhrases once per supported request. */
         default void onPrepareHints() { }
         /** A bounded visual input level, 0..1; no audio samples are exposed. */
@@ -303,7 +305,8 @@ public final class PersistentVoiceController implements AutoCloseable {
     public boolean isOnDevice() { return recognizer != null && onDevice; }
     public boolean usingOnDevice() { return isOnDevice(); }
     boolean automaticLanguageRequested() {
-        return Build.VERSION.SDK_INT >= 34 && requestedAutoSwitch && !automaticDisabled && !basicRequest;
+        return Build.VERSION.SDK_INT >= 34 && requestedAutoSwitch && !listener.readerContext()
+                && !automaticDisabled && !basicRequest;
     }
     public String languageTag() { return languageTag; }
     String activeLanguage() { return requestLanguage == null ? languageTag : requestLanguage; }
@@ -334,7 +337,14 @@ public final class PersistentVoiceController implements AutoCloseable {
         requestBiasingPhrases = Collections.emptyList();
         requestHasOptionalExtras = false;
         requestUsedBoost = requestSegmented = streaming = false;
-        readerRequest = listener.followingReader();
+        readerRequest = listener.readerContext();
+        if (readerRequest && requestedAutoSwitch && !requestLanguage.equals(languageTag)
+                && !Locale.forLanguageTag(requestLanguage).getLanguage().equals(Locale.forLanguageTag(languageTag).getLanguage())) {
+            // Auto search may have selected another installed language. A new
+            // reader request needs a fresh check for its Arabic base model.
+            requestLanguage = languageTag;
+            capabilityChecked = false;
+        }
         lastPartial = "";
         lastPartialAt = -1;
         if (!captureAllowed(epoch, request)) return;
@@ -635,7 +645,7 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     private void unsupportedLanguage(long epoch, long request) {
         if (!accepts(epoch, request)) return;
-        if (requestedAutoSwitch && !automaticDisabled && Build.VERSION.SDK_INT >= 34) {
+        if (automaticLanguageRequested()) {
             automaticDisabled = true;
             capabilityChecked = false;
             switchBackend(epoch, request, "Automatic language detection is unavailable. Using " + languageName() + "…");

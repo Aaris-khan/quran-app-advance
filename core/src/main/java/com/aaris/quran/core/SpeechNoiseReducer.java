@@ -21,24 +21,24 @@ final class SpeechNoiseReducer {
     private final double[] real = new double[SIZE], imaginary = new double[SIZE];
     private final double[] noise = new double[BANDS], gain = new double[BANDS];
     private final double[] speech = new double[BANDS];
+    private final double[] power = new double[BANDS];
     private int observations;
     private double background;
 
     boolean established() { return observations >= 8; }
 
-    void process(short[] samples, boolean learn, double rms) {
+    // Returns a bounded speech-band contrast, never a recognition confidence.
+    double process(short[] samples, boolean learn, double rms) {
         // Don't learn a new floor from silence, a clipped peak or a loud voice.
         // Require a stable floor for at least 160 ms. A few breathy blocks
         // separated by digital silence must not become a speech noise model.
         boolean stable = observations == 0 || rms > .72 * background && rms < 1.35 * background;
         if (!established() && (!stable || !learn || rms < 3)) {
             observations = 0;
-            return;
+            return 0;
         }
-        if (rms < 2 || rms > 600) return;
-        if (learn) {
-            background += (rms - background) / Math.min(10, observations + 1);
-        } else if (rms > background * 9) return;
+        if (rms < 2 || rms > 600) return 0;
+        if (!learn && rms > background * 9) return 0;
         for (int i = 0; i < samples.length; i++) real[i] = samples[i];
         transform(false);
         for (int band = 0; band < BANDS; band++) {
@@ -46,6 +46,16 @@ final class SpeechNoiseReducer {
             double energy = 0;
             for (int i = first; i < first + WIDTH; i++)
                 energy += real[i] * real[i] + imaginary[i] * imaginary[i];
+            power[band] = energy;
+        }
+        // A rough or breathy onset may have no stable pitch and almost the
+        // same total level as the room. Test the old spectrum BEFORE updating
+        // it so the first syllable cannot train away the rest of the word.
+        double onset = established() && rms < 120 ? bandContrast() : 0;
+        if (onset > 0) learn = false;
+        if (learn) background += (rms - background) / Math.min(10, observations + 1);
+        for (int band = 0; band < BANDS; band++) {
+            double energy = power[band];
             if (learn) {
                 double rate = observations < 10 ? 1. / (observations + 1)
                         : energy < noise[band] ? .18 : .055;
@@ -79,6 +89,24 @@ final class SpeechNoiseReducer {
         }
         Arrays.fill(real, 0);
         Arrays.fill(imaginary, 0);
+        return onset;
+    }
+
+    private double bandContrast() {
+        // Compare the strongest 375 Hz region to the rest of the voice
+        // band as well as its learned floor. Exclude hum and broad changes
+        // in recording level. Reuse the existing FFT, with no extra frames.
+        double total = 0, floor = 0, best = 0;
+        for (int i = 2; i < 32; i++) {
+            total += power[i];
+            floor += noise[i];
+            if (i < 4) continue;
+            double region = power[i] + power[i-1] + power[i-2];
+            double ambient = noise[i] + noise[i-1] + noise[i-2];
+            best = Math.max(best, region - 2 * ambient);
+        }
+        if (total < floor * 1.35) return 0;
+        return Math.min(1, Math.max(0, (best / Math.max(1, total) - .16) * 5));
     }
 
     private void transform(boolean inverse) {

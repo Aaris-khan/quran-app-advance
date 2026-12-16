@@ -99,6 +99,56 @@ public final class VoiceLifecycleTest {
         }
     }
 
+    private static android.widget.CheckBox boostChoice(AlertDialog service){
+        ArrayList<View> choices=new ArrayList<>();
+        service.getWindow().getDecorView().findViewsWithText(choices,"Soft voice boost",View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1,choices.size());
+        return (android.widget.CheckBox)choices.get(0);
+    }
+
+    @Test public void firstUseBoostIsOptInAndCancelDoesNotStartListening() throws Exception {
+        android.content.SharedPreferences settings=app.getSharedPreferences("voice_session",0);
+        settings.edit().remove("provider_policy").commit();
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();
+            invoke(activity,"voiceSearch");pump(30);
+            AlertDialog first=ShadowAlertDialog.getLatestAlertDialog();
+            assertFalse(boostChoice(first).isChecked());
+            boostChoice(first).performClick();
+            first.getButton(AlertDialog.BUTTON_POSITIVE).performClick();pump(30);
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick();pump(30);
+            assertFalse(voice(activity).isEnabled());
+            assertFalse(settings.contains("provider_policy"));
+            assertFalse(settings.contains("soft_voice"));
+            invoke(activity,"voiceSearch");pump(30);
+            AlertDialog service=ShadowAlertDialog.getLatestAlertDialog();
+            assertFalse(boostChoice(service).isChecked());
+            boostChoice(service).performClick();
+            service.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();pump(30);
+            assertTrue(settings.getBoolean("soft_voice",false));
+            assertEquals(1,settings.getInt("provider_policy",0));
+            assertTrue((Boolean)field(voice(activity),"softVoice"));
+            assertTrue(voice(activity).isEnabled());
+        }
+    }
+
+    @Test public void openSurahRechecksAnAutomaticNonArabicFallback() throws Exception {
+        app.getSharedPreferences("voice_session",0).edit().putBoolean("auto_language",true).commit();
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(30);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");invoke(activity,"voiceSearch");pump(0);
+            readyProvider("hi-IN","ur-PK");awaitVoiceWorker(activity);
+            assertEquals("hi-IN",voice(activity).activeLanguage());
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pump(350);
+            readyProvider("ar","hi-IN");
+            Intent reader=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).getLastRecognizerIntent();
+            assertEquals("ar",reader.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+            assertFalse(reader.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+            assertTrue(app.getSharedPreferences("voice_session",0).getBoolean("auto_language",false));
+        }
+    }
+
     @Test public void configurationRecreationResumesOnlyTheLiveForegroundIntent() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);

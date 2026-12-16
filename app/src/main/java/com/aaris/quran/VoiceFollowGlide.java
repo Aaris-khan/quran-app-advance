@@ -9,6 +9,7 @@ import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.VoiceGlideMotion;
 import com.aaris.quran.core.VoiceFollowYield;
 
@@ -28,11 +29,15 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private final ViewTreeObserver.OnScrollChangedListener scrollObserver = this::onScrollChanged;
     private final View.OnLayoutChangeListener layoutObserver = (view, l, t, r, b, ol, ot, or, ob) -> schedule();
     private final Runnable afterYield = this::schedule;
+    private final ReaderLookAhead lookAhead = new ReaderLookAhead();
+    private final ViewTreeObserver.OnGlobalLayoutListener afterLayout = this::onLayoutComplete;
+    private boolean readingQuran;
     private View card;
     private TextView text;
     private int offset = -1, wordIndex = -1, bottomOcclusionPx;
     private boolean enabled, posted, applyingScroll, disposed, originalKeepScreenOn;
-    private boolean observing, revealTarget;
+    private boolean observing, revealTarget, waitingForLayout;
+    private double sourceY;
     private long lastFrameNanos;
 
     VoiceFollowGlide(ScrollView scroll) {
@@ -105,12 +110,32 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         }
         card = ayahCard == null ? arabicText : ayahCard;
         offset = activeUtf16Offset;
-        if (changed && usable() && !isYieldingToUser())
-            motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + distanceToAnchor() + opticalTarget(), reposition);
+        if (changed && usable() && !isYieldingToUser() && !waitingForLayout) {
+            // Only travel between source lines counts. A change to the reading
+            // margin on the same line is not evidence of faster recitation.
+            measureSource();
+            motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY, reposition);
+        }
         schedule();
     }
 
+    void followQuran(QuranText verse, int activeOffset, boolean reposition, int word, int matched,
+                     QuranText nextVerse, Ayah nextSource) {
+        if (disposed || !enabled) return;
+        readingQuran = true;
+        if (lookAhead.bind(verse, nextVerse, nextSource)) {
+            // Removing a preview above the new target changes its window Y on
+            // the next traversal. Never jump to the pre-removal coordinates.
+            waitingForLayout = true;
+            stopFrames();
+        }
+        follow((View) verse.getParent(), verse, activeOffset, reposition, word, matched);
+    }
+
     void clearTarget() {
+        readingQuran = false;
+        waitingForLayout = false;
+        lookAhead.clear();
         if (text != null) text.removeOnLayoutChangeListener(layoutObserver);
         text = null;
         card = null;
@@ -186,7 +211,19 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         return false;
     }
 
+    private void onLayoutComplete() {
+        if (waitingForLayout) {
+            waitingForLayout = false;
+            if (usable() && !isYieldingToUser()) {
+                measureSource();
+                motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY, revealTarget);
+            }
+        }
+        schedule();
+    }
+
     private void schedule() {
+        if (waitingForLayout) return;
         if (!usable()) { stopFrames(); return; }
         scroll.removeCallbacks(afterYield);
         if (userYield.isTouching()) { stopFrames(); return; }
@@ -196,6 +233,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
             scroll.postDelayed(afterYield, delay);
             return;
         }
+        if (readingQuran && !scroll.isInLayout()) lookAhead.prepare(offset, motion.leadLines(), readableHeight());
         if (posted) return;
         double distance = distanceToAnchor();
         if (!motion.shouldStart(distance) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) {
@@ -224,7 +262,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         // Rescue a forward line below the viewport on this frame, then
         // glide into place. Small movements and manual yielding are unchanged.
         boolean reveal = revealTarget && Math.abs(distance) > readableHeight() * .38
-                || distance > readableHeight() * (1 - VoiceGlideMotion.OPTICAL_CENTER);
+                || sourceY > scroll.getPaddingTop() + readableHeight();
         revealTarget = false;
         int delta = reveal ? (int) (distance - Math.copySign(readableHeight() * .12, distance))
                 : motion.step(distance, elapsed);
@@ -249,19 +287,30 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     }
 
     private double distanceToAnchor() {
+        int line = measureSource();
+        if (line == -2)
+            return sourceY - scroll.getPaddingTop() - readableHeight() * VoiceGlideMotion.LONG_PASSAGE_TOP;
+        if (readingQuran && line >= 0)
+            return sourceY - scroll.getPaddingTop() - lookAhead.anchor(motion, line, readableHeight());
+        return sourceY - opticalTarget();
+    }
+
+    /** Store viewport Y and return the source line, -1 for card center or -2 for card top. */
+    private int measureSource() {
         scroll.getLocationInWindow(scrollLocation);
         boolean shortCard = card.getHeight() < readableHeight() * .55f;
         // Short multi-line cards can still cover half a small screen.
         // Follow the actual line as soon as a word has been laid out.
         Layout layout = text.getLayout();
-        if (shortCard && (offset < 0 || layout == null || layout.getLineCount() <= 1)) {
+        if (!readingQuran && shortCard && (offset < 0 || layout == null || layout.getLineCount() <= 1)) {
             card.getLocationInWindow(anchorLocation);
-            return anchorLocation[1] - scrollLocation[1] + card.getHeight() / 2. - opticalTarget();
+            sourceY = anchorLocation[1] - scrollLocation[1] + card.getHeight() / 2.;
+            return -1;
         }
         if (offset < 0 || layout == null || layout.getText().length() == 0) {
             card.getLocationInWindow(anchorLocation);
-            float target = scroll.getPaddingTop() + readableHeight() * VoiceGlideMotion.LONG_PASSAGE_TOP;
-            return anchorLocation[1] - scrollLocation[1] - target;
+            sourceY = anchorLocation[1] - scrollLocation[1];
+            return -2;
         }
         int safeOffset = Math.min(Math.max(0, offset), layout.getText().length() - 1);
         // A recognizer/source offset must never split a surrogate pair.
@@ -269,9 +318,9 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
                 && Character.isHighSurrogate(layout.getText().charAt(safeOffset - 1))) safeOffset--;
         int line = layout.getLineForOffset(safeOffset);
         text.getLocationInWindow(anchorLocation);
-        double lineY = anchorLocation[1] - scrollLocation[1] + text.getTotalPaddingTop()
+        sourceY = anchorLocation[1] - scrollLocation[1] + text.getTotalPaddingTop()
                 - text.getScrollY() + (layout.getLineTop(line) + layout.getLineBottom(line)) / 2.;
-        return lineY - opticalTarget();
+        return line;
     }
 
     private void stopFrames() {
@@ -284,6 +333,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private void attachObserver() {
         if (observing || disposed || !scroll.getViewTreeObserver().isAlive()) return;
         scroll.getViewTreeObserver().addOnScrollChangedListener(scrollObserver);
+        scroll.getViewTreeObserver().addOnGlobalLayoutListener(afterLayout);
         observing = true;
     }
 
@@ -296,7 +346,10 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     @Override public void onViewDetachedFromWindow(View view) {
         stopFrames();
         scroll.removeCallbacks(afterYield);
-        if (scroll.getViewTreeObserver().isAlive()) scroll.getViewTreeObserver().removeOnScrollChangedListener(scrollObserver);
+        if (scroll.getViewTreeObserver().isAlive()) {
+            scroll.getViewTreeObserver().removeOnScrollChangedListener(scrollObserver);
+            scroll.getViewTreeObserver().removeOnGlobalLayoutListener(afterLayout);
+        }
         observing = false;
         userYield.reset();
         if (enabled) scroll.setKeepScreenOn(originalKeepScreenOn);
@@ -306,7 +359,10 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         if (disposed) return;
         setEnabled(false);
         clearTarget();
-        if (scroll.getViewTreeObserver().isAlive()) scroll.getViewTreeObserver().removeOnScrollChangedListener(scrollObserver);
+        if (scroll.getViewTreeObserver().isAlive()) {
+            scroll.getViewTreeObserver().removeOnScrollChangedListener(scrollObserver);
+            scroll.getViewTreeObserver().removeOnGlobalLayoutListener(afterLayout);
+        }
         observing = false;
         scroll.removeOnAttachStateChangeListener(this);
         scroll.removeOnLayoutChangeListener(layoutObserver);

@@ -128,7 +128,44 @@ public final class VoiceGainChecks {
         check(rms(java.util.Arrays.copyOfRange(input,100,input.length))>3*before,
                 "Consonant below the old noise floor remains audible after the gain ramp");
         spectralContrast();
+        weakOnsets();
         return checks;
+    }
+
+    /** Deterministic acoustic probes. Signal level is not a recognition score. */
+    private static void weakOnsets() {
+        for (int kind = 0; kind < 5; kind++) {
+            java.util.Random random = new java.util.Random(135);
+            int lifted = 0;
+            for (int trial = 0; trial < 20; trial++) {
+                VoiceGain filter = new VoiceGain();
+                short[] frame = new short[VoiceGain.FRAME_SAMPLES];
+                double breath = 0;
+                for (int block = 0; block < 40; block++) {
+                    for (int i = 0; i < frame.length; i++) {
+                        double t = (block * frame.length + i) * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                        double pitch = t * (120 + trial);
+                        double value = 12 * random.nextGaussian();
+                        if (block >= 30) {
+                            if (kind == 1) value += 4 * Math.sin(pitch) + 8 * Math.sin(2 * pitch) + 4 * Math.sin(4 * pitch);
+                            if (kind == 2) {
+                                breath = .97 * breath + 2.4 * random.nextGaussian();
+                                value += breath * Math.sin(2150 * t);
+                            }
+                            if (kind == 3) value += 18 * Math.sin(60 * t);
+                            if (kind == 4) value += 7 * random.nextGaussian();
+                        }
+                        frame[i] = (short) Math.round(value);
+                    }
+                    double before = rms(frame);
+                    filter.process(frame);
+                    if (block >= 30 && rms(frame) > 2 * before) lifted++;
+                }
+            }
+            boolean speech = kind == 1 || kind == 2;
+            check(speech ? lifted > 110 : lifted <= 2,
+                    "Weak harmonics and unvoiced onsets vs steady hiss, hum and broadband changes: " + kind + " " + lifted);
+        }
     }
 
     private static void spectralContrast() {

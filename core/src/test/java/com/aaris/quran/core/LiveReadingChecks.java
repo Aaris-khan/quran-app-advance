@@ -45,6 +45,7 @@ public final class LiveReadingChecks {
         longNoisyPrimary();
         droppedBoundary();
         rapidCardMotion();
+        readingSpace();
         bidirectionalReading();
         slowAndAmbiguousReading();
         continuedReading();
@@ -58,6 +59,24 @@ public final class LiveReadingChecks {
         dispatchAndPace();
         rapidSpeech();
         return checks;
+    }
+
+    private static void readingSpace() {
+        VoiceGlideMotion motion = new VoiceGlideMotion(1);
+        double normal = motion.readingAnchor(600, 54, 120);
+        check(motion.leadLines() == 2, "Normal reading starts with two lines of lead");
+        motion.onTarget(0, false, 1);
+        motion.onTarget(240, false, 2);
+        check(motion.leadLines() == 3 && motion.readingAnchor(600, 54, 120) < normal,
+                "Fast accepted batches reserve more space below the marked word");
+        check(motion.readingAnchor(600, 54, 440) + 440 <= 600, "Show the next line above the dock");
+        for (int height : new int[]{1, 80, 160, 320, 600, 950}) {
+            double anchor = motion.readingAnchor(height, 72, 1800);
+            check(anchor >= Math.min(height / 2.,36) && anchor <= height / 2.,
+                    "A long translation never pushes the current line above the viewport");
+        }
+        motion.clearPace();
+        check(motion.readingAnchor(600, 54, 120) == normal, "A manual interruption clears the pace estimate");
     }
 
     private static void longNoisyPrimary() {

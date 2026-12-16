@@ -105,6 +105,108 @@ public final class ReaderFollowTest {
         spans.getSpans(0,spans.length(),ClickableSpan.class)[index].onClick(text);
     }
 
+    @Test public void longTranslationShowsNextOpeningBeforeMovingTheVoiceAnchor() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            scrollToEnding(activity,282);
+        }
+    }
+
+    @Test @Config(qualifiers="w340dp-h640dp-mdpi")
+    public void nextPageOpeningFitsAboveTheDockOnASmallPhone() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,8);
+            startMicrophone(activity);
+            scrollToEnding(activity,8);
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void largeArabicFitsAboveNavigationAndMicWithoutFocusMode() throws Exception {
+        Appearance style=Appearance.load(app);style.arabicSize=34;style.save(app);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(450);
+            MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},2,282);pump(450);
+            startMicrophone(activity);
+            scrollToEnding(activity,282);
+        }
+    }
+
+    private void scrollToEnding(MainActivity activity,int ayah) throws Exception {
+        String id="Q:2:"+ayah,nextId="Q:2:"+(ayah+1);
+        QuranText active=verse(activity,id);
+        ViewGroup card=(ViewGroup)active.getParent();
+        int count=card.getChildCount(),index=card.indexOfChild(active);
+        View translation=card.getChildAt(index+1);
+        int[] before=lineStarts(active.getLayout());
+        SourceText source=new SourceText(app.content.ayah(id).arabic);
+        VoiceTranscript speech=new VoiceTranscript();
+        String ending=source.range(source.tokens.size()-6,source.tokens.size()).text;
+        hearLocal(activity,speech.acceptReader(1,Collections.singletonList(ending),false,100));
+        pump(900);
+        assertEquals("Showing the next line cannot mark it read",id,field(activity,"voiceAnchorId"));
+        assertEquals(id,field(activity,"voiceCheckpointId"));
+        assertEquals(count+1,card.getChildCount());
+        ViewGroup opening=(ViewGroup)card.getChildAt(index+1);
+        TextView excerpt=(TextView)opening.getChildAt(1);
+        assertEquals(app.content.ayah(nextId).arabic,excerpt.getText().toString());
+        assertEquals(View.VISIBLE,opening.getVisibility());
+        View mic=(View)field(activity,"voiceDock");
+        ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+        assertTrue(windowY(active)+active.voiceLineCenterY()>windowY(scroll));
+        assertTrue(windowY(excerpt)>windowY(active)+active.voiceLineCenterY());
+        assertTrue("The next Arabic line fits before the microphone",
+                windowY(excerpt)+excerpt.getTotalPaddingTop()+excerpt.getLayout().getLineBottom(0)<=windowY(mic));
+        assertTrue("The bottom of the two-line preview clears the microphone",
+                windowY(excerpt)+excerpt.getHeight()<=windowY(mic));
+        assertTrue("Translation remains available",translation.isShown());
+        assertTrue(windowY(translation)>=windowY(excerpt)+excerpt.getHeight());
+        assertArrayEquals(before,lineStarts(active.getLayout()));
+        assertEquals(ayah==8,verse(activity,nextId)==null);
+        if(ayah==282){
+            SourceText next=new SourceText(app.content.ayah(nextId).arabic);
+            String continuing=ending+" "+next.range(0,5).text;
+            hearLocal(activity,speech.acceptReader(1,Collections.singletonList(continuing),false,1200));
+            pump(500);
+            assertEquals(nextId,field(activity,"voiceAnchorId"));
+            assertEquals(count,card.getChildCount());
+            QuranText confirmed=verse(activity,nextId);
+            float y=windowY(confirmed)+confirmed.voiceLineCenterY();
+            assertTrue("The real line takes over the preview without overshoot",y>=windowY(scroll)&&y<windowY(mic));
+        }
+        invoke(activity,"stopVoice");pump(100);
+        assertEquals(count,card.getChildCount());
+        assertSame(translation,card.getChildAt(index+1));
+    }
+
+    @Test public void aLiveSearchMicRecognizesTheChosenSurahWithoutAnotherTap() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(450);
+            MainActivity activity=host.get();
+            invoke(activity,"searchScreen");pump(100);startMicrophone(activity);
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pump(350);readyProvider();
+            SpeechRecognizer mic=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(mic);
+            QuranText chosen=verse(activity,"Q:112:1");
+            assertTrue(chosen.hearsRecitation("قلهواللهاحد"));
+            assertTrue(chosen.hearsRecitation("كل هو الله اهد"));
+            assertFalse(chosen.hearsRecitation("سورة الاخلاص"));
+            for(String text:new String[]{"قل","قل هو الله احد"}){
+                Bundle partial=new Bundle();
+                partial.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
+                        new ArrayList<>(Collections.singletonList(text)));
+                provider.triggerOnPartialResults(partial);pump(350);worker(activity);pump(100);
+                assertFalse("No jump back to Search during recitation",(Boolean)field(activity,"searching"));
+            }
+            assertSame("Keep the same live request",mic,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertTrue((Boolean)field(activity,"voiceFollowMode"));
+            assertEquals("Q:112:1",field(activity,"voiceAnchorId"));
+            assertEquals(verse(activity,"Q:112:1").length(),field(verse(activity,"Q:112:1"),"voiceEnd"));
+        }
+    }
+
     @Test public void nextRequestUsesTheMarkedWordInsideALongAyah() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity activity=openFocusReader(host,2,282);
@@ -493,7 +595,10 @@ public final class ReaderFollowTest {
     }
     private static void readyProvider(){pump(0);SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotNull(recognizer);
         ShadowSpeechRecognizer provider=Shadows.shadowOf(recognizer);
-        provider.triggerSupportResult(new RecognitionSupport.Builder().setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        // A new phrase on the same service reuses the checked language capability.
+        if(provider.getLastRecognizerIntent()==null){
+            provider.triggerSupportResult(new RecognitionSupport.Builder().setInstalledOnDeviceLanguages(Collections.singletonList("ar")).build());pump(0);
+        }
         // With paused native frames a pending traversal can hold the handler that
         // delivers the model reply. A real provider cannot hear speech until startListening.
         for(int frame=0;frame<8&&provider.getLastRecognizerIntent()==null;frame++)pump(15);

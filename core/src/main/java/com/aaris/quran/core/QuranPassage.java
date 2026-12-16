@@ -7,17 +7,22 @@ import java.util.function.Function;
 /** A unique ordered span of original Arabic words. Never used to move the reader. */
 public final class QuranPassage {
     public final int surah, first, last;
-    public final boolean approximate;
+    public final boolean approximate, spacingRepaired;
     final int firstDoc, lastDoc;
     private final int start, end, change;
     private final boolean extraWord;
 
     private QuranPassage(Index index, int start, int end, int change, boolean extraWord) {
+        this(index, start, end, change, extraWord, false);
+    }
+
+    private QuranPassage(Index index, int start, int end, int change, boolean extraWord, boolean spacing) {
         this.start = start;
         this.end = end;
         this.change = change;
         this.extraWord = extraWord;
-        approximate = change >= 0;
+        spacingRepaired = spacing;
+        approximate = spacing || change >= 0;
         firstDoc = index.document(start);
         lastDoc = index.document(end - 1);
         Ayah opening = index.docs.get(firstDoc).ayah;
@@ -35,6 +40,7 @@ public final class QuranPassage {
     }
 
     TextMatch match(Index index, List<String> spoken) {
+        if (spacingRepaired) return TextMatch.orderedPassage(end - start, end - start, 0).withSpacingRepair();
         int q = 0, exact = 0, matched = 0;
         for (int d = firstDoc; d <= lastDoc; d++) {
             int from = Math.max(start, index.starts[d]), to = Math.min(end, index.starts[d + 1]);
@@ -100,39 +106,29 @@ public final class QuranPassage {
             return a.surah == b.surah && a.number + 1 == b.number && a.ordinal + 1 == b.ordinal;
         }
 
-        QuranPassage find(List<String> query, Function<String, BitSet> postings) {
+        QuranPassage find(List<String> query, Function<String, BitSet> postings, boolean exactOnly) {
             int n = query.size();
             if (n < 3 || n > LongQuery.SHORT_TOKENS || docs.isEmpty()) return null;
             // A single substitution or dropped word cannot destroy both anchors.
             // Even a word absent from the index must occupy one of these two slots.
-            int[] pivot = {-1, -1};
-            BitSet[] rare = new BitSet[2];
+            BitSet[] hits = new BitSet[n];
+            int[] counts = new int[n];
+            int first = -1, second = -1;
             for (int i = 0; i < n; i++) {
                 cancelled();
-                BitSet hits = postings.apply(query.get(i));
-                if (rare[0] == null || hits.cardinality() < rare[0].cardinality()) {
-                    rare[1] = rare[0]; pivot[1] = pivot[0];
-                    rare[0] = hits; pivot[0] = i;
-                } else if (rare[1] == null || hits.cardinality() < rare[1].cardinality()) {
-                    rare[1] = hits; pivot[1] = i;
-                }
+                hits[i] = postings.apply(query.get(i));
+                counts[i] = hits[i].cardinality();
+                if (exactOnly && counts[i] == 0) return null;
+                if (first < 0 || counts[i] < counts[first]) {
+                    second = first;
+                    first = i;
+                } else if (second < 0 || counts[i] < counts[second]) second = i;
             }
-            boolean repair = n >= 5;
+            boolean repair = !exactOnly && n >= 5;
             BitSet candidates = new BitSet();
             int total = starts[docs.size()];
-            for (int p = 0; p < (repair ? 2 : 1); p++) {
-                String anchor = query.get(pivot[p]);
-                for (int d = rare[p].nextSetBit(0); d >= 0; d = rare[p].nextSetBit(d + 1)) {
-                    cancelled();
-                    for (int at = 0; at < words.get(d).size(); at++) {
-                        if (!matches(d, at, anchor)) continue;
-                        int pos = starts[d] + at - pivot[p];
-                        int radius = repair ? 1 : 0;
-                        for (int s = pos - radius; s <= pos + radius; s++)
-                            if (s >= 0 && s + n - radius <= total) candidates.set(s);
-                    }
-                }
-            }
+            addStarts(candidates, query, first, hits[first], repair ? 1 : 0);
+            if (repair) addStarts(candidates, query, second, hits[second], 1);
             // Never infer uniqueness from a truncated set of locations.
             if (candidates.cardinality() > MAX_STARTS) return null;
             QuranPassage best = null;
@@ -171,8 +167,106 @@ public final class QuranPassage {
                     else best = new QuranPassage(this, s, s + n + delta, change, delta < 0);
                 }
             }
-            if (best == null || ambiguous || best.first == best.last && !best.approximate) return null;
-            return best;
+            if (best != null && !best.approximate) return best.first == best.last ? null : best;
+            if (exactOnly || n < 4) return null;
+            // A single space change affects up to two adjacent query words.
+            // At least one of two nonadjacent pivots must still be literal.
+            // Reuse the postings and candidate set whenever possible.
+            int other = second;
+            if (Math.abs(first - other) == 1) {
+                other = -1;
+                for (int i = 0; i < n; i++) {
+                    if (Math.abs(i - first) >= 2 && (other < 0 || counts[i] < counts[other])) other = i;
+                }
+            }
+            if (!repair || other != second) {
+                candidates.clear();
+                addStarts(candidates, query, first, hits[first], 1);
+                addStarts(candidates, query, other, hits[other], 1);
+                if (candidates.cardinality() > MAX_STARTS) return null;
+            }
+            QuranPassage spacing = null;
+            for (int s = candidates.nextSetBit(0); s >= 0; s = candidates.nextSetBit(s + 1)) {
+                cancelled();
+                int prefix = literal(query, 0, s);
+                if (prefix == n) continue;
+                for (int delta = -1; delta <= 1; delta++) {
+                    Spacing result = spacingRun(query, s, prefix, delta);
+                    if (result == Spacing.NONE) continue;
+                    // A joined particle can also look like an extra word
+                    // in a different passage. Neither location is safe.
+                    if (result == Spacing.PROTECTED) return null;
+                    if (spacing != null) return null;
+                    spacing = new QuranPassage(this, s, s + n + delta, -1, false, true);
+                }
+            }
+            // An alternative split in a single ayah also defeats uniqueness.
+            if (spacing != null) return spacing.first == spacing.last ? null : spacing;
+            return ambiguous ? null : best;
+        }
+
+        private void addStarts(BitSet out, List<String> query, int pivot, BitSet hits, int radius) {
+            int total = starts[docs.size()];
+            String anchor = query.get(pivot);
+            for (int d = hits.nextSetBit(0); d >= 0; d = hits.nextSetBit(d + 1)) {
+                cancelled();
+                for (int at = 0; at < words.get(d).size(); at++) {
+                    if (!matches(d, at, anchor)) continue;
+                    int pos = starts[d] + at - pivot;
+                    for (int s = pos - radius; s <= pos + radius; s++)
+                        if (s >= 0 && s + query.size() - radius <= total) out.set(s);
+                }
+            }
+        }
+
+        private enum Spacing { NONE, PROTECTED, VERIFIED }
+
+        // -1 merges two input fragments, +1 splits a compound, 0 moves one
+        // space. At least two other whole words must survive. No sound repairs,
+        // substitutions, dropped negatives or inferred letters inside the seam.
+        private Spacing spacingRun(List<String> query, int start, int prefix, int delta) {
+            int supplied = delta > 0 ? 1 : 2, original = supplied + delta;
+            int n = query.size(), pos = start + prefix, next = pos + original;
+            if (prefix + supplied > n || start + n + delta > starts[docs.size()]
+                    || n + delta < 4) return Spacing.NONE;
+            String typed = query.get(prefix);
+            boolean guarded = ArabicPassage.protectedWord(typed);
+            if (supplied == 2) {
+                String right = query.get(prefix + 1);
+                guarded |= ArabicPassage.protectedWord(right);
+                typed += right;
+            }
+            if (typed.length() < 4 || typed.length() > WordSpacing.MAX_WORD_CHARACTERS) return Spacing.NONE;
+            int d = document(pos);
+            if (prefix > 0 && starts[d] == pos && !consecutive(d - 1)) return Spacing.NONE;
+            int leftDoc = d, offset = pos - starts[d];
+            String left = words.get(d).get(offset);
+            guarded |= ArabicPassage.protectedWord(left);
+            if (original == 1) {
+                if (!matches(d, offset, typed)) return Spacing.NONE;
+            } else {
+                if (pos + 1 == starts[d + 1]) {
+                    if (!consecutive(d)) return Spacing.NONE;
+                    d++;
+                }
+                int right = pos + 1 - starts[d];
+                guarded |= ArabicPassage.protectedWord(words.get(d).get(right));
+                if (!joined(typed, left, d, right)) {
+                    String[] expanded = alif.get(leftDoc);
+                    if (expanded == null || !joined(typed, expanded[offset], d, right)) return Spacing.NONE;
+                }
+            }
+            int suffix = prefix + supplied;
+            if (suffix < n) {
+                if (next == starts[d + 1] && !consecutive(d)) return Spacing.NONE;
+                if (literal(query, suffix, next) != n) return Spacing.NONE;
+            }
+            return guarded ? Spacing.PROTECTED : Spacing.VERIFIED;
+        }
+
+        private boolean joined(String typed, String left, int d, int right) {
+            return left != null && typed.length() > left.length() && typed.startsWith(left)
+                    && matches(d, right, typed.substring(left.length()));
         }
 
         /** First unmatched query index. An empty source row or a coordinate gap stops the run. */

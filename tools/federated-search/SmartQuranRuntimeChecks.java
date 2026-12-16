@@ -129,6 +129,25 @@ public final class SmartQuranRuntimeChecks {
                     }
                 }
             }
+            for(String joined:Arrays.asList(ikhlas.replace("احد الله","احدالله"),
+                    ikhlas.replace("احد الله","احدال له"),ikhlas.replace("الصمد","الص مد"))){
+                for(boolean preview:new boolean[]{true,false}){
+                    VoiceTranscript.Update words=new VoiceTranscript().accept(1,Collections.singletonList(joined),true,50);
+                    FederatedSearch.Plan plan=new FederatedSearch.Plan(words.searchHypotheses,UnifiedQuery.ALL,null);
+                    FederatedSearch.QuranLane lane=FederatedSearch.quran(content,()->engine,plan,true,null,preview);
+                    List<FederatedSearch.Entry> hits=FederatedSearch.merge(lane,null);
+                    check(lane.orderedResponse!=null&&lane.orderedResponse.passage.spacingRepaired
+                            &&lane.orderedResponse.query.equals(joined),"Preserve the heard spacing in both search paths");
+                    for(int i=0;i<3;i++)check(hits.get(i).id.equals("Q:112:"+(i+1))
+                            &&hits.get(i).quran.ayah.arabic.equals(content.ayah(hits.get(i).id).arabic),
+                            "Keep consecutive originals across a misplaced space");
+                }
+            }
+            for(String uncertain:Arrays.asList("الله الرحمن الرحيم الحاقةما الحاقة",
+                    "الله الرحمن الرحيم القارعةما القارعة","انما انت من المسحرينو ما انت الا بشر")){
+                check(engine.searchArabicPreview(uncertain,10).passage==null&&engine.search(uncertain,10).passage==null,
+                        "A split involving a protected particle must not boost a different passage");
+            }
             FederatedSearch.QuranLane resolved=FederatedSearch.quran(engine,Arrays.asList(misheard,ikhlas),UnifiedQuery.ALL,true,null);
             List<FederatedSearch.Entry> ordered=FederatedSearch.merge(resolved,null);
             for(int i=0;i<3;i++)check(ordered.get(i).hypothesis==1&&ordered.get(i).id.equals("Q:112:"+(i+1)),

@@ -63,6 +63,18 @@ public final class VoiceGlideMotion {
         lastLinePx = contentY;
     }
 
+    /** A run of rapid accepted words earns another line of lead. No clock-driven advance. */
+    public int leadLines() { return pace >= 1.5 || linePace >= 1.8 ? 3 : 2; }
+
+    /** Keep the active line readable, then make room for upcoming lines and the next opening. */
+    public double readingAnchor(double height, double lineHeight, double aheadBottom) {
+        double half = Math.min(height / 2, lineHeight / 2);
+        double inset = Math.min(.06 * height, 12 * density);
+        double earliest = Math.min(height / 2, Math.max(.16 * height, half + inset));
+        double normal = height * (OPTICAL_CENTER - .09 * Math.min(1, Math.max(0, pace - 1)));
+        return Math.max(earliest, Math.min(normal, height - inset - aheadBottom));
+    }
+
     public void clearPace() {
         reset();
         pace = 1.;

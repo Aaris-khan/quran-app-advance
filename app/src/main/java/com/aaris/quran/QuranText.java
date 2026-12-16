@@ -13,6 +13,7 @@ import android.text.style.ClickableSpan;
 import android.text.method.LinkMovementMethod;
 import android.view.*;
 import com.aaris.quran.core.Ayah;
+import com.aaris.quran.core.Arabic;
 import com.aaris.quran.core.VoiceBiasHints;
 import java.util.*;
 
@@ -33,6 +34,7 @@ final class QuranText extends ArabicText {
     private StaticLayout flipText;
     private int flipBackground;
     private final String source;
+    private String plainWords, expandedWords;
     final boolean useHindiWordTouches;
     private final int touchSlop;
     private WordSpan pressedSpan;
@@ -109,6 +111,37 @@ final class QuranText extends ArabicText {
         voiceEnd = to;
         voiceInk = background;
         invalidate();
+    }
+
+    /** Mode selection only. The worker must still prove the exact source position. */
+    boolean hearsRecitation(String words) {
+        if (words.isEmpty()) return false;
+        if (plainWords == null) {
+            plainWords = " " + Arabic.tolerant(source) + " ";
+            expandedWords = source.indexOf('\u0670') < 0 ? plainWords
+                    : " " + Arabic.tolerant(source.replace('\u0670', 'ا')) + " ";
+        }
+        return heardIn(plainWords, words) || expandedWords != plainWords && heardIn(expandedWords, words);
+    }
+
+    private static boolean heardIn(String source, String words) {
+        String phrase = " " + words + " ";
+        if (source.equals(phrase)) return true;
+        // A provider can batch several ayahs. Require the opening two whole
+        // words together in the visible source, or the entire first ayah body.
+        int space = words.indexOf(' ');
+        String prelude = " بسم الله الرحمن الرحيم ";
+        String body = source.startsWith(prelude) ? source.substring(prelude.length() - 1) : source;
+        if (body.equals(phrase)) return true;
+        if (space < 0) return words.length() >= 6 && body.replace(" ", "").equals(words);
+        int end = words.indexOf(' ', space + 1);
+        String first = end < 0 ? phrase : phrase.substring(0, end + 2);
+        if (source.contains(first)) return true;
+        // A rough onset can corrupt the first word. Require a complete
+        // adjacent pair in the next two positions before routing to follow.
+        if (end < 0) return false;
+        int third = words.indexOf(' ', end + 1);
+        return source.contains(phrase.substring(space + 1, third < 0 ? phrase.length() : third + 2));
     }
 
     List<String> voiceHints(int limit) {

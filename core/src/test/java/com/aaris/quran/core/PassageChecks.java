@@ -36,6 +36,31 @@ final class PassageChecks {
                 check(!r.results.get(1).evidenceQuery.contains("همس"), "A misheard word cannot become evidence");
             }
         }
+        String joined = phrase.replace("زرقاء شمس", "زرقاءشمس");
+        for (String input : Arrays.asList(joined, phrase.replace("زرقاء شمس", "زرق اءشمس"),
+                phrase.replace("صغيرة", "صغ يرة"), phrase.replace("كلمة زرقاء", "كلمةزرقاء"),
+                phrase.replace("فوق جبل", "فوقجبل"))) {
+            for (SearchEngine.Response r : Arrays.asList(index.search(input, 5), index.searchArabicPreview(input, 5))) {
+                check(r.passage != null && r.passage.first == 1 && r.passage.last == 3
+                        && r.passage.approximate && r.passage.spacingRepaired, "Unique ordered spacing repair: " + input);
+                check(r.query.equals(input) && r.results.get(0).match.spacingRepaired
+                        && !r.results.get(0).match.phrase && r.results.get(0).match.exact == 0,
+                        "Never certify a repaired query as exact");
+                check(r.results.get(0).evidenceQuery.equals("كلمة زرقاء")
+                        && r.results.get(1).evidenceQuery.equals("شمس صغيرة"), "Preserve per-ayah source evidence");
+            }
+            check(index.exactSpeechPassage(input) == null && index.searchRecitation(input, 5).passage == null,
+                    "A spacing repair is not evidence for automatic movement or a reserve alternative");
+        }
+        check(index.search(joined.replace("فوق", "تحت"), 10).passage == null, "No spelling plus spacing repair");
+        String longStart = "شجر كبير اخضر بعيد وسط حقل جميل قرب بحر ازرق فيه موج صغير جميل بداية كلمة زرقاء";
+        SearchEngine longer = new SearchEngine(Arrays.asList(row(1,1,1,longStart), middle, last));
+        SearchEngine.Response run = longer.searchArabicPreview(longStart + "شمس صغيرة فوق جبل", 5);
+        check(run.passage != null && run.passage.spacingRepaired && run.passage.last == 3,
+                "Long multi-ayah speech still locates the missing space");
+        SearchEngine ordinary = new SearchEngine(Arrays.asList(row(1,1,1,"بداية كلمة كتٰب"), middle, last));
+        SearchEngine.Response vowel = ordinary.searchArabicPreview("كلمة كتابشمس صغيرة فوق جبل", 5);
+        check(vowel.passage != null && vowel.passage.spacingRepaired, "Indexed ordinary alif at the join");
         check(index.search(phrase, 2).results.size() == 2, "Span respects the requested result limit");
         check(index.searchRecitation(phrase, 10).passage == null, "Reader decisions keep independent continuity gates");
         for (String particle : Arrays.asList("لا", "لم", "ولم", "لن", "ما", "وما", "فما")) {
@@ -43,14 +68,19 @@ final class PassageChecks {
             check(index.search(phrase.replace("شمس",particle+" شمس"), 10).passage == null, "Never lose " + particle);
             SearchEngine negative = new SearchEngine(Arrays.asList(first,row(1,2,2,particle+" شمس صغيرة"),last));
             check(negative.search(phrase,10).passage == null, "Never omit source particle " + particle);
+            check(negative.search(phrase.replace("شمس", particle + "شمس"),10).passage == null,
+                    "Never merge away a source particle " + particle);
         }
         for (SearchEngine.Document bad : Arrays.asList(row(2,2,2,"شمس صغيرة"), row(1,4,2,"شمس صغيرة"),
                 row(1,2,8,"شمس صغيرة"), row(1,2,2,""))) {
             check(new SearchEngine(Arrays.asList(first,bad,last)).search(phrase,10).passage == null,
                     "No jumps over a Surah, coordinate, missing source or ordinal gap");
+            check(new SearchEngine(Arrays.asList(first,bad,last)).search(joined,10).passage == null,
+                    "A space cannot bridge a source gap");
         }
         SearchEngine repeated = new SearchEngine(Arrays.asList(first,middle,last,
                 row(2,1,4,first.ayah.arabic),row(2,2,5,middle.ayah.arabic),row(2,3,6,last.ayah.arabic)));
+        check(repeated.search(joined,10).passage == null, "Never break ties between repaired runs");
         check(repeated.search(phrase,10).passage == null, "Repeated whole runs have no unique winner");
         check(repeated.search(phrase.replace("فوق","تحت"),10).passage == null,"Two approximate matches abstain");
         check(index.search(phrase.replace("شمس صغيرة","ورد كبير"),10).passage == null,"Two unrelated substitutions abstain");

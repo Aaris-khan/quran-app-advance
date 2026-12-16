@@ -59,12 +59,18 @@ public final class VoiceGain {
         // boosted signal, before the final peak measurement and gain ramp.
         if (peak < 6000 && rms <= 600) {
             boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
-            noiseReducer.process(frame, learn, rms);
+            double onset = noiseReducer.process(frame, learn, rms);
+            if (!voiced && onset > 0 && peak < rms * 5.5 && flux > .045) {
+                // Limit unpitched evidence to a fraction of voiced gain. A
+                // quiet fricative can precede the first vowel of the request.
+                target = Math.max(target, 1 + 11 * onset);
+                voiceHold = Math.max(voiceHold, 2);
+            }
             // Keep quiet consonants connected through brief dips in pitch.
             // Limit the decay for at most the five-frame syllable hold.
             if (!voiced && voiceHold > 0 && noiseReducer.established() && rms < 120)
                 target = Math.max(target, .78 * gain);
-            if (!learn)
+            if (!learn || onset > 0)
                 for (short sample : frame) peak = Math.max(peak, Math.abs((int)sample));
         }
         double ceiling = PEAK_LIMIT / Math.max(1, peak);

@@ -1486,6 +1486,16 @@ public final class MainActivity extends Activity {
         int target=Math.max(1,Math.min(content.surah(readerSurah).count,ayah));readerStart=readerPageStart(target);
         reading=true;tab=1;String pageId="Q:"+readerSurah+":"+readerStart,anchorId="Q:"+readerSurah+":"+target;
         readingPosition=new ReadingPosition(pageId,anchorId,0,0,target==readerStart);hideKeyboard();show();
+        if(voiceEnabled()&&!automaticVoiceNavigation){
+            // This selection fenced the old provider and the new page owns a fresh
+            // gesture arbiter. Its first words need no artificial four-second delay.
+            manualVoiceYieldUntilMs=0;
+            if(!voiceFollowMode&&!voiceLanguage.startsWith("ar")){
+                // A fixed Hindi/Urdu/English recognizer cannot hear Arabic recitation.
+                // Keep the saved search language for the next visit to Search.
+                voiceFollowMode=true;voiceLanguage="ar";startVoiceSession(false);
+            }
+        }
     }
     private boolean moveReaderPage(int direction){
         if(direction<0){
@@ -2922,6 +2932,7 @@ public final class MainActivity extends Activity {
     private void initializeVoice(){
         voiceController=new PersistentVoiceController(this,new PersistentVoiceController.Listener(){
             public boolean followingReader(){return voiceFollowMode;}
+            public boolean readerContext(){return voiceFollowMode||voiceReaderVisible()&&voiceHadithRecord==null;}
             public void onPrepareHints(){refreshVoiceBiasHints();}
             public void onStateChanged(PersistentVoiceController.State state,String detail){
                 voiceState=state;voiceDetail=detail;
@@ -2936,6 +2947,26 @@ public final class MainActivity extends Activity {
                 if(!voiceEnabled()||!resumed)return;
                 voiceHeardText=update.utteranceHypotheses.isEmpty()?"":VoiceTranscript.trailingQuery(update.utteranceHypotheses.get(0),12);
                 voiceHeardFinal=update.isFinal;refreshVoiceFeedback();
+                if(!voiceFollowMode&&voiceReaderVisible()&&voiceHadithRecord==null&&activeDialog==null
+                        &&!update.utteranceHypotheses.isEmpty()){
+                    // A fresh search microphone over an open Surah may receive a new
+                    // reference or the start of recitation. Never navigate from a
+                    // clipped first syllable or use a lower-ranked alternative to decide.
+                    String primary=update.utteranceHypotheses.get(0);
+                    String words=Arabic.tolerant(primary);
+                    if(Arabic.hasArabic(words)&&!update.primaryTextTruncated){
+                        Rect visible=new Rect();
+                        for(QuranText verse:readerVerses.values()){
+                            if(!verse.getGlobalVisibleRect(visible)||!verse.hearsRecitation(words))continue;
+                            cancelVoiceFollow();
+                            voiceFollowMode=true;voiceLanguage="ar";refreshVoiceUi();
+                            break;
+                        }
+                        // Wait for more evidence before leaving the page. The
+                        // first word may be incomplete or phonetically wrong.
+                        if(!voiceFollowMode&&!update.isFinal&&words.indexOf(' ')==words.lastIndexOf(' '))return;
+                    }
+                }
                 if(!voiceFollowMode&&searching&&searchField!=null&&!update.searchHypotheses.isEmpty()){
                     // Text remains live even when a slower corpus worker is finishing an earlier phrase.
                     String heard=update.searchHypotheses.get(0);
@@ -3099,7 +3130,7 @@ public final class MainActivity extends Activity {
         ArrayList<String> hints=new ArrayList<>();
         boolean automatic=!voiceFollowMode&&getSharedPreferences("voice_session",0).getBoolean("auto_language",false);
         boolean arabic=voiceLanguage.startsWith("ar")||automatic;
-        if(voiceFollowMode&&voiceReaderVisible()){
+        if(voiceReaderVisible()&&(voiceFollowMode||voiceHadithRecord==null)){
             if(voiceHadithRecord!=null){
                 if(arabic&&hadithVoiceText instanceof VoiceArabicText)hints.addAll(((VoiceArabicText)hadithVoiceText).voiceHints(12));
             }else{
@@ -3117,14 +3148,14 @@ public final class MainActivity extends Activity {
             }
         }
         // Avoid biasing Quran recitation toward unrelated collection names.
-        if(!voiceFollowMode && searchScope!=UnifiedQuery.HADITH){
+        if(!voiceFollowMode && !voiceReaderVisible() && searchScope!=UnifiedQuery.HADITH){
             if(arabic)Collections.addAll(hints,"سورة","آية","القرآن");
             if(automatic||voiceLanguage.startsWith("hi"))
                 Collections.addAll(hints,"सूरह","आयत","कुरान");
             if(automatic||voiceLanguage.startsWith("ur"))Collections.addAll(hints,"سورہ","آیت","قرآن");
             if(automatic||voiceLanguage.startsWith("en"))Collections.addAll(hints,"Surah","Ayah","Quran");
         }
-        if(app.hadith!=null&&(voiceFollowMode?voiceHadithRecord!=null:searchScope!=UnifiedQuery.QURAN)){
+        if(app.hadith!=null&&(voiceFollowMode||voiceReaderVisible()?voiceHadithRecord!=null:searchScope!=UnifiedQuery.QURAN)){
             for(HadithStore.CollectionInfo book:app.hadith.collections()){
                 hints.add(book.nameEn);if(arabic)hints.add(book.nameAr);
                 if(hints.size()>=VoiceBiasHints.MAX_HINTS)break;
@@ -3169,20 +3200,37 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
     private void chooseVoiceProvider(boolean startAfter){
-        new AlertDialog.Builder(this).setTitle("Speech service")
+        SharedPreferences preferences=getSharedPreferences("voice_session",0);
+        AlertDialog.Builder chooser=new AlertDialog.Builder(this).setTitle("Speech service");
+        // Offer quiet input on the existing first-use screen. Neither Cancel
+        // nor inspecting the phone service commits a preference or starts audio.
+        CheckBox boost=Build.VERSION.SDK_INT>=33&&!preferences.contains("provider_policy")
+                &&!preferences.contains("soft_voice")?new CheckBox(chooser.getContext()):null;
+        if(boost!=null){
+            boost.setText("Soft voice boost\nMay also raise background noise.");
+            boost.setChecked(false);
+            LinearLayout options=column(this);pad(options,20,4);
+            options.addView(boost);chooser.setView(options);
+        }
+        chooser
             .setMessage("Listening pauses when you leave the app. This app does not save recordings. Phone speech services may send audio to their servers. Choose On-device only to keep recognition offline.")
             .setNeutralButton("Cancel",null)
-            .setNegativeButton("On-device only",(d,w)->setVoiceProvider(1,startAfter))
+            .setNegativeButton("On-device only",(d,w)->setVoiceProvider(1,startAfter,boost))
             .setPositiveButton("Phone service…",(d,w)->new AlertDialog.Builder(this)
                 .setTitle("Allow phone speech service?")
                 .setMessage("Your phone may send speech to its servers. If offline recognition misses your words, try the phone service directly.")
                 .setNegativeButton("Cancel",null)
-                .setNeutralButton("Offline first",(dialog,which)->setVoiceProvider(2,startAfter))
-                .setPositiveButton("Use phone directly",(dialog,which)->setVoiceProvider(3,startAfter)).show()).show();
+                .setNeutralButton("Offline first",(dialog,which)->setVoiceProvider(2,startAfter,boost))
+                .setPositiveButton("Use phone directly",(dialog,which)->setVoiceProvider(3,startAfter,boost)).show()).show();
     }
-    private void setVoiceProvider(int policy,boolean startAfter){
+    private void setVoiceProvider(int policy,boolean startAfter,CheckBox boost){
         boolean restart=voiceEnabled();if(restart)stopVoice();
-        getSharedPreferences("voice_session",0).edit().putInt("provider_policy",policy).apply();
+        SharedPreferences.Editor choice=getSharedPreferences("voice_session",0).edit().putInt("provider_policy",policy);
+        if(boost!=null){
+            choice.putBoolean("soft_voice",boost.isChecked());
+            voiceController.setSoftVoice(boost.isChecked());
+        }
+        choice.apply();
         if(startAfter||restart)beginVoiceSetup();
     }
     private void voiceOptions(){
@@ -3518,8 +3566,10 @@ public final class MainActivity extends Activity {
             QuranText verse=readerVerses.get(target.id);if(verse==null||readerGlide==null)return;
             for(QuranText other:readerVerses.values())if(other!=verse)other.clearVoiceRange();
             verse.setVoiceRangeCodePoints(target.match.activeStart,target.match.activeEnd,voiceHighlightColor());
-            readerGlide.follow((View)verse.getParent(),verse,verse.utf16OffsetForCodePoint(target.match.activeStart),
-                    target.isReposition(),target.match.activeWordIndex,target.match.matched);
+            String nextId=ayah.number<content.surah(ayah.surah).count?"Q:"+ayah.surah+":"+(ayah.number+1):null;
+            readerGlide.followQuran(verse,verse.utf16OffsetForCodePoint(target.match.activeStart),
+                    target.isReposition(),target.match.activeWordIndex,target.match.matched,
+                    readerVerses.get(nextId),content.ayah(nextId));
             if(!voiceCheckpointId.equals(target.id)){
                 voiceCheckpointId=target.id;String checkpoint=new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,target.match.activeStart,0,false).encode();
                 app.io.execute(()->learning.setReadingPosition(ayah.id,checkpoint));
@@ -3931,7 +3981,8 @@ public final class MainActivity extends Activity {
         name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
         panel.addView(name);gap(panel,6);
-        if(passage.approximate)caption(panel,"One word differs. Check the original Arabic below.");
+        if(passage.spacingRepaired)caption(panel,"Word spacing differs. Check the original Arabic below.");
+        else if(passage.approximate)caption(panel,"One word differs. Check the original Arabic below.");
         else caption(panel,"Consecutive ayahs in reading order. Choose where to start.");
         if(top.hypothesis>0)caption(panel,"Found using another voice transcription.");
         gap(panel,10);
