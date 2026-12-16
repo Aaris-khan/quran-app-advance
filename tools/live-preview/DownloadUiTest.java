@@ -414,48 +414,45 @@ public final class DownloadUiTest {
     @Test public void microphoneCannotResumePausedRecitationOrAQueuedEarlierPlay()throws Exception{
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().putString("language","ar").putInt("provider_policy",1).commit();
-        MainActivity activity=activity();CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
-        Future<?> block=app.audioStatusWorker.submit(()->{entered.countDown();try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}});
-        assertTrue(entered.await(5,TimeUnit.SECONDS));
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).commit();
+        MainActivity activity=activity();
+        app.wordAudio.refreshSurah(1);
+        Intent queued=playAyahCommand(activity,1);
+        long generation=app.recitationPlaybackGeneration();
+        app.recitationActive=true;app.recitationPaused=true;
+        invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
+        assertTrue(app.recitationPlaybackGeneration()>generation);
+        Intent command=Shadows.shadowOf(app).getNextStartedService();assertNotNull(command);
+        assertEquals("Starting capture requests an idempotent pause",RecitationService.PAUSE_ONLY,command.getAction());
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
         try{
-            app.wordAudio.refreshSurah(1);invoke(activity,"playAyah",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));
-            int queued=(Integer)field(activity,"wordAudioPlayGeneration");
-            app.recitationActive=true;app.recitationPaused=true;
-            invoke(activity,"startVoiceSession",new Class<?>[]{boolean.class},false);pump(0);
-            assertTrue((Integer)field(activity,"wordAudioPlayGeneration")>queued);
-            Intent command=Shadows.shadowOf(activity).getNextStartedService();assertNotNull(command);
-            assertEquals("Starting capture requests an idempotent pause",RecitationService.PAUSE_ONLY,command.getAction());
-            release.countDown();block.get(5,TimeUnit.SECONDS);app.audioStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pump(100);
-            assertNull("The earlier Play callback cannot start recitation after capture began",Shadows.shadowOf(activity).getNextStartedService());
+            host.get().onStartCommand(queued,0,1);pump(100);
+            assertNull(field(host.get(),"player"));assertTrue(app.recitationPaused);
             assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
-        }finally{release.countDown();}
+        }finally{host.destroy();}
     }
 
-    @Test public void microphoneInAnotherWindowCancelsAyahWaitingForColdWordStatus()throws Exception{
+    @Test public void anotherWindowsMicCancelsQueuedAyahWithColdWordStatus()throws Exception{
         assertAnotherWindowMicCancelsPendingAyah(false);
     }
 
-    @Test public void microphoneInAnotherWindowCancelsAyahWaitingForSavedReciterStatus()throws Exception{
+    @Test public void anotherWindowsMicCancelsQueuedAyahWithInstalledWords()throws Exception{
         assertAnotherWindowMicCancelsPendingAyah(true);
     }
 
-    private void assertAnotherWindowMicCancelsPendingAyah(boolean savedReciterStatus)throws Exception{
+    private void assertAnotherWindowMicCancelsPendingAyah(boolean wordsInstalled)throws Exception{
         enableRealFrames();
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().putString("language","ar").putInt("provider_policy",1).commit();
         app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0]).putBoolean("chosen",true).commit();
-        installRecitationFixtures(1,2);if(savedReciterStatus)installAyahWordFixture(2);MainActivity first=activity();
-        ExecutorService cacheWorker=savedReciterStatus?app.recitationStatusWorker:app.audioStatusWorker;
+        installRecitationFixtures(1,2);if(wordsInstalled)installAyahWordFixture(2);MainActivity first=activity();
         try(ActivityController<MainActivity> secondHost=Robolectric.buildActivity(MainActivity.class)){
             secondHost.create().start().resume().visible();pumpFrames(100);MainActivity second=secondHost.get();
             ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
-            CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
-            Future<?> block=cacheWorker.submit(()->{entered.countDown();try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}});
             try{
                 RecitationService service=serviceHost.get();startSavedRecitation(first,service,1,1);
-                assertTrue(entered.await(5,TimeUnit.SECONDS));if(!savedReciterStatus)app.wordAudio.refreshSurah(1);
-                invoke(first,"playAyah",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:2"));
-                assertNull("The earlier Play is still waiting for its actual cache worker",Shadows.shadowOf(app).getNextStartedService());
+                if(!wordsInstalled)app.wordAudio.refreshSurah(1);
+                Intent queued=playAyahCommand(first,2);
                 invoke(second,"startVoiceSession",new Class<?>[]{boolean.class},false);pumpFrames(30);
                 PersistentVoiceController voice=(PersistentVoiceController)field(second,"voiceController");assertTrue(voice.isEnabled());
                 int pauses=0;Intent pause;
@@ -463,47 +460,44 @@ public final class DownloadUiTest {
                     assertEquals(RecitationService.PAUSE_ONLY,pause.getAction());service.onStartCommand(pause,0,2+pauses++);
                 }
                 assertTrue("Mic requests a pause of the existing recitation",pauses>0);pumpFrames(30);assertTrue(app.recitationPaused);
-                release.countDown();block.get(5,TimeUnit.SECONDS);cacheWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
-                assertNull("Another window's newer Mic must cancel the earlier pending ayah Play",Shadows.shadowOf(app).getNextStartedService());
-                assertTrue("The newer capture still owns audio",voice.isEnabled());
-
-                Intent fresh=playAyahAfterChecks(first,2);assertNotNull("A fresh explicit Play is still available after cancellation",fresh);
-                assertEquals(RecitationService.PLAY,fresh.getAction());service.onStartCommand(fresh,0,3);pumpFrames(30);
+                service.onStartCommand(queued,0,4);pumpFrames(60);
+                assertTrue("An earlier Play cannot cancel the newer capture",voice.isEnabled());
+                assertEquals(1,app.recitationAyah);assertTrue(app.recitationPaused);
+                assertNull(field(app.audio,"player"));
+                Intent fresh=playAyahCommand(first,2);service.onStartCommand(fresh,0,5);pumpFrames(30);
                 app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(30);
                 MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);Shadows.shadowOf(player).invokePreparedListener();
-                assertTrue(player.isPlaying());assertFalse("The later explicit Play now owns audio",voice.isEnabled());
-            }finally{release.countDown();serviceHost.destroy();}
+                assertTrue(player.isPlaying());assertEquals(2,app.recitationAyah);
+                assertFalse("The later explicit Play now owns audio",voice.isEnabled());
+            }finally{serviceHost.destroy();}
         }
     }
 
-    @Test public void notificationStopCancelsAyahWaitingForColdWordStatus()throws Exception{
-        assertStopCancelsPendingAyah(false,false,false);
+    @Test public void notificationStopCancelsQueuedAyahWithColdWordStatus()throws Exception{
+        assertStopCancelsPendingAyah(false,false);
     }
 
-    @Test public void mediaSessionStopCancelsAyahWaitingForSavedReciterStatus()throws Exception{
-        assertStopCancelsPendingAyah(true,true,false);
+    @Test public void mediaSessionStopCancelsQueuedAyahWithInstalledWords()throws Exception{
+        assertStopCancelsPendingAyah(true,true);
     }
 
-    @Test public void notificationStopCancelsWordFallbackWaitingForSavedReciterStatus()throws Exception{
-        assertStopCancelsPendingAyah(true,false,true);
+    @Test public void notificationStopCancelsQueuedAyahWithInstalledWords()throws Exception{
+        assertStopCancelsPendingAyah(true,false);
     }
 
-    private void assertStopCancelsPendingAyah(boolean savedReciterStatus,boolean mediaSession,boolean wordFallback)throws Exception{
+    private void assertStopCancelsPendingAyah(boolean wordsInstalled,boolean mediaSession)throws Exception{
         enableRealFrames();
         app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0]).putBoolean("chosen",true).commit();
-        installRecitationFixtures(wordFallback?new int[]{1}:new int[]{1,2});
-        if(savedReciterStatus)installAyahWordFixture(2);
-        MainActivity activity=activity();ExecutorService cacheWorker=savedReciterStatus?app.recitationStatusWorker:app.audioStatusWorker;
+        installRecitationFixtures(1,2);
+        if(wordsInstalled)installAyahWordFixture(2);
+        MainActivity activity=activity();
         ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
-        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
-        Future<?> block=cacheWorker.submit(()->{entered.countDown();try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}});
         boolean destroyed=false;
         try{
             RecitationService service=serviceHost.get();startSavedRecitation(activity,service,1,1);
             MediaSession.Callback controls=(MediaSession.Callback)field(field(field(service,"session"),"mCallback"),"mCallback");
-            assertTrue(entered.await(5,TimeUnit.SECONDS));if(!savedReciterStatus)app.wordAudio.refreshSurah(1);
-            invoke(activity,"playAyah",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:2"));
-            assertNull("The earlier Play is still waiting for its actual cache worker",Shadows.shadowOf(app).getNextStartedService());
+            if(!wordsInstalled)app.wordAudio.refreshSurah(1);
+            Intent queued=playAyahCommand(activity,2);
             if(mediaSession)controls.onStop();
             else{
                 Notification notification=Shadows.shadowOf(app.getSystemService(NotificationManager.class)).getNotification(42);assertNotNull(notification);
@@ -512,25 +506,19 @@ public final class DownloadUiTest {
             }
             assertNull("Explicit Stop releases the current decoder immediately",field(service,"player"));
             serviceHost.destroy();destroyed=true;pumpFrames(30);
-            release.countDown();block.get(5,TimeUnit.SECONDS);cacheWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
-            assertNull("Stop must reject the earlier pending ayah Play",Shadows.shadowOf(app).getNextStartedService());
-            assertNull("Stop must also reject a pending downloaded-word fallback",field(app.audio,"player"));
-
-            Intent fresh=playAyahAfterChecks(activity,2);
-            long generation=app.recitationPlaybackGeneration();controls.onStop();
-            assertEquals("A destroyed service's late Stop callback cannot revoke newer playback",generation,app.recitationPlaybackGeneration());
-            if(wordFallback){
-                assertNull(fresh);MediaPlayer player=(MediaPlayer)field(app.audio,"player");assertNotNull("A fresh word-audio Play remains available",player);
-                Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
-            }else{
-                assertNotNull("A fresh explicit Play remains available after Stop",fresh);assertEquals(RecitationService.PLAY,fresh.getAction());
-                ServiceController<RecitationService> freshHost=Robolectric.buildService(RecitationService.class).create();
-                try{
-                    freshHost.get().onStartCommand(fresh,0,1);pumpFrames(30);app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(30);
-                    MediaPlayer player=(MediaPlayer)field(freshHost.get(),"player");assertNotNull(player);Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
-                }finally{freshHost.destroy();}
-            }
-        }finally{release.countDown();if(!destroyed)serviceHost.destroy();}
+            ServiceController<RecitationService> freshHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                freshHost.get().onStartCommand(queued,0,1);pumpFrames(60);
+                assertFalse("Stop must reject the earlier pending ayah Play",app.recitationActive);
+                assertNull(field(freshHost.get(),"player"));assertNull(field(app.audio,"player"));
+                Intent fresh=playAyahCommand(activity,2);
+                long generation=app.recitationPlaybackGeneration();controls.onStop();
+                assertEquals("A destroyed service's late Stop callback cannot revoke newer playback",generation,app.recitationPlaybackGeneration());
+                freshHost.get().onStartCommand(fresh,0,2);pumpFrames(30);
+                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(30);
+                MediaPlayer player=(MediaPlayer)field(freshHost.get(),"player");assertNotNull(player);Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+            }finally{freshHost.destroy();}
+        }finally{if(!destroyed)serviceHost.destroy();}
     }
 
     @Test public void inspectingAWordKeepsCaptureQuietAndExplicitReplayStopsTheMicrophone()throws Exception{
@@ -586,12 +574,74 @@ public final class DownloadUiTest {
         second.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();pump(10);assertNull(app.peekRestoreImportResult());
     }
 
-    @Test public void freshWordFallbackHandsOffTheOtherWindowsMicrophone()throws Exception{
+    @Test public void firstPlayWithWordsInstalledStillOffersTheReciterPicker()throws Exception{
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",false).commit();
+        installAyahWordFixture(1);
+        MainActivity activity=activity();
+        assertTrue(((View)field(activity,"readerListenButton")).performClick());pumpFrames(90);
+        Dialog picker=(Dialog)field(activity,"recitationControlsDialog");assertNotNull(picker);
+        assertNull(field(app.audio,"player"));assertNull(Shadows.shadowOf(app).getNextStartedService());
+        TextView choice=findText(picker.getWindow().getDecorView(),RecitationDownloads.NAMES[1]);
+        assertNotNull(choice);assertTrue(choice.performClick());pumpFrames(90);
+        picker=(Dialog)field(activity,"recitationControlsDialog");
+        TextView listen=findText(picker.getWindow().getDecorView(),"Listen from 1:1");
+        assertNotNull(listen);assertTrue(listen.performClick());pumpFrames(45);
+        Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
+        assertEquals(RecitationService.PLAY,play.getAction());
+        assertEquals("ar.husary",app.getSharedPreferences("recitation",0).getString("reciter",""));
+        assertNull(field(app.audio,"player"));
+    }
+
+    @Test public void downloadedPronunciationsNeverReplaceReaderOrAyahPlay()throws Exception{
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy").putBoolean("chosen",true).commit();
+        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,1);
+        List<String> requests=new CopyOnWriteArrayList<>();
+        app.recitationDownloads=new RecitationDownloads(app,url->{
+            requests.add(url.getPath());
+            return new DownloadLifecycleTest.FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+        });
+        MainActivity activity=activity();
+        installAyahWordFixture(1);
+        View listen=(View)field(activity,"readerListenButton");
+        View row=(View)((Map<?,?>)field(activity,"readerPlayButtons")).get("Q:1:1");
+        for(View control:new View[]{listen,row}){
+            assertNotNull(control);assertTrue(control.performClick());
+            app.audioStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(45);
+            app.recitationStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(45);
+            assertNull("Play must never open the isolated word decoder",field(app.audio,"player"));
+            Intent play=Shadows.shadowOf(app).getNextStartedService();
+            assertNotNull("Request the selected reciter even when every word is installed",play);
+            assertEquals(RecitationService.PLAY,play.getAction());
+            assertEquals(1,play.getIntExtra("surah",0));assertEquals(1,play.getIntExtra("ayah",0));
+            ServiceController<RecitationService> service=Robolectric.buildService(RecitationService.class).create();
+            try{
+                service.get().onStartCommand(play,0,1);pumpFrames(30);
+                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
+                MediaPlayer player=(MediaPlayer)field(service.get(),"player");assertNotNull(player);
+                Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+                assertEquals("The second Play reuses the reciter recording",1,requests.size());
+                assertTrue(requests.get(0).endsWith("/ar.alafasy/1.mp3"));
+                assertNull(field(app.audio,"player"));
+            }finally{service.destroy();pumpFrames(30);}
+        }
+        ContentStore.Word word=app.content.words("Q:1:1").get(0);
+        invoke(activity,"playWordAudio",new Class<?>[]{ContentStore.Word.class,boolean.class},word,false);
+        MediaPlayer pronunciation=(MediaPlayer)field(app.audio,"player");assertNotNull(pronunciation);
+        Shadows.shadowOf(pronunciation).invokePreparedListener();assertTrue(pronunciation.isPlaying());
+        Shadows.shadowOf(pronunciation).invokeCompletionListener();pumpFrames(30);
+        assertNull("A tapped word ends without advancing to the next word",field(app.audio,"player"));
+        assertNull(Shadows.shadowOf(app).getNextStartedService());
+    }
+
+    @Test public void freshRecitationWithOnlyWordsInstalledHandsOffTheOtherWindowsMicrophone()throws Exception{
         enableRealFrames();
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().putString("language","ar").putInt("provider_policy",1).commit();
-        app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0]).putBoolean("chosen",true).commit();
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.husary").putBoolean("chosen",true).commit();
         installRecitationFixtures(1);installAyahWordFixture(2);
         MainActivity first=activity();
         try(ActivityController<MainActivity> secondHost=Robolectric.buildActivity(MainActivity.class)){
@@ -600,18 +650,25 @@ public final class DownloadUiTest {
             invoke(second,"startVoiceSession",new Class<?>[]{boolean.class},false);pumpFrames(30);
             PersistentVoiceController voice=(PersistentVoiceController)field(second,"voiceController");
             assertTrue("The other window owns a user-enabled microphone before fresh Play",voice.isEnabled());
-            assertTrue("Verified word clips cover every word in the target ayah",app.audio.canPlay(app.content.words("Q:1:2")));
-            assertFalse("The target has no saved reciter track",new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1/2.mp3").exists());
+            assertTrue("Verified word clips cover every word in the target ayah",app.content.words("Q:1:2").stream().allMatch(app.audio::canPlay));
+            assertFalse("The target has no saved reciter track",new File(app.getFilesDir(),"recitations-v2-coordinate/ar.husary/1/2.mp3").exists());
             assertNull(Shadows.shadowOf(app).getNextStartedService());
             assertNull("No word decoder existed before the explicit action",field(app.audio,"player"));
-            Intent serviceRequest=playAyahAfterChecks(first,2);
-            assertNull("A verified local word fallback does not start the reciter service",serviceRequest);
-            MediaPlayer player=(MediaPlayer)field(app.audio,"player");
-            assertNotNull("The explicit fresh action opened the actual isolated-word player",player);
-            Shadows.shadowOf(player).invokePreparedListener();assertTrue("The local word sequence is playing",player.isPlaying());
-            System.out.println("FRESH_WORD_SETUP_OK actual_local_playing="+player.isPlaying()+" other_window_mic="+voice.isEnabled()+" state="+voice.state());
-            System.out.flush();
-            assertFalse("Fresh explicit word fallback must stop the other window's live microphone",voice.isEnabled());
+            // A missing offline MP3 must try the reciter even when every word is installed.
+            List<String> requested=new CopyOnWriteArrayList<>();
+            app.recitationDownloads=new RecitationDownloads(app,url->{
+                requested.add(url.getPath());throw new java.io.IOException("offline");
+            });
+            Intent serviceRequest=playAyahCommand(first,2);
+            ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+            try{
+                serviceHost.get().onStartCommand(serviceRequest,0,1);pumpFrames(60);
+                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
+                assertFalse("Explicit recitation stops the other microphone",voice.isEnabled());
+                assertFalse(requested.isEmpty());assertTrue(requested.get(0).endsWith("/ar.husary/2.mp3"));
+                assertNull("Offline failure cannot start a word sequence",field(app.audio,"player"));
+                assertTrue(Shadows.shadowOf(serviceHost.get()).isStoppedBySelf());
+            }finally{serviceHost.destroy();}
         }
     }
 
@@ -667,13 +724,15 @@ public final class DownloadUiTest {
         }
         Map<Integer,QuranAudioStore.PackMeta> catalog=(Map<Integer,QuranAudioStore.PackMeta>)field(app.wordAudio,"catalog");
         catalog.put(1,new QuranAudioStore.PackMeta(1,words.size(),staged.length(),ContentStore.hash(staged),"https://fixture.invalid/001.aqp"));
-        app.wordAudio.installDownloaded(1,staged);assertTrue(app.audio.canPlay(words));
+        app.wordAudio.installDownloaded(1,staged);assertTrue(words.stream().allMatch(app.audio::canPlay));
     }
-    private Intent playAyahAfterChecks(MainActivity activity,int ayah)throws Exception{
+    private Intent playAyahCommand(MainActivity activity,int ayah)throws Exception{
         invoke(activity,"playAyah",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:"+ayah));
-        app.audioStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(30);
-        app.recitationStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(30);
-        return Shadows.shadowOf(app).getNextStartedService();
+        Intent request=Shadows.shadowOf(app).getNextStartedService();
+        assertNotNull("Play goes straight to the recitation service",request);
+        assertEquals(RecitationService.PLAY,request.getAction());
+        assertEquals(ayah,request.getIntExtra("ayah",0));
+        return request;
     }
     private void startSavedRecitation(MainActivity activity,RecitationService service,int ayah,int startId)throws Exception{
         RecitationService.command(activity,RecitationService.PLAY,1,ayah);

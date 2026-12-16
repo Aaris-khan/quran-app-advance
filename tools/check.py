@@ -570,9 +570,11 @@ def main():
     play_start = main_activity_text.index('    private void playAyah(Ayah a){')
     play_end = main_activity_text.index('\n    private void audioControls', play_start)
     play_flow = main_activity_text[play_start:play_end]
-    assert 'recitationStatusWorker.execute' in play_flow, 'Paused reciter verification must run off the Android UI thread'
-    assert 'downloads.ayahReady(reciter,a,ayahCount)' in play_flow, 'Background playback selection must keep strong saved-reciter verification'
-    assert 'app.recitationDownloads.ayahReady(' not in play_flow, 'Play-button flow must not hash paused reciter audio synchronously'
+    assert 'commandRecitation(RecitationService.PLAY,a.surah,a.number)' in play_flow, 'Ayah Play must use the selected reciter'
+    assert all(token not in play_flow for token in ('app.wordAudio','app.audio','audioStatusWorker','content.words(','ayahReady(')), 'Play must not depend on pronunciation packs or run cache verification on the UI thread'
+    assert 'playSequence' not in word_audio_player_text and 'List<ContentStore.Word>' not in word_audio_player_text, 'A word tap must own only one pronunciation'
+    assert 'app.recitationWorker.submit' in recitation_service_text and 'app.recitationDownloads.obtain(voice,record)' in recitation_service_text, 'Recitation checks and downloads run on the service worker'
+    assert 'ayahReady(reciter,a,QuranReference.ayahCount(a.surah))' in recitation_downloads_text, 'Verify the selected reciter before reusing a saved MP3'
     assert 'private static boolean verifiedAudioFile(File audio,File digest,long expectedLength)' in recitation_downloads_text, 'Whole-ayah cache reuse needs one strong digest verifier for completed and paused recitations'
     assert 'expected.matches("[a-f0-9]{64}")&&expected.equals(ContentStore.hash(audio))' in recitation_downloads_text, 'Saved recitation reuse must verify the actual MP3 bytes, not only file length'
     ayah_ready_start = recitation_downloads_text.index('    boolean ayahReady(')
@@ -586,11 +588,8 @@ def main():
     assert 'verifiedCompletions.add(key)' in strong_ready and 'invalidCompletions.add(key)' in strong_ready, 'Strong verification must be the only source of cached whole-Surah complete/invalid state'
     assert 'return !invalidCompletions.contains(key)&&completionLengths(reciter,surah,ayahs)!=null;' in recitation_downloads_text, 'Bulk inventory may trust only the app completion marker and must honor any corruption already detected this process'
     assert 'verifiedCompletions.add(key)' not in ayah_ready and 'invalidCompletions.add(key)' in ayah_ready, 'Verifying one ayah must never promote the entire Surah and a failed ayah digest must invalidate its Surah status'
-    assert 'generation!=wordAudioPlayGeneration||app.recitationDownloads!=downloads' in play_flow, 'Async reciter verification must reject stale playback results'
-    assert 'if(!reciterOffline&&reciter.equals(currentReciter))clearReaderRecitationOfflineState(a.surah);' in play_flow, 'A failed saved-ayah digest must clear stale whole-Surah offline badges immediately'
-    assert 'for(FrameLayout play:readerPlayButtons.values())' in main_activity_text and 'refreshReaderPlaybackUi();' in main_activity_text, 'Reader corruption invalidation must clear both the badge tag and its playback accessibility description'
-    assert 'reciter.equals(verifiedReciter)' in play_flow, 'Changing reciter while verification is running must invalidate the old result'
-    assert 'wordFallbackReady&&(verifiedReciter==null||!reciter.equals(verifiedReciter))' in play_flow, 'Reciter verification should run only when it can affect word-audio fallback selection'
+    assert 'commandGeneration!=app.recitationPlaybackGeneration()' in recitation_service_text and 'if(!ownsPlayback(token))return;' in recitation_service_text, 'Stop and Mic must cancel stale reciter commands and decoder callbacks'
+    assert 'markedCompleteState(reciter,readerSurah,' in main_activity_text and 'if(!saved&&Boolean.TRUE.equals(button.getTag()))setReaderOfflineBadge(button,false);' in main_activity_text, 'A stale offline badge must clear during playback refresh'
     assert 'repeatRemaining' not in recitation_service_text and 'boolean continuous=true' not in recitation_service_text, 'Active recitation must not cache repeat/continue settings for the whole playback session'
     assert 'resetRepeat();play();' in recitation_service_text, 'A fresh Play command must start a fresh repeat cycle'
     assert 'private int generation,mediaCommandGeneration;' in recitation_service_text, 'Media-session readiness handoff needs an independent command generation'

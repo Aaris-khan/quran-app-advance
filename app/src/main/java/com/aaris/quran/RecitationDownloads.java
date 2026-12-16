@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.MediaMetadataRetriever;
 import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.RecitationAddress;
+import com.aaris.quran.core.QuranReference;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -173,9 +174,8 @@ final class RecitationDownloads {
         }catch(Exception invalid){return false;}
     }
     /**
-     * Strong per-ayah verification. This is intentionally worker-only: even a completed Surah must
-     * re-check the digest before it can win playback selection. A same-length corrupt MP3 must not
-     * suppress the verified isolated-word fallback merely because complete.json still lists its size.
+     * Verify saved reciter audio on the transfer worker, including partially downloaded Surahs.
+     * A completion marker alone cannot detect a same-length corrupt MP3.
      */
     boolean ayahReady(String reciter,Ayah ayah,int ayahs){
         if(ayah==null||ayah.number<1||ayah.number>ayahs)return false;
@@ -255,10 +255,9 @@ final class RecitationDownloads {
         try{
             checkCancelled(batchDownload);
             File target=file(reciter,a),hash=hashFile(reciter,a),directory=target.getParentFile();
-            if(target.isFile()&&hash.isFile()){
-                String expected=new String(java.nio.file.Files.readAllBytes(hash.toPath()),StandardCharsets.UTF_8).trim();
-                if(expected.equals(ContentStore.hash(target)))return target;
-            }
+            // A batch rebuilds the inventory after all ayahs are saved. Reuse valid clips
+            // without waiting for a concurrent inventory read of the previous marker.
+            if(batchDownload?verifiedAudioFile(target,hash,-1L):ayahReady(reciter,a,QuranReference.ayahCount(a.surah)))return target;
             File completion=new File(directory,"complete.json");
             synchronized(completionLockFor(completionKey(reciter,a.surah))){
                 invalidateCompletion(reciter,a.surah);

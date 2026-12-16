@@ -84,7 +84,9 @@ def main():
         'connection.setRequestProperty("Range","bytes="+existing+"-")' not in recitation or
         'connection.setRequestProperty("If-Range",state.validator)' not in recitation or
         'connection.getHeaderField("Content-Range")' not in recitation or
-        'ContentStore.hash(target)' not in recitation):
+        'ayahReady(reciter,a,QuranReference.ayahCount(a.surah))' not in recitation or
+        'verifiedAudioFile(audio,digest,expectedLength)' not in recitation or
+        'expected.equals(ContentStore.hash(audio))' not in recitation):
         fail("optional whole-ayah audio lost its pinned source, resumable HTTPS boundary or local corruption check")
 
     if not AUDIO_DOWNLOADER.is_file() or not AUDIO_STORE.is_file() or not AUDIO_PLAYER.is_file() or not AUDIO_LOCK.is_file():

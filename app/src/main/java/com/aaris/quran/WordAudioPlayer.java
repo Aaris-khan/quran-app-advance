@@ -6,14 +6,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.*;
-import java.util.*;
 
-/**
- * Single process-wide owner for exact isolated Quran word clips.
- *
- * A single word tap and an ayah fallback use the same player. Ayah playback chains the verified
- * local word clips in Quran order and holds audio focus across the whole sequence.
- */
+/** Plays one isolated clip per word tap. Only the recitation service plays ayahs. */
 final class WordAudioPlayer implements AutoCloseable {
     private final QuranAudioStore store;
     private final Context context;
@@ -23,9 +17,6 @@ final class WordAudioPlayer implements AutoCloseable {
     private final Handler main=new Handler(Looper.getMainLooper());
     private MediaPlayer player;
     private RandomAccessFile source;
-    private List<ContentStore.Word> sequence=Collections.emptyList();
-    private int sequenceIndex;
-    private Runnable sequenceComplete;
     private int generation;
     private boolean noisyReceiverRegistered;
     private final BroadcastReceiver noisy=new BroadcastReceiver(){
@@ -51,38 +42,16 @@ final class WordAudioPlayer implements AutoCloseable {
 
     boolean available(){return store!=null;}
     boolean canPlay(ContentStore.Word word){return store!=null&&store.canAddress(word);}
-    boolean canPlay(List<ContentStore.Word> words){
-        if(store==null||words==null||words.isEmpty())return false;
-        for(ContentStore.Word word:words)if(word==null||!store.canAddress(word))return false;
-        return true;
-    }
 
     synchronized boolean play(ContentStore.Word word){
         if(word==null)return false;
-        return playSequence(Collections.singletonList(word),null);
-    }
-
-    synchronized boolean playSequence(List<ContentStore.Word> words){
-        return playSequence(words,null);
-    }
-
-    synchronized boolean playSequence(List<ContentStore.Word> words,Runnable complete){
-        generation++;
+        int token=++generation;
         releaseLocked();
-        if(!canPlay(words))return false;
-        if(audio==null||audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;
-        try{registerNoisyReceiverLocked();}
-        catch(RuntimeException unavailable){abandonFocus();return false;}
-        sequence=new ArrayList<>(words);sequenceIndex=0;sequenceComplete=complete;
-        if(openCurrentLocked(generation))return true;
-        Runnable done=finishSequenceLocked();if(done!=null)main.post(done);return false;
-    }
-
-    private boolean openCurrentLocked(int token){
-        if(token!=generation||sequenceIndex<0||sequenceIndex>=sequence.size())return false;
-        QuranAudioStore.Clip clip=store.clip(sequence.get(sequenceIndex));
+        QuranAudioStore.Clip clip=store==null?null:store.clip(word);
         if(clip==null||!clip.container.isFile()||clip.offset<0||clip.length<32)return false;
+        if(audio==null||audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;
         try{
+            registerNoisyReceiverLocked();
             RandomAccessFile opened=new RandomAccessFile(clip.container,"r");
             // Take ownership before any platform operation can fail. setDataSource() and even
             // player construction can throw; the common cleanup must also close this descriptor.
@@ -93,59 +62,30 @@ final class WordAudioPlayer implements AutoCloseable {
             next.setOnPreparedListener(p->{
                 synchronized(WordAudioPlayer.this){
                     if(player!=p||generation!=token){finishResources(p,opened);return;}
-                    try{p.start();}catch(IllegalStateException invalid){failSequence(p,token);}
+                    try{p.start();}catch(IllegalStateException invalid){finishClip(p,token);}
                 }
             });
-            next.setOnCompletionListener(p->advance(p,token));
-            next.setOnErrorListener((p,what,extra)->{failSequence(p,token);return true;});
+            next.setOnCompletionListener(p->finishClip(p,token));
+            next.setOnErrorListener((p,what,extra)->{finishClip(p,token);return true;});
             next.prepareAsync();
             return true;
         }catch(IOException|RuntimeException failure){
-            releaseCurrentLocked();return false;
+            releaseLocked();return false;
         }
     }
 
-    private void advance(MediaPlayer completed,int token){
-        Runnable done=null;
-        synchronized(this){
-            if(player!=completed||generation!=token){safeRelease(completed);return;}
-            releaseCurrentLocked();sequenceIndex++;
-            if(sequenceIndex<sequence.size()){
-                if(!openCurrentLocked(token))done=finishSequenceLocked();
-            }else done=finishSequenceLocked();
-        }
-        if(done!=null)main.post(done);
-    }
-
-    private void failSequence(MediaPlayer failed,int token){
-        Runnable done=null;
-        synchronized(this){
-            // All clips in one sequence share a generation. A late error from a completed clip
-            // must not tear down the newer clip that now owns playback and audio focus.
-            if(generation!=token||player!=failed){safeRelease(failed);return;}
-            releaseCurrentLocked();
-            done=finishSequenceLocked();
-        }
-        if(done!=null)main.post(done);
+    private synchronized void finishClip(MediaPlayer completed,int token){
+        if(player!=completed||generation!=token){safeRelease(completed);return;}
+        releaseLocked();
     }
 
     synchronized void stop(){generation++;releaseLocked();}
 
-    private Runnable finishSequenceLocked(){
-        releaseCurrentLocked();
-        sequence=Collections.emptyList();sequenceIndex=0;
-        Runnable done=sequenceComplete;sequenceComplete=null;
-        unregisterNoisyReceiverLocked();abandonFocus();return done;
-    }
-
-    private void releaseCurrentLocked(){
+    private void releaseLocked(){
         MediaPlayer old=player;player=null;RandomAccessFile opened=source;source=null;
         if(old!=null){try{old.stop();}catch(IllegalStateException ignored){}safeRelease(old);}
         safeClose(opened);
-    }
-
-    private void releaseLocked(){
-        releaseCurrentLocked();sequence=Collections.emptyList();sequenceIndex=0;sequenceComplete=null;unregisterNoisyReceiverLocked();abandonFocus();
+        unregisterNoisyReceiverLocked();abandonFocus();
     }
 
     private void registerNoisyReceiverLocked(){

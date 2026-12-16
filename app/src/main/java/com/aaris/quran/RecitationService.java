@@ -126,7 +126,7 @@ public final class RecitationService extends Service {
                 });
                 next.setOnErrorListener((p,what,extra)->{if(ownsPlayback(token)&&player==p)fail("Audio could not play");return true;});
                 next.setOnCompletionListener(p->{if(!ownsPlayback(token)||player!=p||paused)return;if(++repeatCompleted<repeatPreference())play();else if(continuousPreference()&&ayah<app.content.surah(surah).count){ayah++;resetRepeat();play();}else stopRecitation();});next.prepareAsync();
-            }catch(Exception e){fail("Audio could not play");}});}catch(Exception e){main.post(()->{if(ownsPlayback(token))fail("Audio unavailable · downloaded reading remains available");});}});
+            }catch(Exception e){fail("Audio could not play");}});}catch(Exception e){main.post(()->{if(ownsPlayback(token))fail("Recitation unavailable. Check your connection or download the reciter’s audio.");});}});
         }catch(RejectedExecutionException rejected){
             buffering=false;
             fail("Audio could not start");
