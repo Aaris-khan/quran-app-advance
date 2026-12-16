@@ -54,6 +54,7 @@ import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowSpeechRecognizer;
 import org.robolectric.shadows.ShadowMediaPlayer;
 
@@ -482,6 +483,10 @@ public final class VoiceDispatchTest {
     }
 
     @Test public void successiveSpokenReferencesStartFreshButSplitReferencesStillJoin() throws Exception {
+        // Only pump() should advance the provider clock. Automatic frames from a pending
+        // search can otherwise turn a 300 ms interval into a five-second speech pause.
+        ShadowChoreographer.setPaused(true);
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
@@ -507,8 +512,11 @@ public final class VoiceDispatchTest {
             assertEquals("112:1",query.getText().toString());
             assertTrue((Boolean)field(activity,"searching"));
             assertSame("A reference boundary must not rebind the provider",engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            String digits="";
             for(String digit:new String[]{"5","5","6"}){
                 pump(300);provider.triggerOnResults(speech(digit));pump(0);
+                digits=digits.isEmpty()?digit:digits+" "+digit;
+                assertEquals("Keep each spoken digit as it arrives",digits,query.getText().toString());
             }
             assertEquals("A split Hadith number must keep its individual digits","5 5 6",query.getText().toString());
         }
@@ -583,12 +591,12 @@ public final class VoiceDispatchTest {
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
             View clear=findDescription((View)field(activity,"root"),"Clear search");assertNotNull(clear);
-            assertEquals(View.INVISIBLE,clear.getVisibility());
+            assertEquals("Empty input gives the editor the full width",View.GONE,clear.getVisibility());
             Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnPartialResults(speech("2:255"));pump(0);
             assertEquals(View.VISIBLE,clear.getVisibility());
             assertTrue(clear.performClick());pump(400);
             assertEquals("",((EditText)field(activity,"searchField")).getText().toString());
-            assertEquals(View.INVISIBLE,clear.getVisibility());
+            assertEquals("Clearing restores the editor width",View.GONE,clear.getVisibility());
             assertFalse(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
             assertTrue(((List<?>)field(activity,"quranHits")).isEmpty());
         }
