@@ -1,0 +1,36 @@
+name: Exercise signed Aaris Audio Test on Android 15
+on:
+  push:
+    branches: [build/audio-test-054-84cb6760]
+    paths:
+      - .github/workflows/audio-054-android.yml
+      - .github/audio-check/**
+permissions:
+  contents: read
+  actions: read
+env:
+  APP_COMMIT: 84cb6760c78fd951fbdc9d59ce1ba4f74eb849aa
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/audio-check
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Aaris-Audio-Test-0.5.4-84cb6760
+          path: deliverables
+          run-id: 49706112240
+          github-token: ${{ github.token }}
+      - name: Exercise the word download and ayah playback on an Android 15 emulator
+        run: bash .github/audio-check/device.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: Android-15-audio-84cb6760
+          path: screenshots/
+          if-no-files-found: warn
+          retention-days: 14
