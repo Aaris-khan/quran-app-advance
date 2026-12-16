@@ -270,6 +270,10 @@ public final class QuranApp extends Application {
             return current;
         }
     }
+    SearchEngine readyRecitationIndex(){
+        SearchEngine full=search;
+        return full!=null?full:recitationSearch;
+    }
     SearchEngine recitationSearchIndex(){
         SearchEngine complete=search;if(complete!=null)return complete;
         SearchEngine current=recitationSearch;if(current!=null)return current;

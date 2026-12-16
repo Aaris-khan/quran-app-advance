@@ -188,10 +188,18 @@ the new words to change direction. If both neighboring ayahs start alike,
 keep reciting until the wording differs. When the speech service sends
 several words together, scrolling uses the number of words advanced.
 
-Reader updates can enter matching after 45 ms of stable partial text.
-Recognition time depends on the Android speech service, the device and the
-available language model. The reader highlights words from the installed Quran
-and keeps spelling suggestions separate from recitation tracking.
+Each changed reader partial is ready to match on the next main-loop turn.
+A busy matcher keeps the latest provisional text and up to three completed
+endpoints. The sliding window includes the current ayah, up to three earlier
+ayahs and ten ahead. Recognition time depends on the device, installed model
+and the partial results supplied by the Android speech service.
+
+In Quran search, try `الحمد لله rabbil alameen`, `कुल हुवल्लाह अहद` or
+`قل اعوذ birabbil falaq`. The app compares sound and context while keeping
+the original text and the spoken or typed query available for review.
+
+See the [recitation and search audit](docs/RECITATION_SEARCH_2026_12_16.md)
+for the benchmark, test inputs, audio replay and phone checks.
 
 ## Offline checks
 

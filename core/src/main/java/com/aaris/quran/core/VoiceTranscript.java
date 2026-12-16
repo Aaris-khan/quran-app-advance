@@ -89,6 +89,15 @@ public final class VoiceTranscript {
 
     /** Null means an empty, duplicate, finalized, or stale callback caused no change. */
     public Update accept(long utteranceId, List<String> alternatives, boolean isFinal, long now) {
+        return accept(utteranceId, alternatives, isFinal, now, false);
+    }
+
+    /** Reader callbacks preserve endpoint evidence, without planning multilingual retrieval. */
+    public Update acceptReader(long utteranceId, List<String> alternatives, boolean isFinal, long now) {
+        return accept(utteranceId, alternatives, isFinal, now, true);
+    }
+
+    private Update accept(long utteranceId, List<String> alternatives, boolean isFinal, long now, boolean reader) {
         if (utteranceId < 0 || utteranceId < observedId || utteranceId <= discardedThroughId) return null;
         observedId = utteranceId;
         if (alternatives == null || utteranceId == currentId && finalized) return null;
@@ -128,7 +137,7 @@ public final class VoiceTranscript {
         ArrayList<String> utterances = new ArrayList<>(clean);
         // Re-evaluate on each revision. A provider may change an unrelated partial
         // to the last part of a spoken number, or correct it in the other direction.
-        boolean fresh = completedSearchReference != null
+        boolean fresh = !reader && completedSearchReference != null
                 && (primaryTruncated || !continuesReference(utterances.get(0)));
         List<String> prior = fresh ? Collections.emptyList() : prefix;
         LinkedHashSet<String> primaryQueries = new LinkedHashSet<>();
@@ -144,9 +153,12 @@ public final class VoiceTranscript {
         boolean contextTruncated = prefixTruncated || primaryTruncated
                 || !primaryHistory.equals(boundedTail(primaryHistory, SEARCH_TOKENS, SEARCH_CHARS));
         String display = join(boundedTail(best, DISPLAY_TOKENS, DISPLAY_CHARS));
-        List<List<String>> beam = extendBeam(fresh ? Collections.emptyList() : prefixAlternatives, utterances);
-        ArrayList<String> retrieval = new ArrayList<>();
-        ArrayList<String> searchQueries = new ArrayList<>();
+        // Search combines alternatives from multiple endpoints. Following
+        // uses only the actual preceding primary and current alternatives.
+        List<List<String>> beam = reader ? new ArrayList<>()
+                : extendBeam(fresh ? Collections.emptyList() : prefixAlternatives, utterances);
+        ArrayList<String> retrieval = reader ? new ArrayList<>(primaryQueries) : new ArrayList<>();
+        ArrayList<String> searchQueries = reader ? retrieval : new ArrayList<>();
         for (List<String> context : beam) {
             String tail = join(boundedTail(context, SEARCH_TOKENS, SEARCH_CHARS));
             if (!retrieval.contains(tail)) retrieval.add(tail);
