@@ -326,6 +326,14 @@ public final class VoiceFollowTracker {
                 return true;
             }
         }
+        // A provider's alternative may repeat the old ending verbatim. Its
+        // rolling context must not outvote a distinctive PRIMARY opening.
+        // This shortcut needs the actual, unchanged accepted prefix, even
+        // when the rolling ten-word display has already moved past it.
+        if (localOnly && ordinal >= 0 && active != null && fresh != null
+                && fresh.size() >= 3 && fresh.size() <= 10 && extension.isEmpty()) {
+            if (adjacentOpening(out, nearby, active, fresh, ordinal)) return true;
+        }
         boolean interrupted = false;
         if (atEnd && fresh != null && fresh.size() == 1 && !queries.isEmpty()) {
             // The first word of the next verse can occur near the end of the
@@ -446,6 +454,60 @@ public final class VoiceFollowTracker {
             return true;
         }
         return anchored;
+    }
+
+    /**
+     * Recover from one or two lost words at an ayah break. Only a unique,
+     * contiguous primary run in the immediate successor can override stale
+     * alternatives. Never certify a gap, a clipped qualifier or a repeat.
+     */
+    private boolean adjacentOpening(Map<String, Candidate> out, List<Ayah> nearby, Prepared current, List<String> fresh, int ordinal) {
+        int next = tokenAfter(current, lastAcceptedEnd);
+        if (next < 1 || current.keys.length - next > 2) return false;
+        for (int i = next - 1; i < current.keys.length; i++) {
+            if (VoiceTranscript.preserveBoundaryWord(current.keys[i])
+                    || WordSpacing.possibleJoinedNegative(current.keys[i])) return false;
+        }
+        for (Ayah ayah : nearby) {
+            if (ayah.ordinal != ordinal + 1) continue;
+            Prepared successor = prepare(ayah);
+            for (int skip = 0; skip <= Math.min(1, fresh.size() - 3); skip++) {
+                if (skip > 0 && (!Arabic.hasArabic(fresh.get(0))
+                        || VoiceTranscript.preserveBoundaryWord(fresh.get(0))
+                        || WordSpacing.possibleJoinedNegative(fresh.get(0)))) return false;
+                List<String> opening = fresh.subList(skip, fresh.size());
+                if (!agreesAt(successor, 0, opening)) continue;
+                // A common opening may occur in the current ayah or twice
+                // in the successor. When the last word was lost, hold the
+                // current highlight for another word instead of rewinding.
+                if (next < current.keys.length && opening.size() <= 5) {
+                    if (literalRun(current, opening) != null) return true;
+                    for (int i = 1; i + opening.size() <= successor.keys.length; i++)
+                        if (agreesAt(successor, i, opening)) return true;
+                }
+                if (String.join("", opening).length() < (skip == 0 ? 8 : 10)) return false;
+                Match match = literalRun(successor, opening);
+                if (match == null || match.exact < 3) return false;
+                for (Ayah other : nearby) {
+                    Prepared source = prepare(other);
+                    for (int i = other.ordinal == ayah.ordinal ? 1 : 0; i + opening.size() <= source.keys.length; i++)
+                        if (agreesAt(source, i, opening)) {
+                            // Even a partial repeat can cause a spurious
+                            // backwards jump after a noisy first word.
+                            return skip > 0 && next < current.keys.length && opening.size() <= 5
+                                    && literalRun(current, opening.subList(1, opening.size())) != null;
+                        }
+                }
+                // The optional intrusion contributes neither a match nor
+                // completion evidence. Retain the full query's denominator.
+                if (skip > 0) match = new Match(successor.source, 0, opening.size()-1,
+                        opening.size(), match.exact, fresh.size(), Math.min(6, opening.size()), true, fresh.size());
+                out.put(ayah.id, new Candidate(ayah, match));
+                return true;
+            }
+            break;
+        }
+        return false;
     }
 
     private Candidate nextOpening(List<Ayah> nearby, List<String> fresh, int ordinal) {

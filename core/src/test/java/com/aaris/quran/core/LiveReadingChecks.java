@@ -42,6 +42,8 @@ public final class LiveReadingChecks {
 
     public static int run() {
         checks = 0;
+        droppedBoundary();
+        rapidCardMotion();
         bidirectionalReading();
         slowAndAmbiguousReading();
         continuedReading();
@@ -55,6 +57,50 @@ public final class LiveReadingChecks {
         dispatchAndPace();
         rapidSpeech();
         return checks;
+    }
+
+    private static void droppedBoundary() {
+        for (boolean intrusion : new boolean[]{false,true}) {
+            Reader reader = new Reader(OPENING);
+            reader.hear(1,0,true,"بسم الله الرحمن");
+            VoiceFollowTracker.Candidate step = reader.hear(2,400,false,
+                    (intrusion ? "ضجيج " : "")+"الحمد لله رب","الله الرحمن الرحيم");
+            check(step != null && reader.current == SECOND && step.match.activeWordIndex == 2,
+                    "The new primary opening survives a missing prior word and a stale provider alternative");
+            check(step.match.matched == 3 && step.match.queryTokens == (intrusion ? 4 : 3),
+                    "An intrusion never counts as read");
+        }
+        Ayah a = new Ayah(59,22,"هو الله الذي لا اله الا هو عالم الغيب والشهادة هو الرحمن الرحيم","fixture",0);
+        Ayah b = new Ayah(59,23,"هو الله الذي لا اله الا هو الملك القدوس السلام المؤمن","excerpt",1);
+        Reader repeated = new Reader(a,Arrays.asList(a,b));
+        repeated.hear(1,0,true,"هو عالم الغيب والشهادة هو الرحمن");
+        check(repeated.hear(2,400,false,"هو الله الذي") == null && repeated.current == a,
+                "An ambiguous restart at a shared opening cannot rewind the reader");
+        check(repeated.hear(2,950,false,"هو الله الذي لا اله الا هو الملك") != null && repeated.current == b,
+                "The first distinguishing word releases a held position");
+    }
+
+    private static void rapidCardMotion() {
+        for (int hz : new int[]{30,60,120}) {
+            VoiceGlideMotion motion = new VoiceGlideMotion(1);
+            int target = 0, y = 0, lag = 0, biggest = 0;
+            for (int frame = 0; frame < hz*10; frame++) {
+                long now = frame*1000L/hz;
+                if (frame % (hz/2) == 0) {
+                    if (frame > 0) target += frame % (hz*2) == 0 ? 120 : 205;
+                    motion.onTarget(now,false,1);
+                    motion.onLine(now,target,false);
+                }
+                int step = motion.step(target-y,1./hz);
+                biggest = Math.max(biggest,step);
+                y += step;
+                lag = Math.max(lag,target-y);
+            }
+            check(lag < 250 && biggest <= 600/hz && y <= target,
+                    "Glide stays within one card plus margin at "+hz+" Hz, lag "+lag+", step "+biggest);
+            for (int frame = 0; frame < 3*hz; frame++) y += motion.step(target-y,1./hz);
+            check(motion.isSettled(target-y) && y <= target && motion.step(target-y,1./hz)==0,"A pause must settle without prediction");
+        }
     }
 
     private static void sharedOpenings() {

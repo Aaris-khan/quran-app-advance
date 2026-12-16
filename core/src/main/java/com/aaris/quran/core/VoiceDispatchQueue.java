@@ -148,6 +148,13 @@ public final class VoiceDispatchQueue {
         return true;
     }
 
+    /** A changed search final can preempt its provisional retrieval only. */
+    public boolean supersedesPartial(long ticketId) {
+        return isActive(ticketId) && active.key.startsWith("S") && !active.update.isFinal
+                && pending != null && pending.isFinal && pendingKey.startsWith("S")
+                && pending.utteranceId == active.update.utteranceId && !active.key.equals(pendingKey);
+    }
+
     public boolean isActive(long ticketId) { return active != null && active.id == ticketId; }
     /** Useful for UI provenance; completion must still be reported even when newer text exists. */
     public boolean isLatest(long ticketId) { return isActive(ticketId) && active.key.equals(latestKey); }

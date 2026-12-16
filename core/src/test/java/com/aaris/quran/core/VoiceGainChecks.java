@@ -127,6 +127,34 @@ public final class VoiceGainChecks {
         relaxed.process(input);
         check(rms(java.util.Arrays.copyOfRange(input,100,input.length))>3*before,
                 "Consonant below the old noise floor remains audible after the gain ramp");
+        spectralContrast();
         return checks;
+    }
+
+    private static void spectralContrast() {
+        SpeechNoiseReducer reducer = new SpeechNoiseReducer();
+        java.util.Random rng = new java.util.Random(931);
+        for (int n = 0; n < 32; n++) {
+            short[] hiss = new short[VoiceGain.FRAME_SAMPLES];
+            for (int i = 0; i < hiss.length; i++) hiss[i]=(short)Math.round(9*rng.nextGaussian());
+            short[] original = hiss.clone();
+            reducer.process(hiss,true,rms(hiss));
+            check(java.util.Arrays.equals(hiss,original),"Learning must preserve the incoming block");
+        }
+        double before = 0, after = 0;
+        for (int n = 0; n < 48; n++) {
+            short[] clean = tone(18,n*VoiceGain.FRAME_SAMPLES);
+            short[] mixed = clean.clone();
+            for (int i = 0; i < mixed.length; i++) {
+                mixed[i] += (short)Math.round(9*rng.nextGaussian());
+                before += Math.pow(mixed[i]-clean[i],2);
+            }
+            short[] cold = mixed.clone();
+            new SpeechNoiseReducer().process(cold,false,rms(cold));
+            check(java.util.Arrays.equals(cold,mixed),"A new request has no previous background estimate");
+            reducer.process(mixed,false,rms(mixed));
+            for (int i = 0; i < mixed.length; i++) after += Math.pow(mixed[i]-clean[i],2);
+        }
+        check(after < .45*before,"Steady hiss energy around a weak tone, residual "+after/before);
     }
 }

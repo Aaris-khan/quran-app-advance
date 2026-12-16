@@ -50,7 +50,12 @@ public final class SmartQuranRuntimeChecks {
                 {"सबर और नमाज","2:45"},{"صبْر اور نماز","2:45"},
                 {"सब्र नमाज","2:45"},{"sabrr aur namaz","2:45"},
                 {"لکم دینکم ولی دین","109:6"},{"lakum deenukum waliya deen","109:6"},
-                {"تبت يدا لهب وتب","111:1"},{"ان الانسان خسر","103:2"}
+                {"تبت يدا لهب وتب","111:1"},{"ان الانسان خسر","103:2"},
+                {"इन्न मअल उसरि युसरा","94:6"},{"lakumdeenukumwaliyadeen","109:6"},
+                {"فباي الاء rabbikuma tukazziban","55:13"},{"الله نر السماو","24:35"},
+                {"دلوں کو سکون ملتا ہے اللہ کے ذکر سے","13:28"},{"رب زدنی علما والی آیت بتائیں","20:114"},
+                {"قل اعوذ बि रब्बिल फलक","113:1"},{"ina anzalnahu fi laylatil qadr","97:1"},
+                {"फबिअय्यि आलाइ रब्बिकुमा तुकज्जिबान","55:13"},{"سبحانك اني كنت","21:87"}
             };
             for(int i=0;i<difficult.length;i++){
                 String text=difficult[i][0],id="Q:"+difficult[i][1];
@@ -66,6 +71,23 @@ public final class SmartQuranRuntimeChecks {
                 if(hit.match().pronunciation)check(!hit.match().phrase&&hit.match().exact==0
                         &&!hit.reference(),"Inferred sounds cannot prove a quotation");
             }
+            List<String> late = Arrays.asList("قل اعوذ بحفظ الفلق","قل اعوذ بمثل الفلق",
+                    "قل اعوذ بحال الفلق","قل اعوذ برب الفلق");
+            List<FederatedSearch.Entry> rescued = FederatedSearch.merge(
+                    FederatedSearch.quran(content,()->engine,late,UnifiedQuery.QURAN,true,null),null);
+            check(!rescued.isEmpty() && rescued.get(0).id.equals("Q:113:1") && rescued.get(0).hypothesis==3
+                    && rescued.get(0).query.equals(late.get(3)) && !rescued.get(0).reference(),
+                    "A unique, one-word provider correction keeps its actual origin");
+            for (String different : List.of("قل اعوذ برب الناس","قل اعوذ لا الفلق","اهدنا الصراط المستقيم")) {
+                List<String> alternatives = new ArrayList<>(late);
+                alternatives.set(3,different);
+                FederatedSearch.QuranLane rejected = FederatedSearch.quran(content,()->engine,alternatives,
+                        UnifiedQuery.QURAN,true,null);
+                check(rejected.entries.values().stream().noneMatch(hit->hit.hypothesis==3),
+                        "A reserve cannot change polarity or substitute an unrelated passage");
+            }
+            check(engine.exactSpeechAyah("فباي الاء ربكما تكذبان") == null,
+                    "A repeated refrain does not uniquely identify a coordinate");
             for(String noise:Arrays.asList("الرحمن الرحيم xyzabc qzxw","الله في blahzz qqq","قل هو الله qwerty asdfgh"))
                 check(engine.search(noise,10).results.isEmpty(),"Incidental overlap surfaced for "+noise);
             System.out.println("Full-corpus difficult queries at rank one: "+difficult.length+"/"+difficult.length);

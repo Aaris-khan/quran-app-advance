@@ -49,6 +49,7 @@ import org.robolectric.shadows.ShadowSpeechRecognizerImpl;
 public final class VoiceRecoveryTest {
     private static final long TEN_MINUTES = 600_000;
     private Application app;
+    private boolean reader;
     private PersistentVoiceController voice;
     private final List<VoiceTranscript.Update> updates = new ArrayList<>();
 
@@ -58,6 +59,7 @@ public final class VoiceRecoveryTest {
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         voice = new PersistentVoiceController(app, new PersistentVoiceController.Listener() {
             @Override public void onStateChanged(PersistentVoiceController.State state, String detail) { }
+            @Override public boolean followingReader() { return reader; }
             @Override public void onTranscript(VoiceTranscript.Update update) { updates.add(update); }
         });
     }
@@ -1091,6 +1093,7 @@ public final class VoiceRecoveryTest {
         voice.close();
         voice = new PersistentVoiceController(app,new PersistentVoiceController.Listener(){
             @Override public void onStateChanged(PersistentVoiceController.State state,String detail) { }
+            @Override public boolean followingReader() { return reader; }
             @Override public void onTranscript(VoiceTranscript.Update update) { updates.add(update); }
             @Override public void onLevel(float value) { boostLevels.add(value); }
         },factory);
@@ -1394,6 +1397,146 @@ public final class VoiceRecoveryTest {
         assertTrue(voice.softVoiceUnavailable());assertTrue(voice.isOnDevice());
         assertFalse(voice.usingSoftVoice());assertEquals(1,input.closes);
         assertNotSame(engine,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+    }
+
+    @Test public void oneBackpressuredFrameCanRetryButABrokenPipeCannotLoop() throws Exception {
+        final class FakePipe extends java.io.OutputStream {
+            int attempts, busy, written;
+            int errno = android.system.OsConstants.EAGAIN;
+            @Override public void write(int value) { fail("Each frame must be written atomically"); }
+            @Override public void write(byte[] frame) throws java.io.IOException {
+                if (++attempts <= busy)
+                    throw new java.io.IOException(new android.system.ErrnoException("write",errno));
+                written += frame.length;
+            }
+        }
+        byte[] frame = new byte[640];
+        FakePipe pipe = new FakePipe();
+        pipe.busy = 2;
+        SoftVoiceInput.writeFrame(pipe,frame);
+        assertEquals(3,pipe.attempts);
+        assertEquals(640,pipe.written);
+        pipe.attempts = 0;
+        pipe.busy = 100;
+        assertThrows(java.io.IOException.class,()->SoftVoiceInput.writeFrame(pipe,frame));
+        assertEquals(5,pipe.attempts);
+        pipe.attempts = 0;
+        pipe.errno = android.system.OsConstants.EPIPE;
+        assertThrows(java.io.IOException.class,()->SoftVoiceInput.writeFrame(pipe,frame));
+        assertEquals(1,pipe.attempts);
+        assertEquals(640,pipe.written);
+    }
+
+    @Test public void optionalDiscoveryCannotSwallowTheFirstTwoSecondsOfSpeech() throws Exception {
+        voice.start("ar",false,false);
+        pump(0);
+        SpeechRecognizer engine = ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNull(Shadows.shadowOf(engine).getLastRecognizerIntent());
+        pump(460);
+        Intent intent = Shadows.shadowOf(engine).getLastRecognizerIntent();
+        assertNotNull(intent);
+        assertFalse(intent.hasExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION));
+        listener(engine).onPartialResults(words("ربنا آتنا"));
+        Shadows.shadowOf(engine).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(List.of("hi-IN")).build());
+        pump(100);
+        assertEquals(PersistentVoiceController.State.HEARING,voice.state());
+        assertEquals("ربنا آتنا",updates.get(0).displayText);
+    }
+
+    @Test public void autoSearchUsesAvailableRegionalModelsWithoutSendingAudioElsewhere() throws Exception {
+        voice.start("ar",false,true);
+        pump(0);
+        SpeechRecognizer engine = ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        Shadows.shadowOf(engine).triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(List.of("ur-PK","hi-IN","en-IN")).build());
+        pump(0);
+        Intent intent = Shadows.shadowOf(engine).getLastRecognizerIntent();
+        assertEquals("hi-IN",intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+        assertEquals(List.of("ur-PK","hi-IN","en-IN"),
+                intent.getStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES));
+        assertTrue(voice.isOnDevice());
+        listener(engine).onResults(words("सूरह बकरा آیت ۲۵۵"));
+        assertEquals("सूरह बकरा آیت ۲۵۵",updates.get(0).displayText);
+    }
+
+    @Test public void changingAlternativesDoNotKeepAFrozenPrimaryAlive() throws Exception {
+        SpeechRecognizer engine = start(true);
+        RecognitionListener events = listener(engine);
+        AtomicInteger stops = countStopListening(engine);
+        events.onPartialResults(words("الحمد"));
+        pump(400);
+        events.onPartialResults(words("الحمد لله"));
+        for (int i=0;i<11;i++) {
+            pump(1000);
+            events.onPartialResults(words("الحمد لله","بديل "+i));
+        }
+        assertEquals(0,stops.get());
+        pump(1000);
+        assertEquals(1,stops.get());
+        assertEquals(PersistentVoiceController.State.PROCESSING,voice.state());
+        pump(3500);
+        assertTrue(Shadows.shadowOf(engine).isDestroyed());
+        events.onResults(words("obsolete endpoint"));
+        assertFalse(updates.get(updates.size()-1).displayText.contains("obsolete"));
+    }
+
+    @Test public void continuousReaderKeepsOnePipeAcrossEndpointsAndClosesOnStop() throws Exception {
+        reader = true;
+        TestInput input = new TestInput();
+        withInput(()->input);
+        SpeechRecognizer engine = start(true);
+        Intent request = Shadows.shadowOf(engine).getLastRecognizerIntent();
+        assertEquals(RecognizerIntent.EXTRA_AUDIO_SOURCE,request.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION));
+        RecognitionListener events = listener(engine);
+        events.onEndOfSpeech();
+        pump(230);
+        events.onSegmentResults(words("الحمد لله رب العالمين"));
+        pump(1000);
+        events.onSegmentResults(words("الرحمن الرحيم"));
+        assertEquals(0,input.closes);
+        assertEquals(1,input.starts);
+        assertEquals(2,updates.size());
+        assertNotEquals(updates.get(0).utteranceId,updates.get(1).utteranceId);
+        events.onEndOfSpeech();
+        voice.stop();
+        assertEquals(1,input.closes);
+        pump(16000);
+        assertEquals(1,input.closes);
+        assertFalse(voice.isEnabled());
+    }
+
+    @Test public void duplicateReaderEndpointCannotKeepExternalAudioOpen() throws Exception {
+        reader = true;
+        TestInput input = new TestInput();
+        withInput(()->input);
+        RecognitionListener events = listener(start(true));
+        events.onEndOfSpeech();
+        pump(400);
+        events.onEndOfSpeech();
+        pump(151);
+        assertEquals(1,input.closes);
+        events.onSegmentResults(words("رب العالمين"));
+        assertFalse(voice.usingSoftVoice());
+        assertEquals(PersistentVoiceController.State.PROCESSING,voice.state());
+    }
+
+    @Test public void rejectedReaderSegmentationFallsBackWithoutLosingBoostOrLanguage() throws Exception {
+        reader = true;
+        TestInput input = new TestInput();
+        withInput(()->input);
+        SpeechRecognizer engine = start(true);
+        listener(engine).onError(SpeechRecognizer.ERROR_CLIENT);
+        pump(500);
+        SpeechRecognizer replacement = ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNotSame(engine,replacement);
+        Intent request = Shadows.shadowOf(replacement).getLastRecognizerIntent();
+        assertFalse(request.hasExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION));
+        assertTrue(request.getBooleanExtra("test.input",false));
+        assertEquals(2,input.starts);
+        assertEquals(1,input.closes);
+        assertEquals("ar",request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+        assertTrue(voice.isOnDevice());
     }
 
     private SpeechRecognizer start(boolean ready) {

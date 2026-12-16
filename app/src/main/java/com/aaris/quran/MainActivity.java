@@ -2954,6 +2954,23 @@ public final class MainActivity extends Activity {
                 // local proof in order, including buffered finalized endpoints.
                 if(pending&&voiceFollowMode&&voiceHadithRecord==null&&voiceFollowCancellation!=null)
                     voiceFollowCancellation.cancel();
+                // A changed final supersedes a slow provisional query. Keep
+                // the shared index alive and fence any already posted renders.
+                if (pending && !voiceFollowMode && update.isFinal
+                        && voiceDispatchQueue.supersedesPartial(voiceSearchTicket)) {
+                    long owner = voiceSearchTicket;
+                    // An unchanged last partial can share useful work for
+                    // a short grace period. Corrections need no extra wait.
+                    // Dispatch through the normal field refresh, which owns
+                    // both generation advancement and worker cancellation.
+                    ui.postDelayed(() -> {
+                        if (resumed && voiceEnabled() && !voiceFollowMode && searching
+                                && voiceSearchTicket == owner && voiceDispatchQueue.supersedesPartial(owner)) {
+                            voiceSearchTicket = 0;
+                            completeVoiceDispatch(owner, false);
+                        }
+                    }, update.retrievalChanged ? 0 : 500);
+                }
                 scheduleVoiceDispatch();
             }
             public void onLevel(float level){if(voiceDock!=null)voiceDock.level(level);if(hadithVoiceDock!=null)hadithVoiceDock.level(level);}
@@ -3053,15 +3070,15 @@ public final class MainActivity extends Activity {
             detail=(following?"Following reading":"Listening for search")+" · "+(automatic?"Auto":voiceLanguage)+" · stays on until stopped";
         if(searching&&voiceSearchLanguage!=null){
             SharedPreferences preferences=getSharedPreferences("voice_session",0);
-            String tag=enabled?voiceLanguage:searchVoiceLanguage(preferences);
+            String tag=enabled?voiceController.activeLanguage():searchVoiceLanguage(preferences);
             String language=Locale.forLanguageTag(tag).getDisplayLanguage(Locale.getDefault());
             boolean showAuto=enabled?automatic:preferences.getBoolean("auto_language",false);
             String label="Voice · "+(showAuto?"Auto":language)+" ▾";
-            if(!TextUtils.equals(voiceSearchLanguage.getText(),label)){
-                voiceSearchLanguage.setText(label);
-                String choice=showAuto?"Automatic when supported, "+language+" fallback":language;
-                voiceSearchLanguage.setContentDescription("Choose voice search language and start microphone. "+choice);
-            }
+            if(!TextUtils.equals(voiceSearchLanguage.getText(),label))voiceSearchLanguage.setText(label);
+            String choice=showAuto?"Automatic when supported, "+language+" fallback":language;
+            String desc="Choose voice search language and start microphone. "+choice;
+            if(!TextUtils.equals(voiceSearchLanguage.getContentDescription(),desc))
+                voiceSearchLanguage.setContentDescription(desc);
         }
         if(voiceDock!=null){voiceDock.setHighContrast(highContrast);voiceDock.update(enabled,following,voiceState,detail);voiceDock.setVisibility(content==null?View.GONE:View.VISIBLE);}
         if(hadithVoiceDock!=null){hadithVoiceDock.setHighContrast(highContrast);hadithVoiceDock.update(enabled,following,voiceState,detail);}

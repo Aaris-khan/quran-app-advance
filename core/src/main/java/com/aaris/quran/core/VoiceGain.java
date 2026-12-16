@@ -8,6 +8,7 @@ public final class VoiceGain {
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
     private int voiceHold;
+    private final SpeechNoiseReducer noiseReducer = new SpeechNoiseReducer();
 
     /** Remove low-frequency rumble, lift soft speech smoothly and limit peaks before conversion. */
     public void process(short[] frame) {
@@ -54,6 +55,14 @@ public final class VoiceGain {
         // Bypass it immediately on voice onset. No silence or look-ahead gate.
         if (!voiced && voiceHold == 0 && contrast < 1.25)
             target *= .74 + .26 * Math.max(0, (contrast - .95) / .30);
+        // Learn background only outside a syllable. Reduce noise in the
+        // boosted signal, before the final peak measurement and gain ramp.
+        if (peak < 6000 && rms <= 600) {
+            boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
+            noiseReducer.process(frame, learn, rms);
+            if (!learn)
+                for (short sample : frame) peak = Math.max(peak, Math.abs((int)sample));
+        }
         double ceiling = PEAK_LIMIT / Math.max(1, peak);
         double start = Math.min(gain, ceiling);
         double response = target < gain ? .75 : voiced ? .82 : .35;

@@ -26,7 +26,7 @@ public final class MeaningSearch {
         "खोजो","खोजिए","खोजें","ढूंढो","ढूँढो","ढूंढिए","ढूँढिए","दिखाओ","दिखाइए","दिखाएं",
         "बताओ","बताइए","बताएं","बताये","खोजना","तलाश","ढूँढ़ो","ढूंढ़ो",
         "search","find","show","tell","batao","bataiye","dikhao","dikhaiye","khojo","dhundo","dhoondo",
-        "ابحث","اعرض","ارني"
+        "ابحث","اعرض","ارني","دكھائيں","دكھاؤ","بتائيں","بتاؤ","ڈھونڈو","تلاش"
     ));
     private static final Set<String> REQUEST_SOURCES=new HashSet<>(Arrays.asList(
         "आयत","आयतें","आयतों","हदीस","हदीसें","हदीसों","कुरान","क़ुरआन","क़ुरान",
@@ -35,8 +35,20 @@ public final class MeaningSearch {
     ));
     private static final Set<String> REQUEST_LINKS=new HashSet<>(Arrays.asList(
         "वाली","वाला","वाले","जिसमें","जिसमे","जिसकी","जिसका","जिसके","जिस","किसमें","किसमे","संबंधित",
-        "wali","wala","wale","jisme","jismein","related","about","regarding","containing"
+        "wali","wala","wale","jisme","jismein","related","about","regarding","containing",
+        "والي","والے","جسميں","جس","متعلق"
     ));
+    // These tokens are search grammar only in a clearly Urdu sentence.
+    // Avoid deleting short Arabic source words with an overlapping spelling.
+    private static final Set<String> URDU_FILLER = new HashSet<>(Arrays.asList(
+            "كے","كي","كا","كو","سے","ميں","پر","ہے","ہيں","اور","ہوتا","ہوتي","ملتا","ملتي","مجھے"));
+    static boolean urduContext(List<String> tokens) {
+        int count = 0;
+        for (String token : tokens)
+            if (URDU_FILLER.contains(token) && ++count >= 2) return true;
+        return false;
+    }
+
     private static final Set<String> REQUEST_LOCATIVES=new HashSet<>(Arrays.asList("में","mein","me","in","on","عن"));
     static {
         Map<String,LinkedHashSet<String>> map=new HashMap<>();
@@ -112,7 +124,9 @@ public final class MeaningSearch {
         group(map,"पक्षी","पक्षियों","परिंदे","parinde","bird","birds","طير","الطير","طيرا","طائر");
         group(map,"आकाश","आसमान","aasman","asman","sky","سماء","السماء");
 
-        group(map,"सुकून","शांति","इत्मीनान","sukoon","sukun","tranquility","طمأنينة","اطمينان","تطمئن");
+        group(map,"बोझ","भार","bojh","burden","بوجھ");
+        group(map,"जान","प्राणी","आत्मा","jaan","soul","جان");
+        group(map,"सुकून","शांति","इत्मीनान","sukoon","sukun","سکون","تسلی","tranquility","طمأنينة","اطمينان","تطمئن");
         group(map,"ज़िक्र","जिक्र","zikr","dhikr","remembrance","ذكر","الذكر","بذكر");
         group(map,"यतीम","यतीमों","अनाथ","yateem","yatim","orphan","orphans","يتيم","اليتيم","اليتامي");
         group(map,"शुक्र","शुक्रिया","कृतज्ञता","shukr","shukar","gratitude","grateful","شكر","شكرتم");
@@ -120,7 +134,7 @@ public final class MeaningSearch {
         group(map,"तौबा","तौबाह","tauba","tawba","tawbah","repentance","repent","توبة","توبوا");
         group(map,"वादा","वचन","वायदा","waada","wada","promise","وعد","الوعد");
         group(map,"ब्याज","सूद","sood","riba","usury","ربا","الربا");
-        group(map,"दिल","दिलों","हृदय","dil","heart","hearts","قلب","قلوب","القلوب");
+        group(map,"दिल","दिलों","हृदय","dil","دل","دلوں","heart","hearts","قلب","قلوب","القلوب");
         group(map,"रिज़्क़","रिज़्क","रिज्क","रोज़ी","rizq","rizk","sustenance","provision","رزق","الرزق");
 
         Map<String,List<String>> frozen=new HashMap<>();
@@ -234,6 +248,7 @@ public final class MeaningSearch {
     public static List<String> focusTokens(List<String> normalizedTokens){
         if(normalizedTokens==null||normalizedTokens.isEmpty())return Collections.emptyList();
         LinkedHashSet<String> focused=new LinkedHashSet<>();
+        boolean urdu = urduContext(normalizedTokens);
         for(int i=0;i<normalizedTokens.size();i++){
             String token=normalizedTokens.get(i);
             if(token==null||token.isEmpty())continue;
@@ -245,7 +260,7 @@ public final class MeaningSearch {
             boolean romanWhereTypo="kaha".equals(token)&&("ye".equals(previous)||"yeh".equals(previous))&&
                 ("likha".equals(next)||"likhi".equals(next)||"likhe".equals(next));
             if(romanWhereTypo)continue;
-            if(TextMatch.negative(token)||!FILLER.contains(token))focused.add(token);
+            if(TextMatch.negative(token)||!FILLER.contains(token) && !(urdu && URDU_FILLER.contains(token)))focused.add(token);
         }
         // The meaning lane is concept-oriented: conversational repetition must not demand
         // duplicate source occurrences. The direct text lane still preserves every token.

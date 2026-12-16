@@ -49,7 +49,10 @@ public final class PersistentVoiceController implements AutoCloseable {
         default void onLevel(float level) { }
     }
 
-    private static final long SUPPORT_WAIT_MS = 2500;
+    // Optional provider discovery must not cost the first few words.
+    private static final long SUPPORT_WAIT_MS = 450;
+    private static final long STREAM_STALL_MS = 12_000;
+    private static final long STREAM_FINAL_MS = 3_500;
     private static final long STARTUP_WAIT_MS = 12000;
     private static final long RESULT_WAIT_MS = 15000;
     private static final int SERVICE_FAILURES_BEFORE_FALLBACK = 3;
@@ -74,7 +77,11 @@ public final class PersistentVoiceController implements AutoCloseable {
     private boolean softVoice, inputUnsupported;
     // The descriptor closes at end-of-speech, before the provider reports the
     // outcome. Keep the capture mode until this particular request finishes.
-    private boolean requestUsedBoost;
+    private boolean requestUsedBoost, requestSegmented, segmentationDisabled;
+    private boolean readerRequest, streaming;
+    private long lastPartialAt = -1;
+    private String lastPartial = "";
+    private Runnable segmentClose;
     private final Context context;
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -118,7 +125,13 @@ public final class PersistentVoiceController implements AutoCloseable {
     boolean softVoiceUnavailable() { return softVoice && (inputUnsupported || basicRequest || inputFactory == null); }
     boolean usingSoftVoice() { return input != null; }
 
+    private void cancelSegmentClose() {
+        if (segmentClose != null) main.removeCallbacks(segmentClose);
+        segmentClose = null;
+    }
+
     private void closeInput() {
+        cancelSegmentClose();
         AudioInput previous = input;
         input = null;
         if (previous != null) previous.close();
@@ -202,7 +215,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         requestedAutoSwitch = autoLanguageSwitch;
         preferPhone = forceSystemProvider = direct;
         requestLanguage = chosen;
-        basicRequest = automaticDisabled = capabilityChecked = false;
+        basicRequest = automaticDisabled = capabilityChecked = segmentationDisabled = false;
         onDeviceServiceFailures = fastEmptyRequests = 0;
         installedLanguages = Collections.emptyList();
         detectedLanguage = "";
@@ -293,6 +306,7 @@ public final class PersistentVoiceController implements AutoCloseable {
         return Build.VERSION.SDK_INT >= 34 && requestedAutoSwitch && !automaticDisabled && !basicRequest;
     }
     public String languageTag() { return languageTag; }
+    String activeLanguage() { return requestLanguage == null ? languageTag : requestLanguage; }
     public String detectedLanguage() { return detectedLanguage; }
 
     @Override public void close() {
@@ -319,7 +333,10 @@ public final class PersistentVoiceController implements AutoCloseable {
         speechObserved = stopRequested = false;
         requestBiasingPhrases = Collections.emptyList();
         requestHasOptionalExtras = false;
-        requestUsedBoost = false;
+        requestUsedBoost = requestSegmented = streaming = false;
+        readerRequest = listener.followingReader();
+        lastPartial = "";
+        lastPartialAt = -1;
         if (!captureAllowed(epoch, request)) return;
         try {
             boolean nextOnDevice = !forceSystemProvider && Build.VERSION.SDK_INT >= 31
@@ -333,7 +350,7 @@ public final class PersistentVoiceController implements AutoCloseable {
                 installedLanguages = Collections.emptyList();
                 requestLanguage = languageTag;
                 detectedLanguage = "";
-                basicRequest = automaticDisabled = false;
+                basicRequest = automaticDisabled = segmentationDisabled = false;
                 onDeviceServiceFailures = 0;
             }
             onDevice = nextOnDevice;
@@ -439,6 +456,15 @@ public final class PersistentVoiceController implements AutoCloseable {
                     installedLanguages = canonicalModels(installed);
                     if (onDevice && !installedLanguages.isEmpty()) {
                         String model = installedLanguage(installedLanguages, languageTag);
+                        // Auto search can start with another installed language
+                        // if the preferred Arabic model is missing. A reader or
+                        // a fixed-language search must honor its chosen language.
+                        if (model == null && automaticLanguageRequested() && !readerRequest) {
+                            for (String fallback : new String[]{"hi-IN", "ur-PK", "en-IN"}) {
+                                model = installedLanguage(installedLanguages, fallback);
+                                if (model != null) break;
+                            }
+                        }
                         if (model == null) {
                             unsupportedLanguage(epoch, request);
                             return;
@@ -544,7 +570,8 @@ public final class PersistentVoiceController implements AutoCloseable {
         if (!captureAllowed(epoch, request)) return;
         listeningStarted = true;
         startupWatchdog = () -> {
-            if (requestUsedBoost) retryStandardInput(epoch, request);
+            if (requestSegmented) retryUnsegmented(epoch, request);
+            else if (requestUsedBoost) retryStandardInput(epoch, request);
             else serviceFailed(epoch, request, "Speech service did not become ready. Reconnecting…");
         };
         main.postDelayed(startupWatchdog, STARTUP_WAIT_MS);
@@ -567,6 +594,19 @@ public final class PersistentVoiceController implements AutoCloseable {
                     input.attach(intent);
                 }
             }
+            // Ask for consecutive endpoints on the same microphone. Engines
+            // that ignore this continue to use ordinary onResults. Disable
+            // just this extra if the service rejects the live request.
+            if (Build.VERSION.SDK_INT >= 33 && readerRequest && !basicRequest && !segmentationDisabled) {
+                requestSegmented = true;
+                if (input != null) {
+                    intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE);
+                } else {
+                    intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+                }
+            }
             recognizer.startListening(intent);
             if (accepts(epoch, request) && input != null) {
                 AudioInput active = input;
@@ -581,9 +621,16 @@ public final class PersistentVoiceController implements AutoCloseable {
         } catch (SecurityException exception) {
             unavailable(epoch, request, "Microphone access was denied. Check the app permission.");
         } catch (RuntimeException exception) {
-            if (requestUsedBoost || input != null) retryStandardInput(epoch, request);
+            if (requestSegmented) retryUnsegmented(epoch, request);
+            else if (requestUsedBoost || input != null) retryStandardInput(epoch, request);
             else serviceFailed(epoch, request, "Speech service could not start. Reconnecting…");
         }
+    }
+
+    private void retryUnsegmented(long epoch, long request) {
+        if (!accepts(epoch, request)) return;
+        segmentationDisabled = true;
+        switchBackend(epoch, request, "Continuous speech unavailable. Resuming ordinary phrases…");
     }
 
     private void unsupportedLanguage(long epoch, long request) {
@@ -604,7 +651,7 @@ public final class PersistentVoiceController implements AutoCloseable {
 
     private void switchBackend(long epoch, long request, String message) {
         if (!policy.retryWithNewBackend(epoch, request, now())) return;
-        if (forceSystemProvider) requestLanguage = languageTag;
+        if (forceSystemProvider || !automaticLanguageRequested()) requestLanguage = languageTag;
         transcript.discardPartial(currentUtterance);
         removeScheduledWork();
         releaseRecognizer();
@@ -646,6 +693,11 @@ public final class PersistentVoiceController implements AutoCloseable {
             if (!speechObserved && time - requestStartedAt < FAST_EMPTY_REQUEST_MS) {
                 fastEmptyRequests = Math.min(FAST_EMPTY_REQUESTS_BEFORE_RECOVERY, fastEmptyRequests + 1);
                 if (fastEmptyRequests == FAST_EMPTY_REQUESTS_BEFORE_RECOVERY) {
+                    if (requestSegmented) {
+                        fastEmptyRequests = 0;
+                        retryUnsegmented(epoch, request);
+                        return;
+                    }
                     if (requestUsedBoost) {
                         fastEmptyRequests = 0;
                         retryStandardInput(epoch, request);
@@ -696,6 +748,8 @@ public final class PersistentVoiceController implements AutoCloseable {
             finish(epoch, request, VoiceSessionPolicy.End.NO_MATCH, "No words recognized. Check the voice language.");
         } else if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
             finish(epoch, request, VoiceSessionPolicy.End.RATE_LIMIT, "Speech provider is busy. Microphone will retry shortly…");
+        } else if (requestSegmented && error == SpeechRecognizer.ERROR_CLIENT) {
+            retryUnsegmented(epoch, request);
         } else if (requestUsedBoost && (error == SpeechRecognizer.ERROR_CLIENT
                 || error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
             // First retry only the capture path. Preserve language, hints and offline consent.
@@ -743,14 +797,14 @@ public final class PersistentVoiceController implements AutoCloseable {
         speechObserved = true;
         if (stopRequested || resultWatchdog != null || progressWatchdog != null) return;
         progressWatchdog = () -> checkSpeechProgress(epoch, request);
-        main.postDelayed(progressWatchdog, SPEECH_PROGRESS_WAIT_MS);
+        main.postDelayed(progressWatchdog, streaming ? STREAM_STALL_MS : SPEECH_PROGRESS_WAIT_MS);
     }
 
     private void checkSpeechProgress(long epoch, long request) {
         if (!accepts(epoch, request)) return;
         progressWatchdog = null;
         if (!speechObserved || stopRequested || resultWatchdog != null) return;
-        long remaining = SPEECH_PROGRESS_WAIT_MS - (now() - lastSpeechProgressAt);
+        long remaining = (streaming ? STREAM_STALL_MS : SPEECH_PROGRESS_WAIT_MS) - (now() - lastSpeechProgressAt);
         if (remaining > 0) {
             progressWatchdog = () -> checkSpeechProgress(epoch, request);
             main.postDelayed(progressWatchdog, remaining);
@@ -777,10 +831,11 @@ public final class PersistentVoiceController implements AutoCloseable {
         removeProgressWatchdog();
         // Duplicate endpoints and late partials must never extend this deadline.
         resultWatchdog = () -> {
-            if (requestUsedBoost) retryStandardInput(epoch, request);
+            if (requestSegmented) retryUnsegmented(epoch, request);
+            else if (requestUsedBoost) retryStandardInput(epoch, request);
             else serviceFailed(epoch, request, "Speech results were delayed. Reconnecting…");
         };
-        main.postDelayed(resultWatchdog, RESULT_WAIT_MS);
+        main.postDelayed(resultWatchdog, streaming ? STREAM_FINAL_MS : RESULT_WAIT_MS);
         changeState(State.PROCESSING, message);
     }
 
@@ -794,7 +849,21 @@ public final class PersistentVoiceController implements AutoCloseable {
                 ? transcript.acceptReader(currentUtterance, candidates, isFinal, now())
                 : transcript.accept(currentUtterance, candidates, isFinal, now());
         if (update == null) return false;
-        observeSpeech(epoch, request, true);
+        // A fast provider that has demonstrably been streaming and then
+        // freezes should not strand the reader until the long utterance
+        // lease. Quiet readiness and providers without partials keep it.
+        String primary = update.utteranceHypotheses.get(0);
+        boolean changed = !lastPartial.equals(primary);
+        if (!isFinal && changed && !stopRequested && resultWatchdog == null) {
+            lastPartial = primary;
+            long time = now();
+            if (!streaming && lastPartialAt >= 0 && time - lastPartialAt <= 2500) {
+                streaming = true;
+                removeProgressWatchdog();
+            }
+            lastPartialAt = time;
+        }
+        observeSpeech(epoch, request, changed);
         listener.onTranscript(update);
         return true;
     }
@@ -828,8 +897,20 @@ public final class PersistentVoiceController implements AutoCloseable {
         @Override public void onBufferReceived(byte[] buffer) { /* Audio is neither stored nor exposed. */ }
         @Override public void onEndOfSpeech() {
             if (!liveRequest()) return;
-            closeInput();
+            // For an external segmented session, closing the descriptor
+            // signals EOF. Allow the accompanying segment callback to claim
+            // this endpoint before interrupting capture. Never extend the
+            // grace period on duplicate endpoints. Stop/mute still close now.
+            if (requestSegmented && input != null && !stopRequested) {
+                if (segmentClose == null) {
+                    segmentClose = this::closeAtEndpoint;
+                    main.postDelayed(segmentClose, 550);
+                }
+            } else closeInput();
             awaitFinalResult(epoch, request, "Finishing this phrase… Microphone stays on");
+        }
+        private void closeAtEndpoint() {
+            if (liveRequest()) closeInput();
         }
         @Override public void onError(int error) {
             handleError(epoch, request, error);
@@ -858,9 +939,12 @@ public final class PersistentVoiceController implements AutoCloseable {
                 // A segment can continue while the provider owns a live mic. After
                 // external-input EOF it cannot reopen the pipe. Keep the original
                 // final deadline until the terminal callback or standard-mic retry.
+                cancelSegmentClose();
                 removeResultWatchdog();
                 removeProgressWatchdog();
-                speechObserved = false;
+                lastPartial = "";
+                speechObserved = streaming = false;
+                lastPartialAt = -1;
                 changeState(State.LISTENING, "Listening · " + providerLabel());
             }
         }
@@ -882,7 +966,8 @@ public final class PersistentVoiceController implements AutoCloseable {
     private boolean accepts(long epoch, long request) { return policy.accepts(epoch, request); }
     private String languageName() { return Locale.forLanguageTag(languageTag).getDisplayLanguage(Locale.getDefault()); }
     private String providerLabel() {
-        String language = automaticLanguageRequested() ? "Auto · " + languageName() + " fallback" : languageName();
+        String language = automaticLanguageRequested() ? "Auto · "
+                + Locale.forLanguageTag(requestLanguage).getDisplayLanguage(Locale.getDefault()) + " fallback" : languageName();
         return language + (onDevice ? " · on device" : " · phone speech service")
                 + (usingSoftVoice() ? " · soft voice boost" : softVoiceUnavailable() ? " · standard mic" : "");
     }
@@ -918,6 +1003,7 @@ public final class PersistentVoiceController implements AutoCloseable {
     }
 
     private void releaseRecognizer() {
+        lastPartial = "";
         closeInput();
         requestUsedBoost = false;
         SpeechRecognizer previous = recognizer;

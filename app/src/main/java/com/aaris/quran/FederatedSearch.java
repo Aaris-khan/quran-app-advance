@@ -187,7 +187,18 @@ final class FederatedSearch {
                 String candidate=plan.reserve.get(i);
                 if(candidate.isEmpty()||!eligibleAlternative(plan,lane,candidate))continue;
                 SearchEngine.Response verified=engine.get().exactSpeechPassage(candidate);
-                if(verified==null)continue;
+                if (verified == null) {
+                    // One misheard word may hide a single ayah until the
+                    // fourth or fifth alternative. Avoid broad extra searches.
+                    if (!oneChangedWord(plan.intents.get(0).quranText, candidate)) continue;
+                    SearchEngine.Response one = engine.get().exactSpeechAyah(candidate);
+                    if (one != null) {
+                        Entry entry = new Entry(one, one.results.get(0), MAX_HYPOTHESES+i);
+                        putBest(lane.entries, entry);
+                        lane.responses.add(one);
+                    }
+                    continue;
+                }
                 lane.orderedResponse=verified;
                 lane.passageHypothesis=MAX_HYPOTHESES+i;
                 lane.responses.add(verified);
@@ -210,6 +221,17 @@ final class FederatedSearch {
         if(!first.quran||first.quranReference.isReference()||!Arabic.hasArabic(first.quranText)
                 ||!lane.recitationRanks.isEmpty())return false;
         return protectedWords(first.quranText).equals(protectedWords(candidate));
+    }
+    private static boolean oneChangedWord(String primary, String alternative) {
+        List<String> before = TextMatch.tokens(primary), after = TextMatch.tokens(alternative);
+        if (before.size() != after.size()) return false;
+        int changes = 0;
+        for (int i = 0; i < before.size(); i++) {
+            if (before.get(i).equals(after.get(i))) continue;
+            if (++changes > 1 || VoiceTranscript.preserveBoundaryWord(before.get(i))
+                    || VoiceTranscript.preserveBoundaryWord(after.get(i))) return false;
+        }
+        return changes == 1;
     }
     private static List<String> protectedWords(String text){
         List<String> words=new ArrayList<>();

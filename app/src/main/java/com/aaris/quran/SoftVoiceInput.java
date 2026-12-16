@@ -95,7 +95,7 @@ final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
                     pcm[2 * i + 1] = (byte) (frame[i] >> 8);
                 }
                 if (closed) break;
-                out.write(pcm);
+                writeFrame(out, pcm);
                 // Show the loudest 20 ms frame in each 80 ms interval. The
                 // logarithmic scale makes quiet sounds visible without clipping
                 // the audio itself. Only a bounded scalar leaves this worker.
@@ -117,6 +117,23 @@ final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
             if (mic != null) mic.release();
             Arrays.fill(frame, (short) 0);
             Arrays.fill(pcm, (byte) 0);
+        }
+    }
+
+    // A 640-byte PCM block fits in a single atomic pipe write. A provider
+    // can briefly stop reading while delivering its segment. Retry EAGAIN
+    // within one frame, never queue more audio or retry a broken descriptor.
+    static void writeFrame(java.io.OutputStream out, byte[] pcm) throws IOException, InterruptedException {
+        for (int attempt = 0; ; attempt++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            try {
+                out.write(pcm);
+                return;
+            } catch (IOException failure) {
+                if (attempt >= 4 || !(failure.getCause() instanceof ErrnoException)
+                        || ((ErrnoException) failure.getCause()).errno != OsConstants.EAGAIN) throw failure;
+                Thread.sleep(4);
+            }
         }
     }
 

@@ -27,11 +27,14 @@ public final class VoiceDispatchChecks {
         VoiceTranscript.Update finalText=transcript.accept(1,Collections.singletonList("final corrected phrase"),true,2010);
         queue.offer(finalText,2010);
         require(queue.hasPending()&&queue.nextDelayMs(2010)==Long.MAX_VALUE,"A final becomes pending without cancelling active useful work");
+        require(queue.supersedesPartial(first.id) && !queue.supersedesPartial(first.id+1),
+                "Only the owner of a corrected provisional search may cancel it");
         require(!queue.isLatest(first.id),"The UI can identify that newer recognized text exists");
         require(queue.complete(first.id),"The actual render/error/timeout releases exactly its ticket");
         require(queue.nextDelayMs(2011)==0,"A final is immediately eligible after the current retrieval completes");
         VoiceDispatchQueue.Ticket latest=queue.poll(2011);
         require(latest!=null&&latest.update==finalText&&latest.id!=first.id,"Only the newest final survives the pending slot");
+        require(!queue.supersedesPartial(latest.id),"An active final cannot be preempted as provisional");
         require(queue.isLatest(latest.id),"The newly issued final is current");
         require(!queue.complete(first.id)&&queue.isActive(latest.id),"A duplicate old completion cannot release the new active final");
     }
