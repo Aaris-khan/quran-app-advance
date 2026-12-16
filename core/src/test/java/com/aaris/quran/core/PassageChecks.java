@@ -20,6 +20,14 @@ final class PassageChecks {
         SearchEngine.Document last = row(1, 3, 3, "فوق جبل بعيد");
         SearchEngine index = new SearchEngine(Arrays.asList(last, first, middle));
         String phrase = "كلمة زرقاء شمس صغيرة فوق جبل";
+        Ayah shortSource=row(1,6,6,"شجرة زرقاء بجوار جبل").ayah;
+        check(ArabicPassage.closeWholeAyah(Arabic.tokens("شجرت زرقاء بجوار جبل"),shortSource),
+                "A soft onset can borrow context from the rest of the same short verse");
+        for(String unrelated:Arrays.asList("شجرة زرقاء بجوار جبل","شجرة بجوار زرقاء جبل",
+                "شجرة زرقاء بجوار لا","شجرة زرقاء بجوار ولم","شجرة زرقاء بجوار لمجبل",
+                "شجرة زرقاء بجوار xyz","شجرة زرقاء بجوار بحر","شجرة زرقاء بجوار"))
+            check(!ArabicPassage.closeWholeAyah(Arabic.tokens(unrelated),shortSource),
+                    "No approximate voice priority for "+unrelated);
         for (String input : Arrays.asList(phrase, phrase.replace("شمس", "همس"),
                 phrase.replace("شمس ", ""), phrase.replace("شمس", "ورد شمس"))) {
             for (SearchEngine.Response r : Arrays.asList(index.search(input, 5), index.searchArabicPreview(input, 5))) {

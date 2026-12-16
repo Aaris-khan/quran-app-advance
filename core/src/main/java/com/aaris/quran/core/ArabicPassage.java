@@ -53,6 +53,45 @@ public final class ArabicPassage {
         return TextMatch.negative(word) || word.equals("ما") || word.equals("وما") || word.equals("فما");
     }
 
+    /**
+     * A tie-break for already retrieved short voice results. Two adjacent
+     * literal words must agree at their original positions. Every other word
+     * must stay close, with the same order, count and protected particles.
+     * This cannot supply exact evidence, repair the transcript or drive following.
+     */
+    public static boolean closeWholeAyah(List<String> spoken, Ayah ayah) {
+        int n = spoken.size();
+        if (n < 3 || n > 10) return false;
+        List<String> source = Arabic.tokens(Arabic.tolerant(ayah.arabic));
+        int start = source.size() - n;
+        if (start != 0 && !(start == 4 && ayah.number == 1 && ayah.surah != 1 && ayah.surah != 9
+                && String.join(" ", source.subList(0, 4)).equals("بسم الله الرحمن الرحيم"))) return false;
+        int changes = 0, edits = 0, letters = 0, previous = 0;
+        boolean adjacent = false;
+        for (int i = 0; i < n; i++) {
+            String a = spoken.get(i), b = source.get(start + i);
+            if (a.length() > 32 || !a.codePoints().allMatch(c -> Character.isLetter(c)
+                    && Character.UnicodeScript.of(c) == Character.UnicodeScript.ARABIC)) return false;
+            letters += Math.min(a.length(), b.length());
+            if (a.equals(b)) {
+                int length = protectedWord(b) ? 0 : b.length();
+                if (previous >= 2 && length >= 2 && previous + length >= 5) adjacent = true;
+                previous = length;
+                continue;
+            }
+            previous = 0;
+            if (++changes > 2 || Math.min(a.length(), b.length()) < 3
+                    || protectedWord(a) || protectedWord(b)
+                    || WordSpacing.possibleJoinedNegative(a) || WordSpacing.possibleJoinedNegative(b)) return false;
+            int limit = Math.min(3, Math.max(a.length(), b.length()) / 2);
+            int cost = TextMatch.distance(a, b, limit);
+            if (cost > limit) return false;
+            edits += cost;
+            if (edits > 3) return false;
+        }
+        return adjacent && letters >= 10 && edits > 0 && 4 * edits <= letters;
+    }
+
     /** The entire input token must be the particle and its immediate source neighbor. */
     private boolean attachedUnit(int at, String particle, String next) {
         return TextMatch.negative(particle) && next.length() >= 3 && !protectedWord(next)

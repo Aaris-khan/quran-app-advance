@@ -47,6 +47,10 @@ A separate spacing notice appears if a single space was missing, added or
 misplaced, even between ayahs. For example, `قل هو الله احدالله الصمد لم يلد ولم يولد`
 can still find 112:1–3. The app keeps your input and shows the original ayahs.
 Spacing suggestions alone cannot move the reader or mark a word as read.
+For short spoken searches, a single ayah with closely matching words in
+reading order can rank ahead of scattered matches at the same confidence
+level. The app requires at least two adjacent literal words and keeps the
+original transcript. It leaves ties alone.
 Check the wording before using the result. Tied locations, gaps between Surahs and
 changes to protected negatives do not qualify for an automatic passage boost.
 

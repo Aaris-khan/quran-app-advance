@@ -50,6 +50,7 @@ final class FederatedSearch {
     static final class QuranLane {
         final LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
         final Map<String,Integer> recitationRanks=new HashMap<>();
+        String closeVoiceAyah;
         final List<SearchEngine.Response> responses=new ArrayList<>();
         SearchEngine.Response orderedResponse;
         int passageHypothesis;
@@ -213,8 +214,25 @@ final class FederatedSearch {
                 if(previous==null||!previous.reference())lane.entries.put(entry.id,entry);
             }
         }
+        if(liveVoice&&lane.orderedResponse==null&&lane.recitationRanks.isEmpty()&&!lane.limited)
+            lane.closeVoiceAyah=closeVoiceAyah(lane,signal);
         cancelled(signal);
         return lane;
+    }
+    private static String closeVoiceAyah(QuranLane lane,CancellationSignal signal){
+        String winner=null;
+        List<String> spoken=null;
+        for(Entry entry:lane.entries.values()){
+            if(entry.hypothesis!=0||entry.reference()||entry.quran.meaning||entry.match().exact<2
+                    ||entry.match().continuity<.8||entry.match().proximity<.6)continue;
+            cancelled(signal);
+            if(spoken==null)spoken=Arabic.tokens(Arabic.tolerant(entry.query));
+            int extra=entry.quran.sourceWordCount-spoken.size();
+            if(extra!=0&&extra!=4||!ArabicPassage.closeWholeAyah(spoken,entry.quran.ayah))continue;
+            if(winner!=null)return null;
+            winner=entry.id;
+        }
+        return winner;
     }
     private static boolean eligibleAlternative(Plan plan,QuranLane lane,String candidate){
         UnifiedQuery first=plan.intents.get(0);
@@ -284,6 +302,13 @@ final class FederatedSearch {
         if(quran!=null)result.addAll(quran.entries.values());
         if(hadith!=null)result.addAll(hadith.entries.values());
         Comparator<Entry> order=ORDER;
+        // Within a band, prefer a single coherent short recitation to scattered
+        // approximate hits. References and complete quotations retain priority.
+        if(quran!=null&&quran.closeVoiceAyah!=null){
+            order=Comparator.comparingInt(FederatedSearch::evidenceTier)
+                    .thenComparing(entry->entry.match().band)
+                    .thenComparingInt(entry->entry.id.equals(quran.closeVoiceAyah)?0:1).thenComparing(ORDER);
+        }
         if(quran!=null&&!quran.recitationRanks.isEmpty()){
             order=Comparator.comparingInt((Entry entry)->entry.reference()?-1:
                 quran.recitationRanks.getOrDefault(entry.id,2)).thenComparing(ORDER);
