@@ -29,7 +29,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -111,28 +110,28 @@ public final class AudioLifecycleTest {
     }
 
     @Test public void lateErrorFromCompletedClipCannotStopTheNextWord() {
-        AtomicInteger completed=new AtomicInteger();
-        assertTrue(words.playSequence(clips,completed::incrementAndGet));
+        assertTrue(words.play(clips.get(0)));
         MediaPlayer first=created.get(0);
         Shadows.shadowOf(first).invokePreparedListener();
-        Shadows.shadowOf(first).invokeCompletionListener();
+        Shadows.shadowOf(first).invokeCompletionListener();pump();
+        assertEquals("Completing a clip must never start another word",1,created.size());
+        assertFalse(((InspectMediaPlayer)Shadows.shadowOf(first)).descriptor.valid());
+        assertTrue(words.play(clips.get(1)));
         assertEquals(2,created.size());
         MediaPlayer second=created.get(1);
         assertEquals(ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(second).getState());
 
-        // A decoder can report a queued error after completion. Both clips belong to the
-        // same playlist, so a generation check alone cannot identify the obsolete sender.
+        // A late callback from the first tap cannot interrupt the next explicit tap.
         Shadows.shadowOf(first).invokeErrorListener(MediaPlayer.MEDIA_ERROR_UNKNOWN,0);
         pump();
         assertEquals("The new word still owns playback",ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(second).getState());
         assertTrue(((InspectMediaPlayer)Shadows.shadowOf(second)).descriptor.valid());
-        assertEquals("An obsolete clip cannot finish this playlist",0,completed.get());
 
         Shadows.shadowOf(second).invokePreparedListener();
         assertTrue(second.isPlaying());
         Shadows.shadowOf(second).invokeCompletionListener();
         pump();
-        assertEquals(1,completed.get());
+        assertEquals(2,created.size());
         assertFalse(((InspectMediaPlayer)Shadows.shadowOf(second)).descriptor.valid());
     }
 

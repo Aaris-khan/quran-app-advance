@@ -114,7 +114,7 @@ public final class MainActivity extends Activity {
     private Runnable debounce;
     private String pendingExport;
     private boolean wordAudioSummaryPending;
-    private int recitationDownloadGeneration,wordAudioPromptGeneration,wordAudioPlayGeneration;
+    private int recitationDownloadGeneration,wordAudioPromptGeneration;
     private Runnable recitationDownloadCompletion;
     private volatile int recitationListGeneration;
     private int libraryListGeneration;
@@ -409,7 +409,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){pausedVoiceAnchorId=visibleVoiceResumeAnchor();resumed=false;if(voiceController!=null)voiceController.setForeground(false);cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();}
     @Override protected void onStop(){if(learning!=null&&readingPosition!=null)learning.setReadingPosition(readingPosition.anchorId,readingPosition.encode());super.onStop();}
-    @Override protected void onDestroy(){if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;wordAudioPlayGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null)app.removeRecitationListener(recitationListener);if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null)app.removeHadithListener(hadithListener);if(app!=null)app.removeOperationListener(operationListener);if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
+    @Override protected void onDestroy(){if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null)app.removeRecitationListener(recitationListener);if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null)app.removeHadithListener(hadithListener);if(app!=null)app.removeOperationListener(operationListener);if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
     private boolean openRecitationIntent(Intent intent){
         if(intent==null||content==null||!intent.getBooleanExtra(RecitationService.OPEN_READER,false))return false;
         int surah=intent.getIntExtra(RecitationService.OPEN_SURAH,app==null?1:app.recitationSurah);
@@ -519,11 +519,6 @@ public final class MainActivity extends Activity {
         if(button==null||!button.isAttachedToWindow()||button.getChildCount()==0)return;
         View first=button.getChildAt(0);
         if(first instanceof Glass.Icon)updateBookmarkButton(button,(Glass.Icon)first,saved);
-    }
-    private void clearReaderRecitationOfflineState(int surah){
-        if(readerSurah!=surah)return;
-        for(FrameLayout play:readerPlayButtons.values())if(play!=null&&play.isAttachedToWindow())setReaderOfflineBadge(play,false);
-        refreshReaderPlaybackUi();
     }
     private void setReaderOfflineBadge(FrameLayout button,boolean offline){
         if(button==null)return;
@@ -1842,7 +1837,6 @@ public final class MainActivity extends Activity {
     }
     private void commandRecitation(String action,int surah,int ayah){
         if(voiceEnabled())stopVoice(false);
-        wordAudioPlayGeneration++;
         if(translationSpeech!=null)translationSpeech.stop();
         if(app!=null&&app.audio!=null)app.audio.stop();
         RecitationService.command(this,action,surah,ayah);
@@ -1851,13 +1845,11 @@ public final class MainActivity extends Activity {
         if(isDestroyed())return;
         // stopVoice also cancels a permission/configuration restart that has not captured yet.
         stopVoice(false);
-        wordAudioPlayGeneration++;
         if(translationSpeech!=null)translationSpeech.stop();
         if(app!=null&&app.audio!=null)app.audio.stop();
     }
     private void prepareDeviceVoice(){
         if(voiceEnabled())stopVoice(false);
-        wordAudioPlayGeneration++;
         app.cancelPendingRecitationPlayback();
         stopService(new Intent(this,RecitationService.class));
         if(app.audio!=null)app.audio.stop();
@@ -1949,6 +1941,9 @@ public final class MainActivity extends Activity {
         refreshReaderListenUi();
         if(readerPlayButtons.isEmpty())return;
         String currentId=app.recitationActive?"Q:"+app.recitationSurah+":"+app.recitationAyah:"";
+        String reciter=RecitationDownloads.valid(getSharedPreferences("recitation",0).getString("reciter",RecitationDownloads.IDS[0]));
+        boolean saved=app.recitationDownloads!=null&&content!=null
+            &&app.recitationDownloads.markedCompleteState(reciter,readerSurah,content.surah(readerSurah).count)==1;
         for(Map.Entry<String,FrameLayout> entry:readerPlayButtons.entrySet()){
             FrameLayout button=entry.getValue();
             if(button==null||!button.isAttachedToWindow())continue;
@@ -1962,6 +1957,7 @@ public final class MainActivity extends Activity {
                 Glass.playbackOutline((View)verse.getParent(),state,false,false);
             }
             if(Build.VERSION.SDK_INT>=30)button.setStateDescription(current?state.label:null);
+            if(!saved&&Boolean.TRUE.equals(button.getTag()))setReaderOfflineBadge(button,false);
             boolean offline=Boolean.TRUE.equals(button.getTag());
             View first=button.getChildCount()==0?null:button.getChildAt(0);
             if(first instanceof Glass.Icon){
@@ -2282,71 +2278,12 @@ public final class MainActivity extends Activity {
     private void playAyah(Ayah a){
         if(a==null)return;
         if(voiceEnabled())stopVoice(false);
-        playAyah(a,++wordAudioPlayGeneration,null,null);
-    }
-    private void playAyah(Ayah a,int generation){
-        playAyah(a,generation,null,null);
-    }
-    private void playAyah(Ayah a,int generation,String verifiedReciter,Boolean verifiedReciterOffline){
-        if(a==null||generation!=wordAudioPlayGeneration)return;
-        // A different window's Mic or a notification Stop can supersede this Play
-        // while its disk check is pending. Keep that shared cancellation boundary
-        // until the continuation returns on the main thread, before issuing any audio.
-        final long playbackGeneration=app.recitationPlaybackGeneration();
-        if(translationSpeech!=null)translationSpeech.stop();
-        QuranAudioStore wordStore=app==null?null:app.wordAudio;
-        if(wordStore!=null&&wordStore.installedState(a.surah)<0){
-            try{
-                app.audioStatusWorker.execute(()->{
-                    wordStore.installedSurah(a.surah);
-                    ui.post(()->{
-                        if(!isDestroyed()&&!isFinishing()&&generation==wordAudioPlayGeneration
-                                &&playbackGeneration==app.recitationPlaybackGeneration()&&app.wordAudio==wordStore)playAyah(a,generation);
-                    });
-                });
-                toast("Checking offline audio…");
-                return;
-            }catch(RejectedExecutionException ignored){}
+        if(!getSharedPreferences("recitation",0).getBoolean("chosen",false)){
+            if(translationSpeech!=null)translationSpeech.stop();
+            audioControls(a);return;
         }
-        android.content.SharedPreferences preferences=getSharedPreferences("recitation",0);
-        String reciter=RecitationDownloads.valid(preferences.getString("reciter",RecitationDownloads.IDS[0]));
-        List<ContentStore.Word> words=content.words(a.id);
-        boolean wordFallbackReady=app.audio!=null&&app.audio.canPlay(words);
-
-        // Paused reciter downloads are verified with SHA-256 before reuse. That can read an MP3,
-        // so never perform the verification from the play-button/UI thread. The generation and
-        // reciter checks also prevent a stale result from winning after a newer tap or reciter change.
-        if(wordFallbackReady&&(verifiedReciter==null||!reciter.equals(verifiedReciter))&&app.recitationDownloads!=null){
-            RecitationDownloads downloads=app.recitationDownloads;
-            int ayahCount=content.surah(a.surah).count;
-            try{
-                app.recitationStatusWorker.execute(()->{
-                    boolean reciterOffline=downloads.ayahReady(reciter,a,ayahCount);
-                    ui.post(()->{
-                        if(isDestroyed()||isFinishing()||generation!=wordAudioPlayGeneration||app.recitationDownloads!=downloads
-                                ||playbackGeneration!=app.recitationPlaybackGeneration())return;
-                        String currentReciter=RecitationDownloads.valid(getSharedPreferences("recitation",0).getString("reciter",RecitationDownloads.IDS[0]));
-                        if(!reciterOffline&&reciter.equals(currentReciter))clearReaderRecitationOfflineState(a.surah);
-                        playAyah(a,generation,reciter,reciterOffline);
-                    });
-                });
-                toast("Checking saved recitation…");
-                return;
-            }catch(RejectedExecutionException ignored){}
-        }
-        boolean reciterOffline=reciter.equals(verifiedReciter)&&Boolean.TRUE.equals(verifiedReciterOffline);
-
-        // The large "Quran audio" download is the verified isolated-word pack. If it is present,
-        // the ayah play button must actually work offline instead of failing on a remote reciter.
-        if(!reciterOffline&&wordFallbackReady){
-            app.prepareExplicitRecitationPlayback();
-            app.cancelPendingRecitationPlayback();
-            stopService(new Intent(this,RecitationService.class));
-            if(app.audio.playSequence(words)){toast("Playing downloaded word audio");return;}
-        }
-
-        if(!preferences.getBoolean("chosen",false)){audioControls(a);return;}
-        if(app.audio!=null)app.audio.stop();
+        // The service checks the selected reciter's saved MP3 or fetches it on its worker.
+        // An isolated pronunciation pack must never change the source used by Play.
         commandRecitation(RecitationService.PLAY,a.surah,a.number);
     }
     private void audioControls(Ayah a){
@@ -2374,7 +2311,7 @@ public final class MainActivity extends Activity {
         recitationControlsPrevious=iconButton("skip-previous","Previous ayah",()->{if(app.recitationActive)commandRecitation(RecitationService.PREVIOUS,app.recitationSurah,app.recitationAyah);});
         recitationControlsToggle=(FrameLayout)primaryIconButton("pause","Pause recitation",()->{if(app.recitationActive)commandRecitation(RecitationService.PAUSE,app.recitationSurah,app.recitationAyah);});
         recitationControlsNext=iconButton("skip-next","Next ayah",()->{if(app.recitationActive)commandRecitation(RecitationService.NEXT,app.recitationSurah,app.recitationAyah);});
-        recitationControlsStop=iconButton("stop","Stop recitation",()->{wordAudioPlayGeneration++;app.cancelPendingRecitationPlayback();if(app.recitationActive)stopService(new Intent(this,RecitationService.class));});
+        recitationControlsStop=iconButton("stop","Stop recitation",()->{app.cancelPendingRecitationPlayback();if(app.recitationActive)stopService(new Intent(this,RecitationService.class));});
         LinearLayout.LayoutParams previousSize=new LinearLayout.LayoutParams(dp(this,52),dp(this,52));previousSize.setMarginEnd(dp(this,10));transport.addView(recitationControlsPrevious,previousSize);
         transport.addView(recitationControlsToggle,new LinearLayout.LayoutParams(dp(this,56),dp(this,56)));
         LinearLayout.LayoutParams nextSize=new LinearLayout.LayoutParams(dp(this,52),dp(this,52));nextSize.setMarginStart(dp(this,10));transport.addView(recitationControlsNext,nextSize);
@@ -2709,7 +2646,7 @@ public final class MainActivity extends Activity {
             if(!explicit)return;
             stopVoice(false);
         }
-        if(explicit){app.prepareExplicitRecitationPlayback();wordAudioPlayGeneration++;app.cancelPendingRecitationPlayback();if(translationSpeech!=null)translationSpeech.stop();}
+        if(explicit){app.prepareExplicitRecitationPlayback();app.cancelPendingRecitationPlayback();if(translationSpeech!=null)translationSpeech.stop();}
         if(explicit&&app.recitationActive)stopService(new Intent(this,RecitationService.class));
         if(app.audio!=null&&app.audio.play(word))return;
         if(explicit)toast(app.wordAudioLoadError==null?"Download this Surah's audio first":app.wordAudioLoadError);
@@ -2748,7 +2685,7 @@ public final class MainActivity extends Activity {
         if(installed){
             new AlertDialog.Builder(this)
                 .setTitle(s.name+" audio")
-                .setMessage("Word-by-word pronunciation for this Surah is installed and ready offline.")
+                .setMessage("Tap an Arabic word to hear it offline. Play uses your selected reciter.")
                 .setPositiveButton("OK",null).show();
             return;
         }
@@ -2756,7 +2693,7 @@ public final class MainActivity extends Activity {
         String packSize=meta==null?"":" · "+DownloadProgress.formatBytes(meta.bytes);
         new AlertDialog.Builder(this)
             .setTitle(s.name+" audio download?")
-            .setMessage("Word-by-word pronunciation for this Surah will be downloaded"+packSize+". Playback stays local after the download.")
+            .setMessage("Download word pronunciations for this Surah"+packSize+". Tap a word to hear it offline. Play uses your selected reciter.")
             .setNegativeButton("Not now",null)
             .setPositiveButton("Download",(d,w)->startSurahAudioDownload(surah))
             .show();
@@ -3336,7 +3273,6 @@ public final class MainActivity extends Activity {
     }
     private void startVoiceSession(){startVoiceSession(true);}
     private void prepareAudioForVoiceCapture(){
-        wordAudioPlayGeneration++; // Reject Play checks that were queued before capture resumes.
         if(translationSpeech!=null)translationSpeech.stop();
         if(app==null)return;
         if(app.audio!=null)app.audio.stop();

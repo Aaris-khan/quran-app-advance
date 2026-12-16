@@ -159,8 +159,8 @@ public final class AmbientRecallService extends Service {
         String cue=word!=null?original:edge!=null?edge.ending.text:cue(original);
         TextView prompt=arabic(cue,word==null?29:40);body.addView(prompt,new LinearLayout.LayoutParams(-1,-2));
         if(word!=null&&app.audio!=null&&app.audio.canPlay(word)){
-            app.audio.play(word);
-            TextView replay=control("🔊  Replay",()->app.audio.play(word));
+            prompt.setOnClickListener(v->app.audio.play(word));
+            TextView replay=control("🔊  Hear word",()->app.audio.play(word));
             body.addView(replay,new LinearLayout.LayoutParams(-1,-2));
         }
         String instruction=word!=null?"Do you remember this word's meaning?":edge!=null?"Recall how the next ayah begins":"Ayah cue · Continue from memory";
