@@ -56,7 +56,7 @@ final class FederatedSearch {
         int passageHypothesis;
         /** Live voice is intentionally bounded; ordinary typed search has no voice cap. */
         boolean limited;
-        /** A cold preview covers original Arabic only; full multilingual search still follows. */
+        /** A preview will be replaced when the full multilingual search finishes. */
         boolean provisional;
     }
     static final class HadithLane {
@@ -129,6 +129,22 @@ final class FederatedSearch {
         }
     }
 
+    static QuranLane previewPassage(SearchEngine engine, Plan plan, CancellationSignal signal) {
+        cancelled(signal);
+        if(engine==null||plan.intents.isEmpty()||plan.referencesOnly)return null;
+        UnifiedQuery first=plan.intents.get(0);
+        if(!first.quran||first.quranReference.isReference())return null;
+        SearchEngine.Response preview=engine.previewPassage(first.quranText);
+        if(preview==null)return null;
+        cancelled(signal);
+        QuranLane lane=new QuranLane();
+        lane.provisional=true;
+        lane.orderedResponse=preview;
+        lane.responses.add(preview);
+        for(SearchEngine.Result part:preview.results)lane.entries.put(part.ayah.id,new Entry(preview,part,0));
+        return lane;
+    }
+
     static QuranLane quran(SearchEngine engine,List<String> queries,int scope,
                            boolean liveVoice,CancellationSignal signal) {
         return quran(null,()->engine,queries,scope,liveVoice,signal);
@@ -158,7 +174,8 @@ final class FederatedSearch {
             // Promote a single coherent run, never a set assembled from conflicting hypotheses.
             // A complete alternative may resolve one uncertain primary word. It must preserve
             // the primary's negatives, and a complete primary source phrase keeps precedence.
-            boolean eligible=response.passage!=null&&(i==0||eligibleAlternative(plan,lane,response.query));
+            boolean eligible=response.passage!=null&&(i==0||!response.passage.pronunciation && response.passage.wordChanges<2
+                    &&eligibleAlternative(plan,lane,response.query));
             if(eligible && (lane.orderedResponse==null ||
                     lane.orderedResponse.passage.approximate && !response.passage.approximate)){
                 lane.orderedResponse=response;

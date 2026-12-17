@@ -130,7 +130,79 @@ public final class VoiceGainChecks {
         spectralContrast();
         weakOnsets();
         immediateSpeech();
+        afterPause();
+        steadyQuietReading();
         return checks;
+    }
+
+    // A 140 ms vs 360 ms breath in otherwise quiet speech should not
+    // cause a sudden level change on the same next consonant.
+    private static void steadyQuietReading() {
+        java.util.Random random = new java.util.Random(383);
+        int surges = 0;
+        for (int trial = 0; trial < 120; trial++) {
+            short[] next = new short[VoiceGain.FRAME_SAMPLES];
+            double breath = 0;
+            for (int i = 0; i < next.length; i++) {
+                double t = i * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                breath = .96 * breath + 2 * random.nextGaussian();
+                next[i] = (short)Math.round(3 * random.nextGaussian() + breath * Math.sin((1350 + trial * 19) * t));
+            }
+            double reference = 0;
+            for (int pause : new int[]{7,18}) {
+                VoiceGain gain = new VoiceGain();
+                for (int i = 0; i < 3; i++) gain.process(tone(22, i * next.length));
+                for (int i = 0; i < pause; i++) gain.process(new short[next.length]);
+                short[] frame = next.clone();
+                gain.process(frame);
+                if (pause == 7) reference = rms(frame);
+                else if (rms(frame) > 1.5 * reference || rms(frame) * 1.5 < reference) surges++;
+            }
+        }
+        check(surges <= 2, "Consistent quiet input across breath lengths: " + surges);
+    }
+
+    /** Same live request, first a noisy room and a loud phrase, then a quiet one. */
+    private static void afterPause() {
+        for (int kind = 0; kind < 6; kind++) {
+            java.util.Random random = new java.util.Random(48747);
+            int lifted = 0;
+            for (int trial = 0; trial < 120; trial++) {
+                VoiceGain filter = new VoiceGain();
+                short[] frame = new short[VoiceGain.FRAME_SAMPLES];
+                for (int n = 0; n < 25; n++) {
+                    for (int i = 0; i < frame.length; i++) frame[i] = (short)Math.round(25 * random.nextGaussian());
+                    filter.process(frame);
+                }
+                for (int n = 0; n < 3; n++) {
+                    for (int i = 0; i < frame.length; i++)
+                        frame[i] = (short)(14500 * Math.sin(2 * Math.PI * 132 * (n * frame.length + i) / VoiceGain.SAMPLE_RATE));
+                    filter.process(frame);
+                }
+                for (int n = 0; n < 18; n++) {
+                    for (int i = 0; i < frame.length; i++)
+                        frame[i] = (short)Math.round((kind == 5 ? 3 : 0) * random.nextGaussian());
+                    filter.process(frame);
+                }
+                double breath = 0;
+                for (int i = 0; i < frame.length; i++) {
+                    double t = i * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                    breath = .96 * breath + 2 * random.nextGaussian();
+                    double value = 3 * random.nextGaussian();
+                    if (kind == 0 || kind == 5) value += breath * Math.sin((1350 + trial * 19) * t);
+                    if (kind == 1) value += breath * Math.sin((420 + trial * 3) * t);
+                    if (kind == 2) value += 7 * random.nextGaussian();
+                    if (kind == 3) value += 10 * Math.sin(60 * t);
+                    if (kind == 4 && i == trial) value += 2000;
+                    frame[i] = (short)Math.round(value);
+                }
+                double before = rms(frame);
+                filter.process(frame);
+                if (rms(frame) > 2 * before) lifted++;
+            }
+            check(kind < 2 ? lifted >= 90 : kind == 5 ? lifted >= 65 : lifted <= 2,
+                    "Post-pause lift vs hiss, hum and clicks, case " + kind + ": " + lifted);
+        }
     }
 
     private static void immediateSpeech() {

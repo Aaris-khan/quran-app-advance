@@ -7,10 +7,10 @@ import java.util.function.Function;
 /** A unique ordered span of original Arabic words. Never used to move the reader. */
 public final class QuranPassage {
     public final int surah, first, last;
-    public final boolean approximate, spacingRepaired;
-    public final int spacingChanges;
+    public final boolean approximate, spacingRepaired, pronunciation;
+    public final int spacingChanges, wordChanges;
     final int firstDoc, lastDoc;
-    private final int start, end, change;
+    private final int start, end, change, secondChange;
     private final boolean extraWord;
 
     private QuranPassage(Index index, int start, int end, int change, boolean extraWord) {
@@ -18,13 +18,21 @@ public final class QuranPassage {
     }
 
     private QuranPassage(Index index, int start, int end, int change, boolean extraWord, int spacing) {
+        this(index, start, end, change, extraWord, spacing, false, -1);
+    }
+
+    private QuranPassage(Index index, int start, int end, int change, boolean extraWord, int spacing,
+                         boolean pronunciation, int secondChange) {
         this.start = start;
         this.end = end;
         this.change = change;
+        this.secondChange = secondChange;
+        wordChanges = secondChange >= 0 ? 2 : change >= 0 ? 1 : 0;
         this.extraWord = extraWord;
         spacingChanges = spacing;
         spacingRepaired = spacing > 0;
-        approximate = spacingRepaired || change >= 0;
+        this.pronunciation = pronunciation;
+        approximate = pronunciation || spacingRepaired || change >= 0;
         firstDoc = index.document(start);
         lastDoc = index.document(end - 1);
         Ayah opening = index.docs.get(firstDoc).ayah;
@@ -42,12 +50,13 @@ public final class QuranPassage {
     }
 
     TextMatch match(Index index, List<String> spoken) {
+        if (pronunciation) return TextMatch.pronunciation(spoken.size(), spoken.size(), .95, 1, 1);
         if (spacingRepaired) return TextMatch.orderedPassage(end - start, end - start, 0).withSpacingRepair();
         int q = 0, exact = 0, matched = 0;
         for (int d = firstDoc; d <= lastDoc; d++) {
             int from = Math.max(start, index.starts[d]), to = Math.min(end, index.starts[d + 1]);
             for (int pos = from; pos < to; pos++) {
-                if (pos == change) {
+                if (pos == change || pos == secondChange) {
                     if (extraWord) q++;
                     else {
                         if (end - start == spoken.size()) q++;
@@ -63,10 +72,13 @@ public final class QuranPassage {
 
     // Each card gets only its own source evidence. Never highlight an inferred word.
     String evidence(Index index, int doc) {
+        if (pronunciation) return "";
         int from = Math.max(start, index.starts[doc]), to = Math.min(end, index.starts[doc + 1]);
-        if (change >= from && change < to && !extraWord) {
-            if (change - from >= to - change - 1) to = change;
-            else from = change + 1;
+        // At most one word can differ in an individual ayah.
+        int gap = change >= from ? change : secondChange;
+        if (gap >= from && gap < to && !extraWord) {
+            if (gap - from >= to - gap - 1) to = gap;
+            else from = gap + 1;
         }
         return String.join(" ", index.words.get(doc).subList(from - index.starts[doc], to - index.starts[doc]));
     }
@@ -106,6 +118,36 @@ public final class QuranPassage {
             if (d < 0 || d + 1 >= docs.size() || starts[d + 1] == starts[d + 2]) return false;
             Ayah a = docs.get(d).ayah, b = docs.get(d + 1).ayah;
             return a.surah == b.surah && a.number + 1 == b.number && a.ordinal + 1 == b.ordinal;
+        }
+
+        private static final List<String> PREFACE = Arrays.asList("بسم", "الله", "الرحمن", "الرحيم");
+
+        /** Search-only verification of two to five complete, contiguous readings.
+         * Reuse the aligned sound arrays. A tied location is never a passage. */
+        QuranPassage findPronunciation(List<String> query, List<String[]> sounds) {
+            SpokenPhrase plan = SpokenPhrase.passagePlan(query);
+            if (plan == null || sounds.size() != docs.size()) return null;
+            QuranPassage found = null;
+            for (int d = 0; d < docs.size(); d++) {
+                if ((d & 63) == 0) cancelled();
+                Ayah ayah = docs.get(d).ayah;
+                boolean preface = ayah.number == 1 && ayah.surah != 1 && ayah.surah != 9
+                        && words.get(d).size() > 4 && words.get(d).subList(0, 4).equals(PREFACE);
+                for (int start = 0; start <= (preface ? 4 : 0); start += 4) {
+                    int consumed = plan.consumeAyah(0, start, words.get(d), alif.get(d), sounds.get(d));
+                    // A complete reading at one location also makes a
+                    // similarly sounding multi-ayah location ambiguous.
+                    if (consumed == query.size()) return null;
+                    for (int last = d + 1; consumed > 0 && consumed < query.size()
+                            && last < d + 5 && consecutive(last - 1); last++) {
+                        consumed = plan.consumeAyah(consumed, 0, words.get(last), alif.get(last), sounds.get(last));
+                        if (consumed != query.size()) continue;
+                        if (found != null) return null;
+                        found = new QuranPassage(this, starts[d] + start, starts[last + 1], -1, false, 0, true, -1);
+                    }
+                }
+            }
+            return found;
         }
 
         QuranPassage find(List<String> query, Function<String, BitSet> postings, boolean exactOnly) {
@@ -208,7 +250,47 @@ public final class QuranPassage {
                     return spacing.passage();
                 }
             }
-            return ambiguous ? null : best;
+            if (ambiguous) return null;
+            if (best != null || n < 8) return best;
+            int anchor = counts[0] <= counts[n - 1] ? 0 : n - 1;
+            candidates.clear();
+            addStarts(candidates, query, anchor, hits[anchor], 0);
+            return twoSpellings(query, candidates);
+        }
+
+        // Only after stronger alignments have failed. Keep both endpoints,
+        // require six unchanged words and allow a single letter in each of
+        // two different ayahs. This path never feeds live reader positions.
+        private QuranPassage twoSpellings(List<String> query, BitSet candidates) {
+            if (candidates.cardinality() > MAX_STARTS) return null;
+            QuranPassage found = null;
+            int n = query.size();
+            locations:
+            for (int s = candidates.nextSetBit(0); s >= 0; s = candidates.nextSetBit(s + 1)) {
+                cancelled();
+                int d = document(s), firstChange = -1, firstDoc = -1, secondChange = -1;
+                for (int i = 0; i < n; i++) {
+                    int pos = s + i;
+                    if (pos == starts[d + 1]) {
+                        if (!consecutive(d)) continue locations;
+                        d++;
+                    }
+                    int offset = pos - starts[d];
+                    String heard = query.get(i), word = words.get(d).get(offset);
+                    if (matches(d, offset, heard)) continue;
+                    if (i == 0 || i == n - 1 || secondChange >= 0 || firstDoc == d || firstChange == pos - 1
+                            || words.get(d).size() == 1 || heard.length() < 4 || word.length() < 4
+                            || ArabicPassage.protectedWord(heard) || ArabicPassage.protectedWord(word)
+                            || WordSpacing.possibleJoinedNegative(heard) || WordSpacing.possibleJoinedNegative(word)
+                            || TextMatch.distance(heard, word, 1) != 1) continue locations;
+                    if (firstChange < 0) { firstChange = pos; firstDoc = d; }
+                    else secondChange = pos;
+                }
+                if (secondChange < 0) continue;
+                if (found != null) return null;
+                found = new QuranPassage(this, s, s + n, firstChange, false, 0, false, secondChange);
+            }
+            return found;
         }
 
         /** Minimum total posting count for a separated triple, in linear time. */

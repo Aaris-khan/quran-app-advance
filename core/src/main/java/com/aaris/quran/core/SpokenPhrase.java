@@ -43,8 +43,16 @@ final class SpokenPhrase {
     }
 
     static SpokenPhrase plan(List<String> query) {
-        if (query.isEmpty() || query.size() > MAX_WORDS || new HashSet<>(query).size() != query.size())
-            return null;
+        return plan(query, false);
+    }
+
+    static SpokenPhrase passagePlan(List<String> query) {
+        return plan(query, true);
+    }
+
+    private static SpokenPhrase plan(List<String> query, boolean passage) {
+        if (passage ? query.size() < 4 || query.size() > 24
+                : query.isEmpty() || query.size() > MAX_WORDS || new HashSet<>(query).size() != query.size()) return null;
         String[] literal = new String[query.size()], roman = new String[query.size()];
         int letters = 0, nativeCount = 0;
         boolean hindi = false;
@@ -66,21 +74,34 @@ final class SpokenPhrase {
                 // A spoken negative is a mandatory whole source word. Never
                 // allow an edit, omission or a joined sound to stand in for it.
                 String particle = negativeAnchor(value);
+                if (passage && value.equals("ma")) particle = "ما";
+                if (passage && value.equals("vama")) particle = "وما";
+                if (passage && value.equals("fama")) particle = "فما";
                 if (particle != null) {
                     literal[i] = particle;
                     nativeCount++;
                 } else {
-                    if (value.isEmpty() || VoiceTranscript.preserveBoundaryWord(word)
+                    if (value.isEmpty() || passage && value.length() < 2 || VoiceTranscript.preserveBoundaryWord(word)
                             || VoiceTranscript.preserveBoundaryWord(value)) return null;
                     roman[i] = value;
                 }
                 letters += value.length();
             }
         }
-        if (nativeCount == query.size() || letters > 96) return null;
-        int minimum = query.size() == 1 ? 13 : 8;
+        if (nativeCount == query.size() || letters > (passage ? 160 : 96)) return null;
+        // Dictation often writes "wa lam" separately. Bind both sounds to
+        // one printed word and still require that word in the source.
+        if (passage) for (int i = 1; i < literal.length; i++) {
+            if ("va".equals(roman[i-1]) && ("لم".equals(literal[i]) || "لا".equals(literal[i])
+                    || "لن".equals(literal[i]) || "ما".equals(literal[i]))) {
+                literal[i-1] = "و" + literal[i];
+                roman[i-1] = null;
+                literal[i] = "";
+            }
+        }
+        int minimum = passage ? 16 : query.size() == 1 ? 13 : 8;
         if (letters < minimum) return null;
-        return new SpokenPhrase(literal, roman, nativeCount > 0, hindi);
+        return new SpokenPhrase(literal, roman, nativeCount > 0, hindi, passage);
     }
 
     private static String negativeAnchor(String word) {
@@ -97,12 +118,13 @@ final class SpokenPhrase {
         }
     }
 
-    private SpokenPhrase(String[] literal, String[] roman, boolean mixed, boolean hindi) {
+    private SpokenPhrase(String[] literal, String[] roman, boolean mixed, boolean hindi, boolean passage) {
         this.devanagari = hindi;
         count = literal.length;
         this.mixed = mixed;
         nativeWords = literal;
         sounds = roman;
+        if (passage) return; // The source determines where each ayah ends.
         // Join each romanized run once. Its boundaries with Arabic remain fixed.
         for (int i = 0; i < count;) {
             if (roman[i] == null) { i++; continue; }
@@ -111,6 +133,63 @@ final class SpokenPhrase {
             while (i < count && roman[i] != null) joined.append(roman[i++]);
             sounds[start] = REPEAT.matcher(joined).replaceAll("$1");
         }
+    }
+
+    /**
+     * Consume one complete ayah body in order. A Roman run may have
+     * different spaces, but must stop at every native or negative anchor
+     * and at the verse boundary. No omissions or truncated final words.
+     */
+    int consumeAyah(int from, int start, List<String> words, String[] expanded, String[] source) {
+        if (source == null || source.length - start < 2 || source.length - start > 24 || from + 2 > count)
+            return -1;
+        int q = from, pos = start, edits = 0;
+        while (pos < source.length) {
+            if (q == count) return -1;
+            if (nativeWords[q] != null) {
+                if (!nativeWords[q].equals(words.get(pos))
+                        && (expanded == null || !nativeWords[q].equals(expanded[pos]))) return -1;
+                pos++;
+                q++;
+                if (q < count && "".equals(nativeWords[q])) q++;
+                continue;
+            }
+            if (sounds[q].charAt(0) != source[pos].charAt(0)) return -1;
+            int boundary = q + 1;
+            while (boundary < count && nativeWords[boundary] == null) boundary++;
+            StringBuilder written = new StringBuilder(), spoken = new StringBuilder();
+            while (pos < source.length) {
+                String word = words.get(pos);
+                if (pos > start && boundary < count && (nativeWords[boundary].equals(word)
+                        || expanded != null && nativeWords[boundary].equals(expanded[pos]))) break;
+                if (ArabicPassage.protectedWord(word) || WordSpacing.possibleJoinedNegative(word)) return -1;
+                String part = source[pos++];
+                append(written, part);
+                int lam = assimilatedLam(part, word);
+                append(spoken, lam < 0 ? part : part.substring(0, lam) + part.substring(lam + 1));
+            }
+            if (written.length() == 0) return -1;
+            String full = written.toString(), assimilated = spoken.toString();
+            StringBuilder heard = new StringBuilder();
+            int best = 2, next = -1;
+            for (int end = q; end < boundary; end++) {
+                append(heard, sounds[end]);
+                if (heard.length() > full.length() + 1) break;
+                if (heard.length() < assimilated.length() - 3 || pos < source.length && end + 1 != boundary) continue;
+                String target = heard.toString();
+                int budget = target.length() >= 10 && edits == 0 ? 1 : 0;
+                int cost = pauseDistance(target, full, budget);
+                if (cost > 0 && !full.equals(assimilated))
+                    cost = Math.min(cost, pauseDistance(target, assimilated, budget));
+                if (cost > budget) continue;
+                if (cost < best) { best = cost; next = end + 1; }
+                else if (cost == best) next = -1;
+            }
+            if (next < 0) return -1;
+            q = next;
+            edits += best;
+        }
+        return q - from >= 2 ? q : -1;
     }
 
     TextMatch match(List<String> words, String[] expanded, String[] source) {

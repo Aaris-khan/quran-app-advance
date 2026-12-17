@@ -44,6 +44,7 @@ public final class LiveReadingChecks {
         checks = 0;
         longNoisyPrimary();
         droppedBoundary();
+        repeatedEnding();
         rapidCardMotion();
         readingSpace();
         bidirectionalReading();
@@ -79,6 +80,17 @@ public final class LiveReadingChecks {
         corrections.onTarget(0, false);
         for (int i = 1; i <= 6; i++) corrections.onTarget(i * 140, false, -1);
         check(corrections.leadLines() == 2, "Backward corrections cannot be counted as a burst of reading");
+        VoiceGlideMotion rapid = new VoiceGlideMotion(1);
+        rapid.onTarget(0, false);
+        rapid.onTarget(55, false);
+        check(rapid.leadLines() == 2, "A single burst cannot set the speed");
+        for (int i = 2; i < 9; i++) rapid.onTarget(i * 55, false);
+        check(rapid.leadLines() == 3, "Rapid partials accumulate over a measured interval");
+        rapid.onTarget(4200, false);
+        check(rapid.leadLines() == 2, "A pause releases the extra line");
+        rapid.clearPace();
+        for (int i = 0; i < 8; i++) rapid.onTarget(100, false);
+        check(rapid.leadLines() == 2, "Buffered callbacks with no clock progress have no speed");
         for (int height : new int[]{1, 80, 160, 320, 600, 950}) {
             double anchor = motion.readingAnchor(height, 72, 1800);
             check(anchor >= Math.min(height / 2.,36) && anchor <= height / 2.,
@@ -129,6 +141,28 @@ public final class LiveReadingChecks {
                 "An ambiguous restart at a shared opening cannot rewind the reader");
         check(repeated.hear(2,950,false,"هو الله الذي لا اله الا هو الملك") != null && repeated.current == b,
                 "The first distinguishing word releases a held position");
+    }
+
+    private static void repeatedEnding() {
+        Reader reader = new Reader(OPENING);
+        reader.hear(1, 0, true, OPENING.arabic);
+        VoiceFollowTracker.Candidate next = reader.hear(2, 180, false, "الحمد لله", "الله الرحمن الرحيم");
+        check(next != null && reader.current == SECOND && next.match.activeWordIndex == 1
+                && next.match.exact == 2, "A stale prior ending cannot delay two unique new words");
+        check(reader.hear(2, 270, false, "الحمد لله رب").match.activeWordIndex == 2,
+                "The third word extends the new reading");
+        Ayah repeated = first(3, "الحمد لله الذي");
+        Reader tie = new Reader(OPENING, Arrays.asList(OPENING, SECOND, repeated));
+        tie.hear(1, 0, true, OPENING.arabic);
+        check(tie.hear(2, 180, false, "الحمد لله", "الله الرحمن الرحيم") == null,
+                "A shared opening waits for more primary text");
+        check(tie.hear(2, 270, false, "الحمد لله رب", "الله الرحمن الرحيم") != null
+                && tie.current == SECOND, "Distinctive word releases the held opening");
+        Ayah guarded = first(1, "كلمة طويلة هنا لا");
+        Reader qualifier = new Reader(guarded, Arrays.asList(guarded, SECOND));
+        qualifier.hear(1, 0, true, "كلمة طويلة هنا");
+        check(qualifier.hear(2, 180, false, "الحمد لله رب", "طويلة هنا لا") == null,
+                "A missing qualifier cannot be dismissed as a stale ending");
     }
 
     private static void rapidCardMotion() {

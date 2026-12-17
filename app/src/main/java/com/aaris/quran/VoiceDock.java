@@ -1,10 +1,13 @@
 package com.aaris.quran;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.text.method.TransformationMethod;
@@ -87,7 +90,7 @@ final class VoiceDock extends LinearLayout {
         highContrast=value;
         backgroundVersion=Glass.appearanceVersion();
         statusPanel.setBackground(new Surface(getContext(),Surface.Kind.PANEL,value));
-        button.setBackground(Glass.touch(getContext(),Surface.Kind.PRIMARY,value));
+        refreshButton();
         refreshInk();
         if(value)icon.setAlpha(1f);
     }
@@ -125,7 +128,9 @@ final class VoiceDock extends LinearLayout {
     }
 
     void update(boolean enabled,boolean follow,PersistentVoiceController.State state,String detail) {
+        boolean toggle = enabled != micEnabled;
         micEnabled=enabled;following=follow;this.state=state;
+        if (toggle) refreshButton();
         icon.type=enabled?"stop":"mic";refreshInk();icon.setAlpha(1f);icon.invalidate();
         String purpose=follow?"voice follow":"voice search";
         String summary=stateLabel(state,follow);
@@ -175,11 +180,25 @@ final class VoiceDock extends LinearLayout {
         statusPanel.setTooltipText(description);
     }
 
+    private void refreshButton() {
+        if (!micEnabled) {
+            button.setBackground(Glass.touch(getContext(),Surface.Kind.PRIMARY,highContrast));
+            return;
+        }
+        // Use a stable filled stop control, including between phrases.
+        // Only the meter changes during capture.
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(dp(getContext(), Glass.appearance.corners));
+        shape.setColor(Glass.appearance.accent);
+        int ripple = Appearance.readable(0xffffffff, Glass.appearance.accent);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000 | (ripple & 0xffffff)), shape, null));
+    }
+
     private void refreshInk(){
         status.setTextColor(highContrast?INK:MUTED);
         heard.setTextColor(highContrast?INK:MUTED);
-        int fill=Appearance.mix(Glass.appearance.buttonSurface(),Glass.appearance.accent,.15f);
-        icon.color=micEnabled?Appearance.readable(Glass.appearance.accent,fill):Glass.appearance.buttonInk();
+        int fill=micEnabled?Glass.appearance.accent:Appearance.mix(Glass.appearance.buttonSurface(),Glass.appearance.accent,.15f);
+        icon.color=micEnabled?Appearance.readable(0xffffffff,fill):Glass.appearance.buttonInk();
         if(highContrast)icon.color=Appearance.readable(icon.color,fill);
         level.ink=icon.color;level.invalidate();
         icon.invalidate();

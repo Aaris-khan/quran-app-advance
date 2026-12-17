@@ -565,6 +565,13 @@ public final class SearchEngine {
         if(mode==Mode.FULL&&!longUser&&intent.equals("TEXT")&&originals.size()==1&&!results.isEmpty())
             suppressIncidentalMatches(results,originals.get(0).original);
         if(!intent.equals("TEXT"))passage=null;
+        else if(mode==Mode.FULL && !ordered && !longUser && originals.size()==1
+                && originals.get(0).origin==Origin.USER && raw.length()<=LongQuery.SHORT_CHARS
+                && !spokenWords.isEmpty() && (results.isEmpty()
+                || results.get(0).match.exact < results.get(0).match.total)) {
+            spoken=TextMatch.tokens(raw);
+            passage=passages.findPronunciation(spoken,spokenWords);
+        }
         if(passage!=null)prependPassage(passage,spoken,candidates,results,trace);
         trace.put("variants",variants.size());trace.put("candidates",candidates.size());trace.put("accepted",results.size());
         trace.put("rejected",Math.max(0,candidates.size()-results.size()));
@@ -621,15 +628,29 @@ public final class SearchEngine {
     /** Cheap rescue for lower-ranked speech alternatives. No fuzzy or translation scans. */
     public Response exactSpeechPassage(String input) {
         if(input==null||input.length()>LongQuery.SHORT_CHARS||!arabicOnly(input))return null;
+        return quickPassage(input, true);
+    }
+
+    /** A provisional search card while broader multilingual scoring continues.
+     * Only the primary input may use a clearly labelled pronunciation match. */
+    public Response previewPassage(String input) {
+        if(input==null||input.length()<5||input.length()>LongQuery.SHORT_CHARS
+                ||input.indexOf(' ')<0||input.codePoints().anyMatch(Character::isDigit))return null;
+        return quickPassage(input, false);
+    }
+
+    private Response quickPassage(String input, boolean alternative) {
         long started=System.nanoTime();
-        List<String> words=Arabic.tokens(Arabic.tolerant(input));
-        QuranPassage span=passages.find(words,word->wordDocuments(arabic,word),true);
-        if(span==null||span.approximate)return null;
+        boolean arabicText=alternative||arabicOnly(input);
+        List<String> words=arabicText?Arabic.tokens(Arabic.tolerant(input)):TextMatch.tokens(input);
+        QuranPassage span=arabicText?passages.find(words,word->wordDocuments(arabic,word),true)
+                :passages.findPronunciation(words,spokenWords);
+        if(span==null||arabicText&&span.approximate)return null;
         List<Result> results=new ArrayList<>();
         Map<String,Integer> trace=new LinkedHashMap<>();
         prependPassage(span,words,new HashSet<>(),results,trace);
         trace.put("candidates",results.size());
-        trace.put("speech_alternative",1);
+        trace.put(alternative?"speech_alternative":"passage_preview",1);
         return new Response(input,"TEXT",results,Collections.singletonList(new Variant(new Query(input,Origin.USER,false))),
                 trace,started,null,span);
     }
@@ -638,10 +659,13 @@ public final class SearchEngine {
                                 List<Result> results,Map<String,Integer> trace){
         results.removeIf(result->span.contains(result.ayah));
         trace.put("passage_ayahs",span.last-span.first+1);
-        int edits=span.spacingRepaired?span.spacingChanges:span.approximate?1:0;
+        int edits=span.spacingChanges+span.wordChanges;
+        if(span.pronunciation)trace.put("passage_pronunciation",1);
         trace.put("passage_edits",edits);
         if(span.spacingRepaired)trace.put("passage_spacing",edits);
-        List<String> reasons=Collections.singletonList((span.spacingRepaired?"Word spacing repaired · ":
+        List<String> reasons=Collections.singletonList((span.pronunciation?"Pronunciation across consecutive ayahs · ":
+            span.spacingRepaired?"Word spacing repaired · ":
+            span.wordChanges==2?"Possible passage, two spellings differ · ":
             span.approximate?"Possible passage, one word differs · ":
             "Ordered Arabic passage · ")+span.reference());
         // Each result describes the same full alignment. Its highlight belongs only to that ayah.

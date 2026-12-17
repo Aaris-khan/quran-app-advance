@@ -1,0 +1,99 @@
+# Checking recitation and passage search
+
+## What changed
+
+* On Android 13 and later, **Soft voice boost** can relearn a quieter room
+  during the same listening session. The 16 kHz filter processes one 20 ms
+  frame at a time. It keeps the existing gain ceiling and peak limiter.
+* Reader movement uses progress across short callbacks. Fast reading can
+  reveal more of the next ayah. A pause or manual scroll resets the pace.
+  The preview uses the original Arabic above the translation. Only a
+  confirmed position replaces that preview with the next reading card.
+* If a speech provider repeats the old ending as a competing transcript,
+  the reader can use two new words when they identify a unique adjacent
+  opening in the local window. A competing passage or an uncertain negative
+  can still hold the marker.
+* With the search index ready, a unique Arabic passage or a possible
+  pronunciation match can appear while the other results are ranked.
+  Each result retains the query. Sound-based matches have zero literal
+  evidence words and cannot move the live reading marker.
+
+## Reproduce the checks
+
+Build the content as described in the [README](../README.md#offline-checks).
+Use JDK 21. Set `JARS` to the directory containing the files pinned in
+[`dependencies.json`](../tools/host-search/dependencies.json).
+
+```sh
+python3 tools/check.py --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
+  --aapt2 "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+python3 tools/replay_recitation.py --dependencies "$JARS" --corpus
+python3 tools/check_federated_search.py --dependencies "$JARS"
+python3 tools/check_federated_search.py --dependencies "$JARS" --challenge
+python3 tools/check_federated_search.py --dependencies "$JARS" --holdout
+python3 tools/live_preview.py --check-search --check-layout --check-lifecycle --check-voice-recovery
+```
+
+### Reading transitions
+
+The challenge sends a final transcript from one ayah followed by a partial
+from the next one. Mode 3 supplies two new words plus the last three words
+of the old ayah as another hypothesis. Run the same diagnostic harness
+against the old and new production classes to compare them.
+
+| Mode 3 after the previous position was confirmed | Base `374d8245` | Updated |
+| --- | ---: | ---: |
+| Confirmed starting positions | 5,488 | 5,488 |
+| Correct next word position | 316 | 4,864 |
+| Wrong position or rewind | 8 | 0 |
+| Held for more evidence | 5,164 | 624 |
+
+In mode 2 the provider drops the last word, then sends three fresh words
+and a stale alternative. Both versions recover 4,716 of 5,111 confirmed
+starts with zero wrong positions. The clean transcript replay tests
+23,285 callbacks and reaches all 6,236 final positions. These are
+transcript tests. They cannot measure the time a phone takes to hear speech.
+
+### Sound and search
+
+`VoiceGainChecks.afterPause` exercises noisy rooms, a loud phrase and
+quiet synthetic speech on the same request. It separately checks hiss,
+mains hum and clicks. In its breathy onset case, the first 20 ms exceeded
+twice the input RMS in 101 of 120 trials, compared with 1 of 120 on
+`374d8245`. The lower-frequency case changed from 2 to 99. None of the
+120 hiss, hum or click trials in each control group crossed that threshold.
+The extra boost re-arms only after louder audio or an established noise
+profile. `steadyQuietReading` compares the same next consonant after
+140 ms and 360 ms breaths to catch sudden jumps in a quiet passage.
+Passing the gain threshold measures signal amplitude.
+Actual recognition also depends on the device and its speech provider.
+
+For a separate replay with recorded speech, use the [audio inputs and model
+settings](VOICE_STREAM_SEARCH_2026_12_16.md#inputs-and-reproduction) and run
+`python3 tools/check_federated_search.py --dependencies "$JARS" --recordings "$CLIPS" --whisper "$MODEL"`.
+This compares search results after an independent recognizer transcribes
+whole Surahs. A word heard near a boundary can be assigned to either clip
+by its timestamp. The recognizer and recordings are test inputs only.
+
+`SmartQuranRuntimeChecks.passagePreviews` compares the early preview
+with the final ranking for six Roman, Devanagari and mixed-script queries.
+It also checks incomplete endings, reversed ayahs and a missing negative.
+The broader challenge and holdout measure top results independently.
+Repeated text may belong to several ayahs. A unique page cannot always be
+inferred from those words alone.
+
+## Phone checks
+
+1. On a compatible phone, compare **Soft voice boost** on and off. Try a
+   low voice after a loud phrase and a short pause. Repeat with a fan.
+   Check that the displayed words follow the actual speech and the stop
+   control ends capture. Confirm fallback on a provider without audio input.
+2. Open 2:282 with a translation, read the final lines and continue into
+   2:283. Check that both the active word and the opening of 2:283 stay
+   above the microphone. Repeat with a larger font and a narrower viewport.
+3. Speed up, pause, scroll manually and resume. Watch for a jump on the
+   first word after a long translation. At the end of 114 there is no
+   next Surah to preview.
+4. Search for `कुल हुवल्लाह अहद अल्लाहुस समद`. Verify the possible match
+   for 112:1–2. Edit the query while results load. Only a current card
+   should be able to open an ayah.

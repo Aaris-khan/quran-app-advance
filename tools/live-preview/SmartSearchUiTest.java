@@ -145,6 +145,22 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void hindiDictationShowsPossiblePassageAndKeepsTheOriginalInput() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText field=search(activity);View root=(View)field(activity,"root");
+            assertTrue(findDescription(root,"Quran").performClick());
+            String text="कुल हुवल्लाहु अहद अल्लाहुस समद लम यलिद वलम यूलद";
+            field.setText(text);pump(200);
+            await(()->findText(root,"POSSIBLE MATCH")!=null&&hasAyah(activity,"Q:112:3"),60);
+            assertNotNull(findText(root,"Matched by pronunciation. Check the Arabic before choosing an ayah."));
+            assertEquals(text,field.getText().toString());
+            assertNull(findText(root,"MATCHED PASSAGE"));
+            VoiceDockLayoutTest.snapshot(activity,"hindi-passage-search.png");
+            assertTrue(findDescription(root,"Open ayah 112:3").performClick());pump(50);
+            assertEquals("Q:112:3",((com.aaris.quran.core.ReadingPosition)field(activity,"readingPosition")).anchorId);
+        }
+    }
+
     @Test public void libraryIncludesHindiNamesAndOnlyTheRequestedNumber() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();

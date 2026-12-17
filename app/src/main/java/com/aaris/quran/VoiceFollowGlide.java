@@ -38,6 +38,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private int offset = -1, wordIndex = -1, bottomOcclusionPx;
     private boolean enabled, posted, applyingScroll, disposed, originalKeepScreenOn;
     private boolean observing, revealTarget, waitingForLayout;
+    private int openingTop = Integer.MIN_VALUE;
     private double sourceY;
     private long lastFrameNanos;
 
@@ -128,6 +129,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
                      QuranText nextVerse, Ayah nextSource) {
         if (disposed || !enabled) return;
         readingQuran = true;
+        if (verse != text) openingTop = reposition ? Integer.MIN_VALUE : lookAhead.openingTopFor(verse);
         if (lookAhead.bind(verse, nextVerse, nextSource)) {
             // Removing a preview above the new target changes its window Y on
             // the next traversal. Never jump to the pre-removal coordinates.
@@ -140,6 +142,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     void clearTarget() {
         readingQuran = false;
         waitingForLayout = false;
+        openingTop = Integer.MIN_VALUE;
         lookAhead.clear();
         if (text != null) text.removeOnLayoutChangeListener(layoutObserver);
         text = null;
@@ -157,6 +160,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
+                openingTop = Integer.MIN_VALUE;
                 userYield.touchDown(SystemClock.uptimeMillis());
                 revealTarget = false;
                 motion.clearPace();
@@ -180,6 +184,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     /** Call after a successful user accessibility or vertical keyboard scroll command. */
     void onUserScrollCommand() {
         if (disposed) return;
+        openingTop = Integer.MIN_VALUE;
         userYield.scrollCommand(SystemClock.uptimeMillis());
         revealTarget = false;
         motion.clearPace();
@@ -220,9 +225,23 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         if (waitingForLayout) {
             waitingForLayout = false;
             if (usable() && !isYieldingToUser()) {
+                // The real ayah can be several screens below its opening.
+                // Place it where that opening was before Android draws the
+                // first frame. Only the confirmed word drives later motion.
+                if (openingTop != Integer.MIN_VALUE && text.getLayout() != null && offset >= 0) {
+                    scroll.getLocationInWindow(scrollLocation);
+                    text.getLocationInWindow(anchorLocation);
+                    int top = scrollLocation[1] + scroll.getPaddingTop();
+                    int delta = anchorLocation[1] + text.getTotalPaddingTop() - text.getScrollY() - openingTop;
+                    if (openingTop >= top && openingTop < top + readableHeight() && delta > 0) {
+                        applyingScroll = true;
+                        try { scroll.scrollBy(0, delta); } finally { applyingScroll = false; }
+                    }
+                }
                 measureSource();
                 motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY, revealTarget);
             }
+            openingTop = Integer.MIN_VALUE;
         }
         schedule();
     }

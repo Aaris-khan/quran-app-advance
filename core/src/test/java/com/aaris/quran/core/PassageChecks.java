@@ -13,14 +13,57 @@ final class PassageChecks {
         return new SearchEngine.Document(new Ayah(surah, number, words, References.sha256(words), ordinal), "");
     }
 
+    private static void spokenPassages() {
+        SearchEngine.Document a = new SearchEngine.Document(row(112,1,1,
+                "بسم الله الرحمن الرحيم قل هو الله احد").ayah, "", "bismi l-lahi l-rahmani l-rahimi qul huwa l-lahu ahadun");
+        SearchEngine.Document b = new SearchEngine.Document(row(112,2,2,"الله الصمد").ayah, "", "al-lahu l-samadu");
+        SearchEngine.Document c = new SearchEngine.Document(row(112,3,3,"لم يلد ولم يولد").ayah, "", "lam yalid walam yulad");
+        SearchEngine search = new SearchEngine(Arrays.asList(c,b,a));
+        String pair = "qul huwallahu ahad allahus samad";
+        for (String input : Arrays.asList(pair, "कुल हुवल्लाह अहद अल्लाहुस समद", "قل هو الله احد allahus samad",
+                pair+" lam yalid walam yulad", pair+" lam yalid wa lam yulad")) {
+            SearchEngine.Response r = search.searchText(input,5);
+            SearchEngine.Response early = search.previewPassage(input);
+            check(early != null && early.passage.pronunciation && early.trace.containsKey("passage_preview")
+                    && early.passage.reference().equals(r.passage.reference()),"Same possible passage before and after ranking");
+            check(r.passage != null && r.passage.pronunciation && r.passage.approximate
+                    && r.passage.first == 1 && r.passage.last == (input.endsWith("yulad") ? 3 : 2),
+                    "Connected speech across complete ayahs " + input);
+            check(r.results.get(0).ayah == a.ayah && r.results.get(1).ayah == b.ayah
+                    && r.results.get(0).match.exact == 0 && r.results.get(0).match.pronunciation
+                    && r.results.get(1).evidenceQuery.isEmpty() && input.equals(r.query),
+                    "Retain original query and avoid fabricated quotation highlights");
+            check(search.searchRecitation(input,3).passage == null && search.exactSpeechPassage(input) == null,
+                    "Sound matches cannot move a reader or certify a speech alternative");
+        }
+        for (String input : Arrays.asList(pair+" yalid walam yulad", pair+" lam yalid lam yulad",
+                pair+" lam yalid", pair+" not", pair+" a", pair+" lam yalid wala yulad",
+                "allahus samad qul huwallahu ahad", "qul huwallahu ahad", "qul huwallahu ahad allahus")) {
+            check(search.searchText(input,5).passage == null,"Reject incomplete or contradictory reading " + input);
+            check(search.previewPassage(input) == null,"No provisional card for " + input);
+        }
+        SearchEngine.Document other = new SearchEngine.Document(row(113,1,3,a.ayah.arabic).ayah,"",a.transliteration);
+        SearchEngine.Document duplicate = new SearchEngine.Document(row(113,2,4,b.ayah.arabic).ayah,"",b.transliteration);
+        check(new SearchEngine(Arrays.asList(a,b,other,duplicate)).searchText(pair,5).passage == null,
+                "Two locations cannot establish a unique passage");
+        check(new SearchEngine(Arrays.asList(a,duplicate)).searchText(pair,5).passage == null,
+                "Pronunciation never crosses a missing source or surah");
+        check(new SearchEngine(Arrays.asList(a,new SearchEngine.Document(b.ayah,"","samad")))
+                .searchText(pair,5).passage == null,"Misaligned hints must not support a passage");
+    }
+
     static int run() {
         checks = 0;
+        spokenPassages();
         SearchEngine.Document first = row(1, 1, 1, "بداية كلمة زرقاء");
         SearchEngine.Document middle = row(1, 2, 2, "شمس صغيرة");
         SearchEngine.Document last = row(1, 3, 3, "فوق جبل بعيد");
         SearchEngine index = new SearchEngine(Arrays.asList(last, first, middle));
         String phrase = "كلمة زرقاء شمس صغيرة فوق جبل";
         SearchEngine.Response preview=index.searchArabicPreview(phrase,2);
+        check(index.previewPassage(phrase).passage.reference().equals("1:1–3")
+                && index.previewPassage("1:1") == null && index.previewPassage(phrase.replace("زرقاء","صفراء")) == null,
+                "Only complete Arabic passages can arrive ahead of ranking");
         check(preview.trace.containsKey("direct_passage") && preview.results.size()==2
                 && preview.candidates==3 && preview.results.get(0).ayah==first.ayah
                 && preview.passage.reference().equals("1:1–3"), "Fast preview respects the limit and keeps the whole reference");
@@ -123,6 +166,20 @@ final class PassageChecks {
         check(repeated.search(phrase,10).passage == null, "Repeated whole runs have no unique winner");
         check(repeated.search(phrase.replace("فوق","تحت"),10).passage == null,"Two approximate matches abstain");
         check(index.search(phrase.replace("شمس صغيرة","ورد كبير"),10).passage == null,"Two unrelated substitutions abstain");
+        String slips = "بداية كلنة زرقاء شمس صغبرة فوق جبل بعيد";
+        SearchEngine.Response possible = index.search(slips, 5);
+        check(possible.passage != null && possible.passage.wordChanges == 2 && possible.passage.approximate
+                && possible.passage.first == 1 && possible.passage.last == 3, "Separate spelling slips in different ayahs");
+        check(possible.results.get(0).match.exact == 6 && possible.results.get(1).evidenceQuery.equals("شمس")
+                && !possible.results.get(0).evidenceQuery.contains("كلمة")
+                && possible.results.get(2).evidenceQuery.equals(last.ayah.arabic)
+                && possible.trace.get("passage_edits") == 2, "Neither substitution counts as a witness");
+        check(index.exactSpeechPassage(slips) == null && index.searchRecitation(slips,5).passage == null
+                && repeated.search(slips,5).passage == null, "No voice navigation or tied spelling repair");
+        for (String unsafe : Arrays.asList(slips.replace("صغبرة","صغيرة").replace("بداية","بدايهه"),
+                slips.replace("بعيد","بعيض"), slips.replace("كلنة","لمكلمة"), slips.replace("فوق جبل","جبل فوق"),
+                slips.replace("صغبرة", "صغبرة لا"), slips.replace("صغبرة", "كبيرة"),slips.replace("بداية ", "")))
+            check(index.search(unsafe, 5).passage == null, "Reject unsafe multi-word repairs " + unsafe);
         check(index.search("كلمة زرقاء test شمس صغيرة فوق جبل",10).passage == null,"Do not erase another script");
         check(index.search("كلمة زرقاء ١ شمس صغيرة فوق جبل",10).passage == null,"Do not erase a number");
         check(index.search("كلمة زرقاء شمس صغيرة فوق جبل",Collections.singletonList(

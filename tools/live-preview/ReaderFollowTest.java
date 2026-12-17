@@ -113,6 +113,28 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void nextSurahCanBeSeenButIsNotMarkedBeforeItIsHeard() throws Exception {
+        try (ActivityController<MainActivity> host = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = openFocusReader(host, 1, 7);
+            startMicrophone(activity);
+            QuranText active = verse(activity, "Q:1:7");
+            ViewGroup card = (ViewGroup)active.getParent();
+            int children = card.getChildCount();
+            VoiceTranscript speech = new VoiceTranscript();
+            hearLocal(activity, speech.acceptReader(1, Collections.singletonList(
+                    app.content.ayah("Q:1:7").arabic), true, 100));
+            pump(900);
+            assertEquals("Q:1:7",field(activity,"voiceCheckpointId"));
+            assertEquals(1, field(activity,"readerSurah"));
+            ViewGroup opening = (ViewGroup)card.getChildAt(card.indexOfChild(active)+1);
+            TextView text = (TextView)opening.getChildAt(1);
+            assertEquals(app.content.ayah("Q:2:1").arabic, text.getText().toString());
+            assertTrue(windowY(text)+text.getHeight() <= windowY((View)field(activity,"voiceDock")));
+            invoke(activity,"stopVoice");pump(90);
+            assertEquals(children,card.getChildCount());
+        }
+    }
+
     @Test @Config(qualifiers="w340dp-h640dp-mdpi")
     public void nextPageOpeningFitsAboveTheDockOnASmallPhone() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
@@ -161,8 +183,10 @@ public final class ReaderFollowTest {
         assertTrue(windowY(excerpt)>windowY(active)+active.voiceLineCenterY());
         assertTrue("The next Arabic line fits before the microphone",
                 windowY(excerpt)+excerpt.getTotalPaddingTop()+excerpt.getLayout().getLineBottom(0)<=windowY(mic));
-        assertTrue("The bottom of the two-line preview clears the microphone",
+        assertTrue("The bottom of the upcoming Arabic clears the microphone",
                 windowY(excerpt)+excerpt.getHeight()<=windowY(mic));
+        if (ayah == 282 && scroll.getHeight() >= 700 && scroll.getWidth() >= 400)
+            assertTrue("Use the spare viewport for upcoming Arabic", excerpt.getMaxLines() >= 3);
         VoiceDockLayoutTest.snapshot(activity,"live-opening-2-"+ayah+"-"+scroll.getWidth()+".png");
         assertTrue("Translation remains available",translation.isShown());
         ArrayList<String> hints=new ArrayList<>();
@@ -176,7 +200,11 @@ public final class ReaderFollowTest {
             SourceText next=new SourceText(app.content.ayah(nextId).arabic);
             String continuing=ending+" "+next.range(0,5).text;
             hearLocal(activity,speech.acceptReader(1,Collections.singletonList(continuing),false,1200));
-            pump(500);
+            pump(60);
+            QuranText arrived = verse(activity,nextId);
+            assertTrue("Skip the translation before settling the incoming line",
+                    windowY(arrived) + arrived.voiceLineCenterY() < windowY(mic));
+            pump(440);
             assertEquals(nextId,field(activity,"voiceAnchorId"));
             assertEquals(count,card.getChildCount());
             QuranText confirmed=verse(activity,nextId);
