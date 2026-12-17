@@ -82,7 +82,7 @@ final class ReaderLookAhead {
         excerpt.setTextDirection(View.TEXT_DIRECTION_RTL);
         excerpt.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         excerpt.setGravity(Gravity.START);
-        excerpt.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        excerpt.setBreakStrategy(current.getBreakStrategy());
         excerpt.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         excerpt.setMaxLines(2);
         excerpt.setText(source.arabic);
