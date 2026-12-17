@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
     private int voiceInsetRight,voiceInsetBottom;
     private final Runnable voiceDockPosition=this::positionVoiceDock;
     private EditText searchField;
-    private TextView voiceSearchLanguage;
+    private TextView voiceSearchLanguage,voiceSearchBoost;
     private List<String> voiceHypotheses=Collections.emptyList();
     private VoiceTranscript.Update queuedFollowUpdate;
     private boolean voiceLookupRunning,automaticVoiceNavigation;
@@ -448,7 +448,7 @@ public final class MainActivity extends Activity {
         markManualVoiceNavigation();disposeReaderGlide();searchField=null;searchStatus=null;renderedSearchQuery=null;
         wordAudioPromptGeneration++;
         applyWindowAppearance();
-        voiceSearchLanguage=null;captureReaderPosition();hideKeyboard();activeScroll=null;readerScroll=null;restoringReader=null;readerListenButton=null;readerVerses.clear();readerPlayButtons.clear();readerBookmarkButtons.clear();evidenceControls.clear();searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();if(debounce!=null)ui.removeCallbacks(debounce);hidePeek();layout.removeAllViews();searching=false;activeSearchRefresh=null;searchProgress=null;
+        voiceSearchLanguage=voiceSearchBoost=null;captureReaderPosition();hideKeyboard();activeScroll=null;readerScroll=null;restoringReader=null;readerListenButton=null;readerVerses.clear();readerPlayButtons.clear();readerBookmarkButtons.clear();evidenceControls.clear();searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();if(debounce!=null)ui.removeCallbacks(debounce);hidePeek();layout.removeAllViews();searching=false;activeSearchRefresh=null;searchProgress=null;
         header=row(this);pad(header,20,10);layout.addView(header,new LinearLayout.LayoutParams(-1,-2));
         body=column(this);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         recitationBanner=recitationMiniPlayer();observeVoiceDockFooter(recitationBanner);LinearLayout.LayoutParams playerSize=new LinearLayout.LayoutParams(-1,-2);playerSize.setMargins(dp(this,16),dp(this,4),dp(this,16),dp(this,5));layout.addView(recitationBanner,playerSize);refreshRecitation();
@@ -2932,7 +2932,10 @@ public final class MainActivity extends Activity {
             public void onPrepareHints(){refreshVoiceBiasHints();}
             public void onStateChanged(PersistentVoiceController.State state,String detail){
                 voiceState=state;voiceDetail=detail;
-                if(state==PersistentVoiceController.State.OFF||state==PersistentVoiceController.State.UNAVAILABLE)cancelVoiceFollow();
+                if(state==PersistentVoiceController.State.OFF||state==PersistentVoiceController.State.UNAVAILABLE){
+                    cancelVoiceFollow();
+                    clearVoiceMarks();
+                }
                 if(state==PersistentVoiceController.State.OFF||state==PersistentVoiceController.State.UNAVAILABLE
                         ||state==PersistentVoiceController.State.SUSPENDED
                         ||state==PersistentVoiceController.State.RETRYING&&!voiceHeardFinal)voiceHeardText="";
@@ -3075,6 +3078,12 @@ public final class MainActivity extends Activity {
         if(readerGlide!=null&&readerScroll!=null){
             int[] scrollAt=new int[2],micAt=new int[2];readerScroll.getLocationInWindow(scrollAt);voiceDock.getLocationInWindow(micAt);
             int obscured=Math.max(dp(this,80),scrollAt[1]+readerScroll.getHeight()-micAt[1]+dp(this,12));
+            // Keep live speech and scripture in separate visual regions.
+            // The glide accounts for overlapping padding and dock height once.
+            boolean live=voiceEnabled()&&resumed&&voiceHadithRecord==null;
+            int clearance=live?Math.min(obscured,Math.max(0,readerScroll.getHeight()-dp(this,80))):dp(this,96);
+            if(readerScroll.getClipToPadding()!=live)readerScroll.setClipToPadding(live);
+            if(readerScroll.getPaddingBottom()!=clearance)readerScroll.setPadding(0,0,0,clearance);
             readerGlide.setBottomOcclusionPx(obscured);updateVoiceTail(readerVoiceTail,readerGlide);
         }
         if(activeScroll!=null&&activeScroll!=readerScroll&&voiceDock.getHeight()>0){
@@ -3094,7 +3103,9 @@ public final class MainActivity extends Activity {
         String detail=voiceDetail;
         boolean automatic=enabled&&voiceController.automaticLanguageRequested();
         if(enabled&&(voiceState==PersistentVoiceController.State.LISTENING||voiceState==PersistentVoiceController.State.HEARING))
-            detail=(following?"Following reading":"Listening for search")+" · "+(automatic?"Auto":voiceLanguage)+" · stays on until stopped";
+            detail=(following?"Following reading":"Listening for search")+" · "+(automatic?"Auto":voiceLanguage)
+                +(voiceController.usingSoftVoice()?" · soft voice boost":voiceController.softVoiceUnavailable()?" · standard mic":"")
+                +" · stays on until stopped";
         if(searching&&voiceSearchLanguage!=null){
             SharedPreferences preferences=getSharedPreferences("voice_session",0);
             String tag=enabled?voiceController.activeLanguage():searchVoiceLanguage(preferences);
@@ -3106,8 +3117,16 @@ public final class MainActivity extends Activity {
             String desc="Choose voice search language and start microphone. "+choice;
             if(!TextUtils.equals(voiceSearchLanguage.getContentDescription(),desc))
                 voiceSearchLanguage.setContentDescription(desc);
+            if(Build.VERSION.SDK_INT>=33&&voiceSearchBoost!=null){
+                String state=softVoiceStatus(preferences.getBoolean("soft_voice",false));
+                if(!TextUtils.equals(voiceSearchBoost.getStateDescription(),state)){
+                    voiceSearchBoost.setText("Soft voice boost · "+state);
+                    voiceSearchBoost.setStateDescription(state);
+                }
+            }
         }
         if(voiceDock!=null){voiceDock.setHighContrast(highContrast);voiceDock.update(enabled,following,voiceState,detail);voiceDock.setVisibility(content==null?View.GONE:View.VISIBLE);}
+        if(readerScroll!=null&&readerScroll.getClipToPadding()!=(enabled&&resumed&&voiceHadithRecord==null))scheduleVoiceDockPosition();
         if(hadithVoiceDock!=null){hadithVoiceDock.setHighContrast(highContrast);hadithVoiceDock.update(enabled,following,voiceState,detail);}
         refreshVoiceFeedback();
         boolean followingNow=enabled&&voiceFollowMode&&resumed;
@@ -3136,6 +3155,7 @@ public final class MainActivity extends Activity {
                     Rect visible=new Rect();
                     QuranText focus=readerVerses.get(voiceAnchorId);
                     if(focus!=null&&focus.getGlobalVisibleRect(visible))hints.addAll(focus.voiceHints(3));
+                    if(readerGlide!=null)readerGlide.addOpeningHints(hints);
                     for(QuranText verse:readerVerses.values())if(verse!=focus&&verse.getGlobalVisibleRect(visible)){
                         hints.addAll(verse.voiceHints(2));
                         if(hints.size()>=16)break;
@@ -3244,8 +3264,7 @@ public final class MainActivity extends Activity {
         boolean boost=preferences.getBoolean("soft_voice",false);
         List<String> actions=new ArrayList<>(Arrays.asList("Search Quran & Hadith","Follow Arabic recitation",
                 "Voice search language","Speech service","Stop microphone"));
-        if(Build.VERSION.SDK_INT>=33)actions.add("Soft voice boost · "+(voiceController.softVoiceUnavailable()
-                ?"Standard mic in use":boost?"On":"Off"));
+        if(Build.VERSION.SDK_INT>=33)actions.add("Soft voice boost · "+softVoiceStatus(boost));
         String[] choices=actions.toArray(new String[0]);
         new AlertDialog.Builder(this).setCustomTitle(optionsHeader).setItems(choices,(dialog,index)->{
             if(index==0){
@@ -3265,6 +3284,10 @@ public final class MainActivity extends Activity {
             else if(index==5)chooseSoftVoice(preferences,boost);
             else stopVoice();
         }).show();
+    }
+    private String softVoiceStatus(boolean requested){
+        if(!requested)return "Off";
+        return voiceController!=null&&voiceController.softVoiceUnavailable()?"Standard mic in use":"On";
     }
     private void chooseSoftVoice(SharedPreferences preferences,boolean enabled){
         new AlertDialog.Builder(this).setTitle("Soft voice boost")
@@ -3332,7 +3355,14 @@ public final class MainActivity extends Activity {
     }
     private void resetVoiceFollowPosition(){
         cancelVoiceFollow();voiceHypotheses=Collections.emptyList();voiceAnchorId="";voiceCheckpointId="";voiceHeardText="";manualVoiceYieldUntilMs=0;
+        clearVoiceMarks();
         voiceWorker.execute(voiceTracker::reset);
+    }
+    private void clearVoiceMarks(){
+        if(readerGlide!=null)readerGlide.clearTarget();
+        if(hadithGlide!=null)hadithGlide.clearTarget();
+        for(QuranText verse:readerVerses.values())verse.clearVoiceRange();
+        if(hadithVoiceText instanceof VoiceArabicText)((VoiceArabicText)hadithVoiceText).clearVoiceRange();
     }
     private void beginFollowingVisiblePassage(){
         // Search may have navigated elsewhere while the same microphone remained on.
@@ -3376,8 +3406,6 @@ public final class MainActivity extends Activity {
     private void stopVoice(boolean refreshSearch){
         pendingVoiceStart=false;voiceResumeIntent=null;cancelVoiceFollow();
         if(voiceController!=null)voiceController.stop();
-        for(QuranText verse:readerVerses.values())verse.clearVoiceRange();
-        if(hadithVoiceText instanceof VoiceArabicText)((VoiceArabicText)hadithVoiceText).clearVoiceRange();
         refreshVoiceUi();if(refreshSearch&&searching&&activeSearchRefresh!=null)activeSearchRefresh.run();
     }
     private void cancelVoiceFollow(){
@@ -3977,7 +4005,8 @@ public final class MainActivity extends Activity {
         name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
         panel.addView(name);gap(panel,6);
-        if(passage.spacingRepaired)caption(panel,"Word spacing differs. Check the original Arabic below.");
+        if(passage.spacingChanges==2)caption(panel,"Word spacing differs in two places. Check the Arabic below.");
+        else if(passage.spacingRepaired)caption(panel,"Word spacing differs. Check the original Arabic below.");
         else if(passage.approximate)caption(panel,"One word differs. Check the original Arabic below.");
         else caption(panel,"Consecutive ayahs in reading order. Choose where to start.");
         if(top.hypothesis>0)caption(panel,"Found using another voice transcription.");
@@ -4130,6 +4159,7 @@ public final class MainActivity extends Activity {
                 chooseSoftVoice(prefs,prefs.getBoolean("soft_voice",false));
             });
             boost.setContentDescription("Adjust soft voice boost");
+            voiceSearchBoost=boost;
             idle.addView(boost);
         }
         TextView status=text(this,"",14,MUTED);searchStatus=status;

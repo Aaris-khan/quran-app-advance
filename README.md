@@ -43,9 +43,11 @@ Choose Arabic in Search and recite consecutive ayahs. You can also paste the Ara
 For example, the opening three ayahs of Al-Ikhlaas appear together as **112:1–3**.
 Tap a numbered button to start reading there. The cards always show the original text.
 **Possible match** can indicate one changed, repeated or missing interior word.
-A separate spacing notice appears if a single space was missing, added or
-misplaced, even between ayahs. For example, `قل هو الله احدالله الصمد لم يلد ولم يولد`
-can still find 112:1–3. The app keeps your input and shows the original ayahs.
+A separate spacing notice appears for a missing, added or misplaced space,
+even between ayahs. For example, `قلهو الله احدالله الصمد لم يلد ولم يولد`
+can still find 112:1–3. To suggest two spacing changes, the app needs at
+least three intact words, the same letters in order and a unique location.
+The app keeps your input and shows the original ayahs.
 Spacing suggestions alone cannot move the reader or mark a word as read.
 For short spoken searches, a single ayah with closely matching words in
 reading order can rank ahead of scattered matches at the same confidence
@@ -57,7 +59,9 @@ changes to protected negatives do not qualify for an automatic passage boost.
 Arabic speech search retains up to 48 recent words, subject to a character limit.
 The first three provider alternatives can search both collections. Two further
 alternatives can recover a unique consecutive Quran passage through a word index.
-Reader following uses its own shorter context. The app never uses a search result
+While the full index loads, an unambiguous run of consecutive Arabic ayahs
+can appear immediately from the smaller Arabic index. The full results still
+follow. Reader following uses its own shorter context. The app never uses a search result
 as the transcript. Recognition still depends on the selected Android service.
 
 Try `आयतुल कुर्सी` for 2:255, `surah 112` for a chapter shortcut, or
@@ -110,10 +114,12 @@ On Android 13 or later, you can select **Soft voice boost** when you first
 choose a speech service. To try it later, long-press the microphone and choose
 **Soft voice boost** then **Enable boost**. This optional mode
 checks for a repeating voice pitch even in very faint audio and can raise a
-soft syllable from the first 20 ms frame. Once it has heard a steady background,
-it also checks for quiet sounds that stand out in a narrow range of frequencies.
-This can help with breathy sounds that have no clear pitch. It tracks steady noise,
-reduces low-frequency rumble and limits sudden peaks.
+soft syllable from the first 20 ms frame. It also checks for breathy consonants
+with no clear pitch before it has learned the background noise. This extra
+boost ends at the first voiced sound or after 160 ms of non-silent input.
+It helps keep the first syllable out of the noise estimate. The app tracks steady noise,
+reduces low-frequency rumble and limits sudden peaks. The empty Search screen
+shows the boost setting and indicates when the service uses the standard mic.
 It may also raise background noise. Live audio goes to your selected Android
 speech service, which may need a network connection. If that service cannot
 use the audio input, the app retries with the standard microphone. Choose
@@ -189,9 +195,12 @@ reader from a fixed Hindi, Urdu or English search temporarily selects Arabic.
 Your language preference remains available when you return to Search.
 
 As you approach the end of an ayah, the reader makes room for the next
-Arabic line. Faster confirmed words give you more lines to read ahead.
-If a long translation or a page boundary would hide the next ayah, its
-number and opening lines appear just above the translation. The highlight
+Arabic line. The reader measures the space from your current line to the
+microphone controls, accounting for your font size. If a long translation
+or a page boundary would hide the next ayah, its number and up to three
+opening lines appear above the translation, depending on space and pace.
+When you start midway through a long ayah, the app can give the speech
+service phrases from the visible lines to help it get started. The highlight
 and saved position stay on the words you actually read. The preview goes
 away when the next ayah takes over or you turn off the microphone.
 

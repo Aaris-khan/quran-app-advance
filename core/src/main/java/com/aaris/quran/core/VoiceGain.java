@@ -8,6 +8,9 @@ public final class VoiceGain {
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
     private int voiceHold;
+    // Stop the extra pre-calibration boost at the first vowel or after
+    // 160 ms of non-silent input. A long pause before speaking is free.
+    private int openingFrames = 8;
     private final SpeechNoiseReducer noiseReducer = new SpeechNoiseReducer();
 
     /** Remove low-frequency rumble, lift soft speech smoothly and limit peaks before conversion. */
@@ -30,7 +33,10 @@ public final class VoiceGain {
         // A short voiced onset can be below the initial background estimate. A
         // repeating waveform supplies a second cue, without waiting for more audio.
         boolean voiced = rms >= 3 && peak < 6 * rms && periodic(frame, rms < 14);
-        if (voiced) voiceHold = 5;
+        if (voiced) {
+            openingFrames = 0;
+            voiceHold = 5;
+        }
         else if (voiceHold > 0) voiceHold--;
         // Learn steady hiss even when it is louder than soft speech. Hold through
         // a vowel and its trailing consonants so they do not raise the estimate.
@@ -59,8 +65,9 @@ public final class VoiceGain {
         // boosted signal, before the final peak measurement and gain ramp.
         if (peak < 6000 && rms <= 600) {
             boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
-            double onset = noiseReducer.process(frame, learn, rms);
-            if (!voiced && onset > 0 && peak < rms * 5.5 && flux > .045) {
+            boolean checkOnset = !voiced && rms < 120 && peak < rms * 5.5 && flux > .045;
+            double onset = noiseReducer.process(frame, learn, rms, checkOnset && openingFrames > 0);
+            if (checkOnset && onset > 0) {
                 // Limit unpitched evidence to a fraction of voiced gain. A
                 // quiet fricative can precede the first vowel of the request.
                 target = Math.max(target, 1 + 11 * onset);
@@ -73,6 +80,7 @@ public final class VoiceGain {
             if (!learn || onset > 0)
                 for (short sample : frame) peak = Math.max(peak, Math.abs((int)sample));
         }
+        if (openingFrames > 0 && rms >= 3) openingFrames--;
         double ceiling = PEAK_LIMIT / Math.max(1, peak);
         double start = Math.min(gain, ceiling);
         double response = target < gain ? .75 : voiced ? .82 : .35;

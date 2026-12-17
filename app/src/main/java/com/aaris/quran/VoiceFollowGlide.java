@@ -12,6 +12,7 @@ import android.widget.TextView;
 import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.VoiceGlideMotion;
 import com.aaris.quran.core.VoiceFollowYield;
+import java.util.List;
 
 /**
  * Follows an observed source word without replacing text, stealing touches, or queuing
@@ -81,6 +82,10 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     long remainingUserYieldMs() { return userYield.remainingDelay(SystemClock.uptimeMillis()); }
 
+    void addOpeningHints(List<String> hints) {
+        if (readingQuran && usable() && !isYieldingToUser()) lookAhead.addVisibleHints(hints);
+    }
+
     /** A negative offset means an ayah-only match; otherwise offset is in rendered UTF-16. */
     void follow(View ayahCard, TextView arabicText, int activeUtf16Offset) {
         follow(ayahCard, arabicText, activeUtf16Offset, false);
@@ -95,8 +100,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         if (disposed) return;
         boolean changed = text != arabicText || offset != activeUtf16Offset;
         if (changed) {
-            int advance = text == arabicText && wordIndex >= 0
-                    ? Math.min(matchedWords, activeWordIndex - wordIndex) : matchedWords;
+            int advance = activeWordIndex < 0 ? matchedWords : Math.min(matchedWords,
+                    text == arabicText && wordIndex >= 0 ? activeWordIndex - wordIndex : activeWordIndex + 1);
             motion.onTarget(SystemClock.uptimeMillis(), reposition, advance);
             // A newer word can arrive before layout or the first display frame.
             // Keep the pending reveal, but always use the newest word's line.
@@ -233,10 +238,14 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
             scroll.postDelayed(afterYield, delay);
             return;
         }
-        if (readingQuran && !scroll.isInLayout()) lookAhead.prepare(offset, motion.leadLines(), readableHeight());
+        if (readingQuran && !scroll.isInLayout()) lookAhead.prepare(offset, motion, readableHeight());
         if (posted) return;
         double distance = distanceToAnchor();
-        if (!motion.shouldStart(distance) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) {
+        // A small correction can still expose a clipped line above the microphone.
+        // Otherwise retain the normal dead band to avoid jitter on each word.
+        boolean clipped = readingQuran && offset >= 0 && distance > 0 && !motion.isSettled(distance)
+                && lookAhead.clipped(sourceY - scroll.getPaddingTop(), readableHeight());
+        if ((!clipped && !motion.shouldStart(distance)) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) {
             revealTarget = false;
             return;
         }

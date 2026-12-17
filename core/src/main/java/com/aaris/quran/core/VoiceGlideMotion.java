@@ -31,6 +31,11 @@ public final class VoiceGlideMotion {
         } else {
             repositioning = false;
             long interval = lastTargetMs < 0 ? 0 : nowMs - lastTargetMs;
+            if (wordsAdvanced <= 0) {
+                // A corrected endpoint is not an extra word of forward progress.
+                linePace = 0;
+                return;
+            }
             if (interval >= 90) {
                 int words = Math.max(1, Math.min(6, wordsAdvanced));
                 double observed = Math.max(.55, Math.min(2.25, 560. * words / interval));
@@ -66,13 +71,22 @@ public final class VoiceGlideMotion {
     /** A run of rapid accepted words earns another line of lead. No clock-driven advance. */
     public int leadLines() { return pace >= 1.5 || linePace >= 1.8 ? 3 : 2; }
 
+    private double readingInset(double height) { return Math.min(.06 * height, 12 * density); }
+
+    private double firstCenter(double height, double lineHeight) {
+        double half = Math.min(height / 2, lineHeight / 2);
+        return Math.min(height / 2, Math.max(.16 * height, half + readingInset(height)));
+    }
+
+    /** Maximum distance from the active line's center to the bottom of an unobscured preview. */
+    public double readingRoom(double height, double lineHeight) {
+        return height - readingInset(height) - firstCenter(height, lineHeight);
+    }
+
     /** Keep the active line readable, then make room for upcoming lines and the next opening. */
     public double readingAnchor(double height, double lineHeight, double aheadBottom) {
-        double half = Math.min(height / 2, lineHeight / 2);
-        double inset = Math.min(.06 * height, 12 * density);
-        double earliest = Math.min(height / 2, Math.max(.16 * height, half + inset));
         double normal = height * (OPTICAL_CENTER - .09 * Math.min(1, Math.max(0, pace - 1)));
-        return Math.max(earliest, Math.min(normal, height - inset - aheadBottom));
+        return Math.max(firstCenter(height, lineHeight), Math.min(normal, height - readingInset(height) - aheadBottom));
     }
 
     public void clearPace() {

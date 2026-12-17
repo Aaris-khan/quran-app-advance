@@ -503,6 +503,26 @@ public final class SearchEngine {
         // Bounded corpus-attested spacing repairs per original formulation. Keep the
         // original wording and distinguish repairs from exact quotations in every result.
         List<Variant> originals=new ArrayList<>(variants);
+        // The source preview is replaced by full search once the translation
+        // index is ready. A unique literal run is already the entire first card.
+        // Avoid scoring thousands of partial word matches before showing it.
+        boolean ordered=mode!=Mode.READER&&!longUser&&originals.size()==1
+                &&originals.get(0).origin==Origin.USER&&raw.length()<=LongQuery.SHORT_CHARS
+                &&Arabic.hasArabic(raw)&&arabicOnly(raw);
+        List<String> spoken=ordered?Arabic.tokens(Arabic.tolerant(raw)):Collections.emptyList();
+        QuranPassage passage=ordered?passages.find(spoken,word->wordDocuments(arabic,word),false):null;
+        if(mode==Mode.ARABIC_PREVIEW&&passage!=null&&!passage.approximate){
+            List<Result> parts=new ArrayList<>();
+            prependPassage(passage,spoken,new HashSet<>(),parts,trace);
+            trace.put("arabic_preview",1);
+            trace.put("direct_passage",1);
+            trace.put("variants",originals.size());
+            trace.put("candidates",parts.size());
+            trace.put("accepted",parts.size());
+            trace.put("rejected",0);
+            int count=Math.min(Math.max(1,limit),parts.size());
+            return new Response(raw,"TEXT",new ArrayList<>(parts.subList(0,count)),originals,trace,started,null,passage);
+        }
         for(Variant source:originals){
             if(variants.size()>=24)break;
             for(String repaired:spacingForms(source.retrievalText,mode==Mode.READER)){
@@ -544,14 +564,8 @@ public final class SearchEngine {
         results.sort(RESULT_ORDER);
         if(mode==Mode.FULL&&!longUser&&intent.equals("TEXT")&&originals.size()==1&&!results.isEmpty())
             suppressIncidentalMatches(results,originals.get(0).original);
-        QuranPassage passage=null;
-        if(mode!=Mode.READER&&!longUser&&intent.equals("TEXT")&&originals.size()==1
-                &&originals.get(0).origin==Origin.USER&&raw.length()<=LongQuery.SHORT_CHARS
-                &&Arabic.hasArabic(raw)&&arabicOnly(raw)){
-            List<String> spoken=Arabic.tokens(Arabic.tolerant(raw));
-            passage=passages.find(spoken,word->wordDocuments(arabic,word),false);
-            if(passage!=null)prependPassage(passage,spoken,candidates,results,trace);
-        }
+        if(!intent.equals("TEXT"))passage=null;
+        if(passage!=null)prependPassage(passage,spoken,candidates,results,trace);
         trace.put("variants",variants.size());trace.put("candidates",candidates.size());trace.put("accepted",results.size());
         trace.put("rejected",Math.max(0,candidates.size()-results.size()));
         if(mode==Mode.READER)trace.put("recitation_source_only",1);
@@ -624,8 +638,9 @@ public final class SearchEngine {
                                 List<Result> results,Map<String,Integer> trace){
         results.removeIf(result->span.contains(result.ayah));
         trace.put("passage_ayahs",span.last-span.first+1);
-        trace.put("passage_edits",span.approximate?1:0);
-        if(span.spacingRepaired)trace.put("passage_spacing",1);
+        int edits=span.spacingRepaired?span.spacingChanges:span.approximate?1:0;
+        trace.put("passage_edits",edits);
+        if(span.spacingRepaired)trace.put("passage_spacing",edits);
         List<String> reasons=Collections.singletonList((span.spacingRepaired?"Word spacing repaired · ":
             span.approximate?"Possible passage, one word differs · ":
             "Ordered Arabic passage · ")+span.reference());
@@ -635,7 +650,7 @@ public final class SearchEngine {
         for(int d=span.firstDoc;d<=span.lastDoc;d++){
             candidates.add(d);
             ordered.add(new Result(docs.get(d).ayah,span.approximate?Strength.RELATED:Strength.STRONG_TEXT,
-                reasons,match.score,Collections.singletonList(0),span.approximate?1:0,match,false,false,
+                reasons,match.score,Collections.singletonList(0),edits,match,false,false,
                 span.evidence(passages,d),arabic.tokens.get(d).size(),span));
         }
         results.addAll(0,ordered);

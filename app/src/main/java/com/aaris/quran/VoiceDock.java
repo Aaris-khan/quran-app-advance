@@ -52,7 +52,7 @@ final class VoiceDock extends LinearLayout {
         heard=Glass.text(context,"",12,MUTED);heard.setMaxLines(2);
         heard.setEllipsize(TextUtils.TruncateAt.END);
         heard.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
-        heard.setPadding(0,dp(context,4),0,0);
+        heard.setPadding(0,dp(context,2),0,0);
         // Repeated partials must not make TalkBack speak over the user's recitation.
         // The current heard text is available on demand in Voice options instead.
         heard.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
@@ -100,7 +100,8 @@ final class VoiceDock extends LinearLayout {
         int textWidth=Math.max(0,maximum-statusPanel.getPaddingLeft()-statusPanel.getPaddingRight());
         if(status.getMaxWidth()!=textWidth)status.setMaxWidth(textWidth);
         if(heard.getMaxWidth()!=textWidth){
-            heard.setMaxWidth(textWidth);
+            // Do not slide the label sideways on each new partial either.
+            heard.setWidth(textWidth);
             // Recompute the visible tail on rotation or font/viewport changes.
             heard.setTransformationMethod(new HeardPreview(textWidth));
         }
@@ -113,8 +114,7 @@ final class VoiceDock extends LinearLayout {
         private final int width;
         HeardPreview(int width){this.width=width;}
         @Override public CharSequence getTransformation(CharSequence source,View view){
-            if(width<=0||TextUtils.isEmpty(source)||heard.getPaint().measureText(source,0,source.length())<=width)
-                return source;
+            if(width<=0||TextUtils.isEmpty(source))return source;
             String label=finalTranscript?"Heard":"Hearing";
             if(!anchor.isEmpty())label=anchor+" · "+label;
             CharSequence title=TextUtils.ellipsize(label,heard.getPaint(),width,TextUtils.TruncateAt.END);
@@ -158,6 +158,12 @@ final class VoiceDock extends LinearLayout {
 
     private void renderTranscript(){
         boolean show=micEnabled&&following&&!transcript.isEmpty();
+        // The caption already names the mic state and current ayah. Give
+        // those two lines a stable footprint instead of stacking a duplicate
+        // status above them. Retry and permission messages keep their own row.
+        boolean compact=show&&(state==PersistentVoiceController.State.HEARING
+            ||state==PersistentVoiceController.State.LISTENING);
+        status.setVisibility(compact?View.GONE:View.VISIBLE);
         String caption=show?(finalTranscript?"Heard: ":"Hearing: ")+transcript:"";
         if(show&&!anchor.isEmpty())caption="Reader "+anchor+" · "+caption;
         if(!TextUtils.equals(heard.getText(),caption))heard.setText(caption);

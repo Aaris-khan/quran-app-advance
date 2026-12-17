@@ -129,7 +129,41 @@ public final class VoiceGainChecks {
                 "Consonant below the old noise floor remains audible after the gain ramp");
         spectralContrast();
         weakOnsets();
+        immediateSpeech();
         return checks;
+    }
+
+    private static void immediateSpeech() {
+        // Alternate immediate starts with long digital silence. Neither
+        // supplies a noise spectrum for the first 20 ms of speech.
+        for (int kind = 0; kind < 4; kind++) {
+            java.util.Random random = new java.util.Random(7913);
+            int lifted = 0;
+            for (int trial = 0; trial < 80; trial++) {
+                VoiceGain filter = new VoiceGain();
+                short[] first = new short[VoiceGain.FRAME_SAMPLES];
+                if ((trial & 1) != 0) for (int i = 0; i < 40; i++) filter.process(first);
+                double breath = 0;
+                for (int i = 0; i < first.length; i++) {
+                    double t = 2 * Math.PI * i / VoiceGain.SAMPLE_RATE;
+                    double input = 3 * random.nextGaussian();
+                    breath = .965 * breath + 2.2 * random.nextGaussian();
+                    if (kind == 0) input += breath * Math.sin((1350 + trial * 28) * t);
+                    if (kind == 1) input += 9 * random.nextGaussian();
+                    if (kind == 2) input += 14 * Math.sin(60 * t);
+                    if (kind == 3 && i == trial) input += 1100;
+                    first[i] = (short) Math.round(input);
+                }
+                double before = rms(first);
+                filter.process(first);
+                if (rms(first) > before * 2) lifted++;
+                short[] loud = tone(32_000, trial);
+                filter.process(loud);
+                check(peak(loud) <= 30_000, "Abrupt loud signals must remain bounded after soft input");
+            }
+            check(kind == 0 ? lifted >= 60 : lifted <= 2,
+                    "First-frame breath, hiss, hum and impulse separation " + kind + ": " + lifted);
+        }
     }
 
     /** Deterministic acoustic probes. Signal level is not a recognition score. */

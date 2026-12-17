@@ -29,16 +29,22 @@ final class SpeechNoiseReducer {
 
     // Returns a bounded speech-band contrast, never a recognition confidence.
     double process(short[] samples, boolean learn, double rms) {
+        return process(samples, learn, rms, false);
+    }
+
+    double process(short[] samples, boolean learn, double rms, boolean checkOnset) {
         // Don't learn a new floor from silence, a clipped peak or a loud voice.
         // Require a stable floor for at least 160 ms. A few breathy blocks
         // separated by digital silence must not become a speech noise model.
         boolean stable = observations == 0 || rms > .72 * background && rms < 1.35 * background;
-        if (!established() && (!stable || !learn || rms < 3)) {
+        boolean calibrated = established();
+        if (!calibrated && (!stable || !learn || rms < 3)) {
             observations = 0;
-            return 0;
+            if (!checkOnset || rms < 3) return 0;
+            learn = false;
         }
         if (rms < 2 || rms > 600) return 0;
-        if (!learn && rms > background * 9) return 0;
+        if (calibrated && !learn && rms > background * 9) return 0;
         for (int i = 0; i < samples.length; i++) real[i] = samples[i];
         transform(false);
         for (int band = 0; band < BANDS; band++) {
@@ -51,7 +57,19 @@ final class SpeechNoiseReducer {
         // A rough or breathy onset may have no stable pitch and almost the
         // same total level as the room. Test the old spectrum BEFORE updating
         // it so the first syllable cannot train away the rest of the word.
-        double onset = established() && rms < 120 ? bandContrast() : 0;
+        double onset = calibrated && rms < 120 ? bandContrast() : 0;
+        if (!calibrated && checkOnset) {
+            // A short breathy consonant may arrive before the first quiet
+            // 160 ms. Never learn it as the room or filter against a partial
+            // noise estimate. Only its bounded gain cue leaves this block.
+            onset = uncalibratedOnset();
+            if (onset > 0 || !learn) {
+                observations = 0;
+                Arrays.fill(real, 0);
+                Arrays.fill(imaginary, 0);
+                return onset;
+            }
+        }
         if (onset > 0) learn = false;
         if (learn) background += (rms - background) / Math.min(10, observations + 1);
         for (int band = 0; band < BANDS; band++) {
@@ -90,6 +108,17 @@ final class SpeechNoiseReducer {
         Arrays.fill(real, 0);
         Arrays.fill(imaginary, 0);
         return onset;
+    }
+
+    private double uncalibratedOnset() {
+        // Require a concentrated mid/high speech band against the whole
+        // spectrum. Bass rumble, broadband hiss and impulses lack this shape.
+        double total = 0, peak = 0;
+        for (int i = 0; i < BANDS; i++) {
+            total += power[i];
+            if (i >= 9 && i < 36) peak = Math.max(peak, power[i] + power[i-1] + power[i-2]);
+        }
+        return Math.min(.75, Math.max(0, (peak / Math.max(1, total) - .24) * 4));
     }
 
     private double bandContrast() {

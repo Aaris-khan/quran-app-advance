@@ -197,6 +197,12 @@ public final class VoiceDockLayoutTest {
             dock.transcript(original,false,"1:2");
             assertEquals("The stop icon stays fully readable during level changes",1f,button.getAlpha(),.001f);
             assertTrue("The compact heard preview stays within the reader width",rect(heard)[0]>=8);
+            assertEquals("Live words replace the duplicate hearing label",View.GONE,panel.getChildAt(0).getVisibility());
+            int listeningHeight=dock.getHeight(),listeningWidth=dock.getWidth();
+            dock.transcript("قل",false,"1:2");pump(80);
+            assertEquals("Partial length cannot bounce the reading margin",listeningHeight,dock.getHeight());
+            assertEquals("The current ayah label stays in one place",listeningWidth,dock.getWidth());
+            dock.transcript(original,false,"1:2");pump(80);
             String preview=heard.getLayout().getText().toString();
             assertTrue("Even at 2x size the latest recognized word stays visible",preview.contains("العالمين"));
             assertTrue("The source location remains distinct from recognized speech",preview.contains("1:2"));
@@ -358,7 +364,7 @@ public final class VoiceDockLayoutTest {
     private static void set(MainActivity activity,String name,Object value)throws Exception{Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(activity,value);}
     private static void invoke(MainActivity activity,String name)throws Exception{invoke(activity,name,new Class<?>[0]);}
     private static void invoke(MainActivity activity,String name,Class<?>[] types,Object...args)throws Exception{Method m=MainActivity.class.getDeclaredMethod(name,types);m.setAccessible(true);m.invoke(activity,args);}
-    private static void snapshot(MainActivity activity,String filename)throws Exception{
+    static void snapshot(MainActivity activity,String filename)throws Exception{
         Bitmap image=render(activity.getWindow().getDecorView());
         Path output=Path.of(System.getProperty("aaris.simulator.output"));Files.createDirectories(output);
         try(FileOutputStream stream=new FileOutputStream(output.resolve(filename).toFile())){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,stream));}
