@@ -8,6 +8,7 @@ public final class VoiceGain {
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
     private int voiceHold, quietFrames;
+    private boolean recalibrateAfterPause;
     // Stop the extra pre-calibration boost at the first vowel or after
     // 160 ms of non-silent input. A long pause before speaking is free.
     private int openingFrames = 8;
@@ -33,8 +34,12 @@ public final class VoiceGain {
         // Some phones supply near-silence between phrases. A segmented
         // request can stay open for minutes, including after the room quiets.
         // Don't suppress the next breath with the previous room's spectrum.
+        // A consistently quiet recitation has no loud estimate to undo.
+        // Restarting the onset boost on every short breath pumps its level.
+        if (rms >= 120 || noiseReducer.established()) recalibrateAfterPause = true;
         if (rms < 4 && peak <= 16) {
-            if (quietFrames < 8 && ++quietFrames == 8) {
+            if (quietFrames < 8 && ++quietFrames == 8 && recalibrateAfterPause) {
+                recalibrateAfterPause = false;
                 noiseReducer.reset();
                 openingFrames = 8;
                 floor = 6;

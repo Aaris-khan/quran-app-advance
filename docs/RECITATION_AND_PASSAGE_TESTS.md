@@ -58,8 +58,22 @@ transcript tests. They cannot measure the time a phone takes to hear speech.
 
 `VoiceGainChecks.afterPause` exercises noisy rooms, a loud phrase and
 quiet synthetic speech on the same request. It separately checks hiss,
-mains hum and clicks. Passing the gain threshold measures signal amplitude.
+mains hum and clicks. In its breathy onset case, the first 20 ms exceeded
+twice the input RMS in 101 of 120 trials, compared with 1 of 120 on
+`374d8245`. The lower-frequency case changed from 2 to 99. None of the
+120 hiss, hum or click trials in each control group crossed that threshold.
+The extra boost re-arms only after louder audio or an established noise
+profile. `steadyQuietReading` compares the same next consonant after
+140 ms and 360 ms breaths to catch sudden jumps in a quiet passage.
+Passing the gain threshold measures signal amplitude.
 Actual recognition also depends on the device and its speech provider.
+
+For a separate replay with recorded speech, use the [audio inputs and model
+settings](VOICE_STREAM_SEARCH_2026_12_16.md#inputs-and-reproduction) and run
+`python3 tools/check_federated_search.py --dependencies "$JARS" --recordings "$CLIPS" --whisper "$MODEL"`.
+This compares search results after an independent recognizer transcribes
+whole Surahs. A word heard near a boundary can be assigned to either clip
+by its timestamp. The recognizer and recordings are test inputs only.
 
 `SmartQuranRuntimeChecks.passagePreviews` compares the early preview
 with the final ranking for six Roman, Devanagari and mixed-script queries.

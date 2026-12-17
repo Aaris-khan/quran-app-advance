@@ -131,7 +131,35 @@ public final class VoiceGainChecks {
         weakOnsets();
         immediateSpeech();
         afterPause();
+        steadyQuietReading();
         return checks;
+    }
+
+    // A 140 ms vs 360 ms breath in otherwise quiet speech should not
+    // cause a sudden level change on the same next consonant.
+    private static void steadyQuietReading() {
+        java.util.Random random = new java.util.Random(383);
+        int surges = 0;
+        for (int trial = 0; trial < 120; trial++) {
+            short[] next = new short[VoiceGain.FRAME_SAMPLES];
+            double breath = 0;
+            for (int i = 0; i < next.length; i++) {
+                double t = i * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                breath = .96 * breath + 2 * random.nextGaussian();
+                next[i] = (short)Math.round(3 * random.nextGaussian() + breath * Math.sin((1350 + trial * 19) * t));
+            }
+            double reference = 0;
+            for (int pause : new int[]{7,18}) {
+                VoiceGain gain = new VoiceGain();
+                for (int i = 0; i < 3; i++) gain.process(tone(22, i * next.length));
+                for (int i = 0; i < pause; i++) gain.process(new short[next.length]);
+                short[] frame = next.clone();
+                gain.process(frame);
+                if (pause == 7) reference = rms(frame);
+                else if (rms(frame) > 1.5 * reference || rms(frame) * 1.5 < reference) surges++;
+            }
+        }
+        check(surges <= 2, "Consistent quiet input across breath lengths: " + surges);
     }
 
     /** Same live request, first a noisy room and a loud phrase, then a quiet one. */
