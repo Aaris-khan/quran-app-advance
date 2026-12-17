@@ -20,17 +20,54 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify source, run core checks and build the release
+      - name: Verify pinned source and run the Java 17 core checks
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           test ! -e keystore.properties
           git diff --exit-code HEAD
-          ./gradlew --no-daemon --no-parallel --max-workers=1 --no-build-cache --no-configuration-cache --stacktrace :core:coreCheck :app:assembleRelease
+          mkdir -p "$RUNNER_TEMP/core"
+          find core/src/main/java core/src/test/java -type f -name '*.java' > "$RUNNER_TEMP/sources"
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/core" @"$RUNNER_TEMP/sources"
+          java -cp "$RUNNER_TEMP/core" com.aaris.quran.core.CoreChecks
+      - name: Run the repository's offline SDK release builder
+        run: |
+          set -euo pipefail
+          umask 077
+          # The SDK builder checks a signature before returning. This disposable
+          # certificate is only for that check and is removed before upload.
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          openssl rand -hex 24 > "$tmp/pass"
+          keytool -genkeypair -keystore "$tmp/check.jks" -storetype JKS -alias check -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable CI Verification" -storepass:file "$tmp/pass" -keypass:file "$tmp/pass"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          python3 tools/build_release.py --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" --build-tools "$tools" --keystore "$tmp/check.jks" --alias check --password-file "$tmp/pass" --output "$tmp/check.apk"
+          python3 - "$tmp" <<'PY'
+          from pathlib import Path
+          import re, sys, zipfile, shutil, copy, hashlib
+          tmp = Path(sys.argv[1])
+          def signature(name):
+              return re.fullmatch(r'META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))', name, re.I)
+          def hashes(z):
+              return {e.filename:hashlib.sha256(z.read(e)).digest() for e in z.infolist() if not signature(e.filename)}
+          with zipfile.ZipFile(tmp/'check.apk') as src:
+              with zipfile.ZipFile(tmp/'payload.apk', 'w') as dst:
+                  for entry in src.infolist():
+                      if not signature(entry.filename):
+                          info=copy.copy(entry)
+                          info.extra=b''
+                          with src.open(entry) as a, dst.open(info,'w') as b:
+                              shutil.copyfileobj(a,b)
+              with zipfile.ZipFile(tmp/'payload.apk') as unsigned:
+                  if hashes(src)!=hashes(unsigned):
+                      raise SystemExit('Unsigned APK payload mismatch')
+          PY
+          "$tools/zipalign" -P 16 4 "$tmp/payload.apk" "$RUNNER_TEMP/app-release-unsigned.apk"
+          "$tools/zipalign" -c -P 16 4 "$RUNNER_TEMP/app-release-unsigned.apk"
       - name: Check release and record its source
         run: |
           set -euo pipefail
-          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          apk="$RUNNER_TEMP/app-release-unsigned.apk"
           test -s "$apk"
           git diff --exit-code HEAD -- app/src/main/java app/src/main/res core/src app/build.gradle app/src/main/AndroidManifest.xml
           tools="$ANDROID_HOME/build-tools/35.0.0"
