@@ -1,0 +1,51 @@
+name: Prepare Aaris Quran 0.5.5 for offline signing
+on:
+  push:
+    branches: ['build/apk-0.5.5-374d824']
+    paths: ['.github/workflows/apk-374d824.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: 374d8245b985ff9a6f3f6a8f6adca11f4240ed28
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify source, run core checks and build the release
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test ! -e keystore.properties
+          git diff --exit-code HEAD
+          ./gradlew --no-daemon --no-parallel --max-workers=1 --no-build-cache --no-configuration-cache --stacktrace :core:coreCheck :app:assembleRelease
+      - name: Check release and record its source
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          git diff --exit-code HEAD -- app/src/main/java app/src/main/res core/src app/build.gradle app/src/main/AndroidManifest.xml
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.aaris.quran' versionCode='11' versionName='0.5.5'" "$RUNNER_TEMP/badging"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
+          mkdir package
+          cp "$apk" package/
+          cd package
+          git rev-parse HEAD > source.txt
+          sha256sum app-release-unsigned.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-release-374d824
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
