@@ -159,6 +159,7 @@ final class FederatedSearch {
                            boolean liveVoice,CancellationSignal signal,boolean sourcePreview) {
         QuranLane lane=new QuranLane();
         lane.provisional=sourcePreview;
+        boolean question=false;
         List<String> inputs=plan.inputs;
         for(int i=0;i<inputs.size();i++) {
             cancelled(signal); UnifiedQuery intent=plan.intents.get(i);
@@ -185,6 +186,7 @@ final class FederatedSearch {
             lane.limited|=count<response.results.size();
             String spoken=liveVoice&&i==0&&!reference.isReference()&&Arabic.hasArabic(intent.quranText)
                 ?Arabic.tolerant(intent.quranText):"";
+            if(i==0&&!sourcePreview)question=spoken.startsWith("هل لم ")||spoken.startsWith("ا لم ");
             for(int r=0;r<count;r++) {
                 if((r&31)==0)cancelled(signal);
                 // Passage scores summarize the entire run. Never split an unchosen
@@ -233,6 +235,17 @@ final class FederatedSearch {
         }
         if(liveVoice&&lane.orderedResponse==null&&lane.recitationRanks.isEmpty()&&!lane.limited)
             lane.closeVoiceAyah=closeVoiceAyah(lane,signal);
+        if(question&&lane.orderedResponse==null&&lane.recitationRanks.isEmpty()&&lane.closeVoiceAyah==null){
+            SearchEngine.Response possible=engine.get().spokenQuestion(plan.intents.get(0).quranText);
+            if(possible!=null){
+                Entry suggestion=new Entry(possible,possible.results.get(0),0);
+                putBest(lane.entries,suggestion);
+                if(lane.entries.get(suggestion.id)==suggestion){
+                    lane.responses.add(possible);
+                    lane.closeVoiceAyah=suggestion.id;
+                }
+            }
+        }
         cancelled(signal);
         return lane;
     }
@@ -275,9 +288,50 @@ final class FederatedSearch {
     }
     // Speech services commonly spell a Quranic superscript alif as a full alif.
     // Compare whole words in search shadows only. Keep the displayed scripture intact.
+    /** Identify repeated Arabic source text in this result snapshot. Do not
+     * select a location from a secondary hypothesis or an approximate gloss. */
+    static List<Ayah> repeatedAyahs(List<Entry> ranked, String query, CancellationSignal signal) {
+        if (ranked.size() < 2 || query.length() > 320) return Collections.emptyList();
+        Entry first = ranked.get(0);
+        if (first.quran == null || first.hypothesis != 0 || first.reference() || first.quran.meaning
+                || first.quran.pronunciation || first.quran.passage != null) return Collections.emptyList();
+        List<String> words = TextMatch.tokens(query);
+        if (words.size() < 3 || words.size() > 24) return Collections.emptyList();
+        for (String word : words)
+            if (!word.codePoints().allMatch(c -> Character.isLetter(c)
+                    && Character.UnicodeScript.of(c) == Character.UnicodeScript.ARABIC)) return Collections.emptyList();
+        Ayah top = first.quran.ayah;
+        String spoken = Arabic.tolerant(query);
+        int rank = recitationRank(spoken, top.arabic);
+        boolean phrase = rank == 1 && words.size() >= 4;
+        if (!phrase && rank != 0 && !ArabicPassage.closeWholeAyah(words, top))
+            return Collections.emptyList();
+        // A phrase must appear as a contiguous sequence of whole words.
+        // For a complete recitation require identical printed source words,
+        // even if the recognizer misspelled one.
+        String text = Arabic.safe(top.arabic);
+        List<Ayah> locations = new ArrayList<>();
+        int limit = phrase ? 8 : 32;
+        for (int i = 0; i < ranked.size() && locations.size() < limit; i++) {
+            if ((i & 31) == 0) cancelled(signal);
+            Entry entry = ranked.get(i);
+            if (entry.quran == null || entry.hypothesis != 0 || entry.reference() || entry.quran.meaning
+                    || entry.quran.pronunciation || entry.quran.passage != null) continue;
+            Ayah candidate = entry.quran.ayah;
+            if (phrase) {
+                if (entry.match().exact == words.size() && recitationRank(spoken, candidate.arabic) < 2)
+                    locations.add(candidate);
+            } else if (entry.quran.sourceWordCount == first.quran.sourceWordCount
+                    && text.equals(Arabic.safe(candidate.arabic))) locations.add(candidate);
+        }
+        if (locations.size() < 2) return Collections.emptyList();
+        locations.sort(Comparator.comparingInt(a -> a.ordinal));
+        return locations;
+    }
+
     private static int recitationRank(String spoken,String original) {
         String plain=Arabic.tolerant(original);
-        String expanded=original.indexOf('\u0670')<0?plain:Arabic.tolerant(original.replace('\u0670','ا'));
+        String expanded=original.indexOf('\u0670')<0?plain:Arabic.expandedAlif(original);
         if(spoken.equals(plain)||spoken.equals(expanded))return 0;
         String phrase=" "+spoken+" ";
         return (" "+plain+" ").contains(phrase)||(" "+expanded+" ").contains(phrase)?1:2;

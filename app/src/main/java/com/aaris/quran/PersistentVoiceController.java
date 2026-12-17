@@ -17,6 +17,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 
 import com.aaris.quran.core.VoiceBiasHints;
+import com.aaris.quran.core.TextMatch;
 import com.aaris.quran.core.VoiceSessionPolicy;
 import com.aaris.quran.core.VoiceTranscript;
 
@@ -52,8 +53,9 @@ public final class PersistentVoiceController implements AutoCloseable {
     }
 
     // Optional provider discovery must not cost the first few words.
-    private static final long SUPPORT_WAIT_MS = 450;
+    private static final long SUPPORT_WAIT_MS = 450, FIXED_LANGUAGE_WAIT_MS = 180;
     private static final long STREAM_STALL_MS = 12_000;
+    private static final long READER_STALL_MS = 8_000, FIRST_PARTIAL_STALL_MS = 18_000;
     private static final long STREAM_FINAL_MS = 3_500;
     private static final long STARTUP_WAIT_MS = 12000;
     private static final long RESULT_WAIT_MS = 15000;
@@ -456,7 +458,9 @@ public final class PersistentVoiceController implements AutoCloseable {
             capabilityChecked = true;
             listen(epoch, request);
         };
-        main.postDelayed(supportFallback, SUPPORT_WAIT_MS);
+        // Automatic search needs the installed model list to select a fallback.
+        // Fixed-language requests already have a usable base language.
+        main.postDelayed(supportFallback, automaticLanguageRequested() ? SUPPORT_WAIT_MS : FIXED_LANGUAGE_WAIT_MS);
         try {
             Api33.check(recognizer, intent, main, new SupportCallback() {
                 @Override public void supported(List<String> installed) {
@@ -807,14 +811,22 @@ public final class PersistentVoiceController implements AutoCloseable {
         speechObserved = true;
         if (stopRequested || resultWatchdog != null || progressWatchdog != null) return;
         progressWatchdog = () -> checkSpeechProgress(epoch, request);
-        main.postDelayed(progressWatchdog, streaming ? STREAM_STALL_MS : SPEECH_PROGRESS_WAIT_MS);
+        main.postDelayed(progressWatchdog, progressWaitMs());
+    }
+
+    private long progressWaitMs() {
+        // A recognizer that has emitted one real partial can freeze before
+        // the second. Keep the long lease for services that only emit finals.
+        if (readerRequest && lastPartialAt >= 0)
+            return streaming ? READER_STALL_MS : FIRST_PARTIAL_STALL_MS;
+        return streaming ? STREAM_STALL_MS : SPEECH_PROGRESS_WAIT_MS;
     }
 
     private void checkSpeechProgress(long epoch, long request) {
         if (!accepts(epoch, request)) return;
         progressWatchdog = null;
         if (!speechObserved || stopRequested || resultWatchdog != null) return;
-        long remaining = (streaming ? STREAM_STALL_MS : SPEECH_PROGRESS_WAIT_MS) - (now() - lastSpeechProgressAt);
+        long remaining = progressWaitMs() - (now() - lastSpeechProgressAt);
         if (remaining > 0) {
             progressWatchdog = () -> checkSpeechProgress(epoch, request);
             main.postDelayed(progressWatchdog, remaining);
@@ -845,7 +857,8 @@ public final class PersistentVoiceController implements AutoCloseable {
             else if (requestUsedBoost) retryStandardInput(epoch, request);
             else serviceFailed(epoch, request, "Speech results were delayed. Reconnecting…");
         };
-        main.postDelayed(resultWatchdog, streaming ? STREAM_FINAL_MS : RESULT_WAIT_MS);
+        main.postDelayed(resultWatchdog, streaming || readerRequest && lastPartialAt >= 0
+                ? STREAM_FINAL_MS : RESULT_WAIT_MS);
         changeState(State.PROCESSING, message);
     }
 
@@ -863,10 +876,14 @@ public final class PersistentVoiceController implements AutoCloseable {
         // freezes should not strand the reader until the long utterance
         // lease. Quiet readiness and providers without partials keep it.
         String primary = update.utteranceHypotheses.get(0);
+        // Punctuation and diacritic churn is not new reading progress. Keep
+        // the original provider text in the transcript and on screen.
+        if (readerRequest) primary = TextMatch.normalize(primary);
         boolean changed = !lastPartial.equals(primary);
         if (!isFinal && changed && !stopRequested && resultWatchdog == null) {
             lastPartial = primary;
             long time = now();
+            if (readerRequest && lastPartialAt < 0) removeProgressWatchdog();
             if (!streaming && lastPartialAt >= 0 && time - lastPartialAt <= 2500) {
                 streaming = true;
                 removeProgressWatchdog();

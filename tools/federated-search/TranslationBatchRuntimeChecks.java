@@ -62,7 +62,8 @@ public final class TranslationBatchRuntimeChecks {
             try(TranslationStore store=new TranslationStore(context)){
                 String manifestVersion=new JSONObject(ContentStore.asset(context,"easy-hindi/manifest.json")).getString("version");
                 TranslationStore.Edition easy=store.edition(EasyHindiStore.ID);
-                check(easy!=null&&easy.version.equals(manifestVersion)&&easy.attribution().contains("v"+manifestVersion),
+                check(easy!=null&&easy.version.equals(manifestVersion)
+                                &&easy.attribution().equals("आसान हिंदी · Aaris · v"+manifestVersion),
                     "The reading UI must attribute the actual installed Hindi edition version");
                 boolean interrupted=false;
                 Thread.currentThread().interrupt();

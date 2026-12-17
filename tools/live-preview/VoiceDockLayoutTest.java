@@ -209,6 +209,10 @@ public final class VoiceDockLayoutTest {
             assertEquals("The new word is not hidden by a second end ellipsis",0,
                     heard.getLayout().getEllipsisCount(heard.getLayout().getLineCount()-1));
             snapshot(activity,"font2-rtl-live-recitation.png");
+            dock.update(true,true,PersistentVoiceController.State.PROCESSING,"Recognizing your phrase");pump(80);
+            assertEquals("An endpoint cannot shift the reading margin",listeningHeight,dock.getHeight());
+            assertEquals(View.GONE,panel.getChildAt(0).getVisibility());
+            assertTrue(heard.getText().toString().contains("Checking: "+original));
             dock.transcript(original,true,"1:2");pump(30);
             assertTrue(heard.getText().toString().contains("Heard: "+original));
             dock.update(false,true,PersistentVoiceController.State.OFF,"Microphone off");pump(400);

@@ -26,8 +26,7 @@ public final class VoiceGlideMotion {
      * source progress so one such batch does not look like a long pause. */
     public void onTarget(long nowMs, boolean reposition, int wordsAdvanced) {
         if (reposition) {
-            reset();
-            pace = 1.;
+            clearPace();
             repositioning = true;
         } else {
             repositioning = false;
@@ -79,6 +78,14 @@ public final class VoiceGlideMotion {
         lastLinePx = contentY;
     }
 
+    /** A skipped translation changes content coordinates without changing the reader's speed. */
+    public void rebaseLine(long nowMs, double contentY) {
+        if (!Double.isFinite(contentY)) return;
+        lastLineMs = nowMs;
+        lastLinePx = contentY;
+        linePace = 0;
+    }
+
     /** A run of rapid accepted words earns another line of lead. No clock-driven advance. */
     public int leadLines() { return pace >= 1.5 || linePace >= 1.8 ? 3 : 2; }
 
@@ -98,6 +105,17 @@ public final class VoiceGlideMotion {
     public double readingAnchor(double height, double lineHeight, double aheadBottom) {
         double normal = height * (OPTICAL_CENTER - .09 * Math.min(1, Math.max(0, pace - 1)));
         return Math.max(firstCenter(height, lineHeight), Math.min(normal, height - readingInset(height) - aheadBottom));
+    }
+
+    /** Minimum immediate correction for a clipped source line, in viewport pixels.
+     * The rest of the distance to the reading anchor is still animated. */
+    public int revealLine(double height, double center, double lineHeight) {
+        if (!(height > 0 && lineHeight > 0) || !Double.isFinite(center)) return 0;
+        double half = Math.min(height, lineHeight) * .5;
+        double edge = Math.min(height / 2, half + readingInset(height));
+        if (center + half > height) return (int) Math.ceil(center + edge - height);
+        if (center - half < 0) return (int) Math.floor(center - edge);
+        return 0;
     }
 
     public void clearPace() {
@@ -149,9 +167,13 @@ public final class VoiceGlideMotion {
         double factor = repositioning ? 3.5 : Math.max(pace, catchUp);
         if (!repositioning && distancePx > 0)
             factor = Math.max(factor, linePace * Math.min(1., distancePx / (64 * density)));
-        double desiredStep = distancePx * -Math.expm1(-dt * Math.sqrt(factor) / TIME_CONSTANT_SECONDS);
+        // Accelerate earlier after confirmed rapid line changes. Leave the
+        // speed cap alone and taper back to normal within the last 64 dp.
+        double response = !repositioning && distancePx > 0 && linePace > 1.8
+                ? 1 + .28 * Math.min(1, distancePx / (64 * density)) : 1;
+        double desiredStep = distancePx * -Math.expm1(-dt * Math.sqrt(factor) * response / TIME_CONSTANT_SECONDS);
         double desiredVelocity = sign * Math.min(Math.abs(desiredStep / dt), MAX_SPEED_DP_PER_SECOND * density * factor);
-        double acceleration = MAX_ACCELERATION_DP_PER_SECOND_SQUARED * density * dt * factor;
+        double acceleration = MAX_ACCELERATION_DP_PER_SECOND_SQUARED * density * dt * factor * response;
         double nextVelocity = velocity + Math.max(-acceleration, Math.min(acceleration, desiredVelocity - velocity));
         double move = (velocity + nextVelocity) * .5 * dt;
         velocity = nextVelocity;

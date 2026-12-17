@@ -19,6 +19,7 @@ final class SpokenPhrase {
     private final int count;
     private final boolean mixed;
     private final boolean devanagari;
+    private final String connected;
 
     /** Reject incomplete alignments. A missing word must never shift all subsequent anchors. */
     static String[] source(String transliteration, int expected, Map<String,String> pool) {
@@ -51,14 +52,14 @@ final class SpokenPhrase {
     }
 
     private static SpokenPhrase plan(List<String> query, boolean passage) {
-        if (passage ? query.size() < 4 || query.size() > 24
+        if (passage ? query.isEmpty() || query.size() > 24
                 : query.isEmpty() || query.size() > MAX_WORDS || new HashSet<>(query).size() != query.size()) return null;
         String[] literal = new String[query.size()], roman = new String[query.size()];
         int letters = 0, nativeCount = 0;
         boolean hindi = false;
         for (int i = 0; i < query.size(); i++) {
             String word = query.get(i);
-            if (word.length() > 48
+            if (word.length() > (passage ? 96 : 48)
                     || WordSpacing.possibleJoinedNegative(word) || word.codePoints().anyMatch(Character::isDigit)) return null;
             if (Arabic.hasArabic(word)) {
                 if (!word.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.ARABIC))
@@ -100,7 +101,7 @@ final class SpokenPhrase {
             }
         }
         int minimum = passage ? 16 : query.size() == 1 ? 13 : 8;
-        if (letters < minimum) return null;
+        if (letters < minimum || passage && query.size() < 4 && (nativeCount > 0 || letters < 18)) return null;
         return new SpokenPhrase(literal, roman, nativeCount > 0, hindi, passage);
     }
 
@@ -124,6 +125,7 @@ final class SpokenPhrase {
         this.mixed = mixed;
         nativeWords = literal;
         sounds = roman;
+        connected = passage && !mixed ? REPEAT.matcher(String.join("", roman)).replaceAll("$1") : "";
         if (passage) return; // The source determines where each ayah ends.
         // Join each romanized run once. Its boundaries with Arabic remain fixed.
         for (int i = 0; i < count;) {
@@ -134,6 +136,49 @@ final class SpokenPhrase {
             sounds[start] = REPEAT.matcher(joined).replaceAll("$1");
         }
     }
+
+    /**
+     * Dictation can join the final sound of one ayah to the first of the next.
+     * Advance by letters in this case. Require the complete aligned bodies,
+     * without fuzzy edits. A short pause ending can lead to more than one
+     * valid offset, so retain every offset until the next verse disambiguates.
+     */
+    BitSet connectedEnds(BitSet from, int start, List<String> words, String[] source) {
+        if (connected.length() < 18 || source == null || source.length <= start
+                || source.length - start > 24) return null;
+        int first = from == null ? 0 : from.nextSetBit(0);
+        if (first < 0 || first >= connected.length()) return null;
+        if (from == null && connected.charAt(0) != source[start].charAt(0)) return null;
+        StringBuilder written = new StringBuilder(), spoken = new StringBuilder();
+        for (int i = start; i < source.length; i++) {
+            String word = words.get(i), part = source[i];
+            if (ArabicPassage.protectedWord(word) || WordSpacing.possibleJoinedNegative(word)) return null;
+            int lam = assimilatedLam(part, word);
+            append(written, part);
+            append(spoken, lam < 0 ? part : part.substring(0,lam) + part.substring(lam + 1));
+            if (spoken.length() > connected.length() - first + 2) return null;
+            if (from == null && i == start && i + 1 < source.length
+                    && !connected.startsWith(written.toString()) && !connected.startsWith(spoken.toString())) return null;
+        }
+        BitSet ends = new BitSet();
+        String full = written.toString(), assimilated = spoken.toString();
+        for (int offset = first; offset >= 0; offset = from == null ? -1 : from.nextSetBit(offset + 1)) {
+            addEnd(ends, offset, full);
+            if (!full.equals(assimilated)) addEnd(ends, offset, assimilated);
+        }
+        return ends.isEmpty() ? null : ends;
+    }
+
+    private void addEnd(BitSet ends, int offset, String actual) {
+        int n = actual.length();
+        if (n < 4) return;
+        if (connected.startsWith(actual, offset)) ends.set(offset + n);
+        int pause = "aiu".indexOf(actual.charAt(n - 1)) >= 0 ? 1
+                : n >= 5 && actual.endsWith("n") && "aiu".indexOf(actual.charAt(n - 2)) >= 0 ? 2 : 0;
+        if (pause > 0 && connected.regionMatches(offset, actual, 0, n - pause)) ends.set(offset + n - pause);
+    }
+
+    boolean complete(BitSet ends) { return ends != null && ends.get(connected.length()); }
 
     /**
      * Consume one complete ayah body in order. A Roman run may have
@@ -285,6 +330,9 @@ final class SpokenPhrase {
         int al = arabic.indexOf("ال");
         if (al < 0 || al > 1 || al + 2 >= arabic.length()
                 || "تثدذرزسشصضطظلن".indexOf(arabic.charAt(al + 2)) < 0) return -1;
+        // The sound key already collapses doubled consonants. In e.g. الله
+        // the one remaining l belongs to the stem as well as the article.
+        if (arabic.charAt(al + 2) == 'ل') return -1;
         int lam = part.indexOf('l');
         return lam >= 0 && lam <= 2 && lam + 1 < part.length() ? lam : -1;
     }

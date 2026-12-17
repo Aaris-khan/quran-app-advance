@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Rebuildable deterministic indexes. Matching text is not a religious conclusion. */
 public final class SearchEngine {
-    public static final String VERSION = "ranked-29-aligned-speech";
+    public static final String VERSION = "ranked-30-connected-speech";
     private enum Mode { FULL, ARABIC_PREVIEW, READER }
     public enum Strength { STRONG_TEXT, RELATED }
     public enum Origin { USER, AI }
@@ -322,7 +322,7 @@ public final class SearchEngine {
         String[] alternatives = null;
         if (source.indexOf('\u0670') >= 0) {
             List<String> keys = arabic.tokens.get(doc);
-            List<String> expanded = Arabic.tokens(Arabic.tolerant(source.replace('\u0670', 'ا')));
+            List<String> expanded = Arabic.tokens(Arabic.expandedAlif(source));
             if (keys.size() == expanded.size()) for (int i = 0; i < keys.size(); i++) {
                 String form = expanded.get(i);
                 if (keys.get(i).equals(form) || TextMatch.negative(keys.get(i)) || TextMatch.negative(form)) continue;
@@ -625,6 +625,58 @@ public final class SearchEngine {
                 Collections.singletonMap("speech_alternative", 1), started, null, null);
     }
 
+    /**
+     * Some Arabic dictation services render the interrogative hamza and
+     * negation separately ("أ لم" or "هل لم"). A search suggestion requires
+     * the printed hamza, the same negative and the entire rest of one ayah.
+     * Never use this to drive the reader, an exact match or a quotation.
+     */
+    public Response spokenQuestion(String input) {
+        if (input == null || input.length() > LongQuery.SHORT_CHARS || !arabicOnly(input)) return null;
+        long started = System.nanoTime();
+        List<String> words = Arabic.tokens(Arabic.tolerant(input));
+        if (words.size() < 5 || words.size() > 24 || !"لم".equals(words.get(1))
+                || !("هل".equals(words.get(0)) || "ا".equals(words.get(0)))) return null;
+        BitSet candidates = wordDocuments(arabic, "الم");
+        int found = -1;
+        for (int d = candidates.nextSetBit(0); d >= 0; d = candidates.nextSetBit(d + 1)) {
+            cancelled();
+            Ayah row = docs.get(d).ayah;
+            List<String> source = arabic.tokens.get(d);
+            int start = source.size() - (words.size() - 1);
+            if (start != 0 && !(start == 4 && row.number == 1 && row.surah != 1 && row.surah != 9
+                    && String.join(" ", source.subList(0, 4)).equals("بسم الله الرحمن الرحيم"))) continue;
+            // Tolerant alif alone would also match disconnected letters الٓمٓ.
+            if (!source.get(start).equals("الم")) continue;
+            List<String> printedWords = Arabic.tokens(row.arabic);
+            if (printedWords.size() != source.size() || !printedWords.get(start).equals("ألم")) continue;
+            int matched = 0, letters = 0;
+            String[] expanded = alifSpellings.get(d);
+            for (int i = 2; i < words.size(); i++) {
+                int at = start + i - 1;
+                String spoken = words.get(i), printed = source.get(at);
+                if (spoken.equals(printed) || expanded != null && spoken.equals(expanded[at])) {
+                    matched++;
+                    letters += printed.length();
+                } else if (!(i == 2 && spoken.equals("تري") && printed.equals("تر"))) {
+                    matched = 0;
+                    break;
+                }
+            }
+            if (matched < 3 || letters < 9) continue;
+            if (found >= 0) return null;
+            found = d;
+        }
+        if (found < 0) return null;
+        TextMatch match = TextMatch.pronunciation(words.size(), words.size(), .90, 1, 1);
+        Result hit = new Result(docs.get(found).ayah, Strength.RELATED,
+                Collections.singletonList("Possible spoken question · Check the Arabic wording"),
+                match.score, Collections.singletonList(0), .10, match);
+        return new Response(input, "TEXT", Collections.singletonList(hit),
+                Collections.singletonList(new Variant(new Query(input, Origin.USER, false))),
+                Collections.singletonMap("spoken_question", 1), started, null, null);
+    }
+
     /** Cheap rescue for lower-ranked speech alternatives. No fuzzy or translation scans. */
     public Response exactSpeechPassage(String input) {
         if(input==null||input.length()>LongQuery.SHORT_CHARS||!arabicOnly(input))return null;
@@ -635,7 +687,7 @@ public final class SearchEngine {
      * Only the primary input may use a clearly labelled pronunciation match. */
     public Response previewPassage(String input) {
         if(input==null||input.length()<5||input.length()>LongQuery.SHORT_CHARS
-                ||input.indexOf(' ')<0||input.codePoints().anyMatch(Character::isDigit))return null;
+                ||(input.indexOf(' ')<0&&input.length()<18)||input.codePoints().anyMatch(Character::isDigit))return null;
         return quickPassage(input, false);
     }
 
@@ -822,6 +874,19 @@ public final class SearchEngine {
             hint=preferCompleteRepair(hint,joinedGloss.get(d));
             if (hindiRun != null && hint.accepted && !hint.phrase && hint.exact < hint.total)
                 hint = preferCompleteRepair(hint, hindiRun.match(gloss, d));
+            // A speech service can move a space into an adjacent word. The
+            // fuzzy token pass may then cover every term but wrongly prefer
+            // scattered spellings. Check the untouched letters against the
+            // contiguous source before treating those as spelling edits.
+            if (anchors.get(d) && terms.size() >= 2 && ar.accepted && ar.coverage == 1
+                    && !ar.spacingRepaired && ar.exact < ar.total && !ar.phrase) {
+                WordSpacing.Evidence proof = WordSpacing.find(variant.original, arabic.tokens.get(d),
+                        arabic.terms::containsKey, SearchEngine::cancelled);
+                if (proof != null && proof.tokens.size() >= 3) {
+                    out.add(spacingResult(d, proof));
+                    continue;
+                }
+            }
             if(anchors.get(d)&&(!ar.accepted||ar.coverage<1))
                 ar=preferCompleteRepair(ar,passage.search(arabic.tokens.get(d),alifSpellings.get(d),SearchEngine::cancelled));
             TextMatch focused=focusedHints.equals(hints)||!meaningEvidence.get(d)?hint:gloss.compare(d,focusedHints,glossRepairs,hintWeights);

@@ -40,6 +40,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private boolean observing, revealTarget, waitingForLayout;
     private int openingTop = Integer.MIN_VALUE;
     private double sourceY;
+    private int sourceHeight;
     private long lastFrameNanos;
 
     VoiceFollowGlide(ScrollView scroll) {
@@ -239,7 +240,9 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
                     }
                 }
                 measureSource();
-                motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY, revealTarget);
+                // The new content Y includes the translation we just skipped.
+                // Only the reader's actual word cadence crosses this gap.
+                motion.rebaseLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY);
             }
             openingTop = Integer.MIN_VALUE;
         }
@@ -262,8 +265,9 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         double distance = distanceToAnchor();
         // A small correction can still expose a clipped line above the microphone.
         // Otherwise retain the normal dead band to avoid jitter on each word.
-        boolean clipped = readingQuran && offset >= 0 && distance > 0 && !motion.isSettled(distance)
-                && lookAhead.clipped(sourceY - scroll.getPaddingTop(), readableHeight());
+        boolean clipped = readingQuran && offset >= 0 && !motion.isSettled(distance)
+                && (lineReveal() != 0 || distance > 0
+                    && lookAhead.clipped(sourceY - scroll.getPaddingTop(), readableHeight()));
         if ((!clipped && !motion.shouldStart(distance)) || !scroll.canScrollVertically(distance > 0 ? 1 : -1)) {
             revealTarget = false;
             return;
@@ -290,10 +294,16 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         // Rescue a forward line below the viewport on this frame, then
         // glide into place. Small movements and manual yielding are unchanged.
         boolean reveal = revealTarget && Math.abs(distance) > readableHeight() * .38
-                || sourceY > scroll.getPaddingTop() + readableHeight();
+                || sourceY > scroll.getPaddingTop() + readableHeight()
+                || sourceY < scroll.getPaddingTop() && readingQuran && sourceHeight > 0;
         revealTarget = false;
         int delta = reveal ? (int) (distance - Math.copySign(readableHeight() * .12, distance))
                 : motion.step(distance, elapsed);
+        // The center may be in view while the baseline or vowel marks
+        // are still behind the mic. Use actual shaped line bounds.
+        int minimum = lineReveal();
+        if (Math.abs(minimum) > Math.abs(delta) && Math.signum(minimum) == Math.signum(distance))
+            delta = (int) Math.copySign(Math.min(Math.abs(distance), Math.abs(minimum)), distance);
         if (delta != 0) {
             int before = scroll.getScrollY();
             applyingScroll = true;
@@ -308,6 +318,10 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     private float readableHeight() {
         return VoiceGlideMotion.readableHeight(scroll.getHeight(), scroll.getPaddingTop(), scroll.getPaddingBottom(), bottomOcclusionPx);
+    }
+
+    private int lineReveal() {
+        return readingQuran ? motion.revealLine(readableHeight(), sourceY - scroll.getPaddingTop(), sourceHeight) : 0;
     }
 
     private float opticalTarget() {
@@ -325,6 +339,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     /** Store viewport Y and return the source line, -1 for card center or -2 for card top. */
     private int measureSource() {
+        sourceHeight = 0;
         scroll.getLocationInWindow(scrollLocation);
         boolean shortCard = card.getHeight() < readableHeight() * .55f;
         // Short multi-line cards can still cover half a small screen.
@@ -345,6 +360,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         if (safeOffset > 0 && Character.isLowSurrogate(layout.getText().charAt(safeOffset))
                 && Character.isHighSurrogate(layout.getText().charAt(safeOffset - 1))) safeOffset--;
         int line = layout.getLineForOffset(safeOffset);
+        sourceHeight = layout.getLineBottom(line) - layout.getLineTop(line);
         text.getLocationInWindow(anchorLocation);
         sourceY = anchorLocation[1] - scrollLocation[1] + text.getTotalPaddingTop()
                 - text.getScrollY() + (layout.getLineTop(line) + layout.getLineBottom(line)) / 2.;

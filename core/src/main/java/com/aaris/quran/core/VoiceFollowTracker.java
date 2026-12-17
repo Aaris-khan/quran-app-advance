@@ -132,8 +132,10 @@ public final class VoiceFollowTracker {
                     String word = original.substring(start, cursor);
                     // Only a small alif present in this exact source token can supply an
                     // ordinary written alif. This remains repaired, never exact evidence.
-                    if (word.indexOf('\u0670') >= 0 && !TextMatch.negative(keys[i]))
-                        withAlif[i] = TextMatch.normalize(word.replace('\u0670', 'ا'));
+                    if (word.indexOf('\u0670') >= 0 && !TextMatch.negative(keys[i])) {
+                        String form = Arabic.expandedAlif(word);
+                        if (!form.equals(keys[i]) && !TextMatch.negative(form)) withAlif[i] = form;
+                    }
                 }
             }
         }
@@ -311,6 +313,10 @@ public final class VoiceFollowTracker {
         Prepared active = nearbySources.get(currentId);
         boolean atEnd = active != null && currentId.equals(lastAcceptedId)
                 && tokenAfter(active, lastAcceptedEnd) == active.keys.length;
+        if (localOnly && atEnd && ordinal >= 0 && fresh != null && fresh.size() == 1
+                && fresh.get(0).length() >= 7 && !update.primaryContextTruncated
+                && joinedOpening(out, nearby, active, currentId, ordinal, fresh, update.utteranceHypotheses))
+            return true;
         // Some services repeat the previous ending as an alternative at
         // every new endpoint. It can otherwise outscore the new primary
         // until three or four words have arrived, or rewind a long ayah.
@@ -400,11 +406,17 @@ public final class VoiceFollowTracker {
             // A two-word primary opening can use the ordinary spelling of
             // one printed small alif (مالك يوم). Keep the true exact count.
             if ((current || next) && ordinal >= 0 && words.size() == 2 && best != null
-                    && best.matched < 3 && best.exact < 2 && words.get(0).length() + words.get(1).length() >= 7
-                    && agreesAt(prepared, 0, words)
-                    && words.get(0).equals(prepared.keys[0]) != words.get(1).equals(prepared.keys[1])) {
-                Match opening = new Match(prepared.source, 0, 1, 2, 1, 2, 2, true, 2);
-                candidate = new Candidate(ayah.id, ayah.ordinal, opening, false, Collections.emptyList(), null, true);
+                    && best.matched < 3 && best.exact < 2 && words.get(0).length() + words.get(1).length() >= 7) {
+                // In the selected first ayah only, the two words may be the
+                // entire body after the printed Bismillah. Keep source offsets.
+                int start = current && prepared.keys.length == BISMILLAH_KEYS.size() + 2
+                        && printedBismillah(ayah, prepared) && !agreesAt(prepared, 0, words)
+                        ? BISMILLAH_KEYS.size() : 0;
+                if (agreesAt(prepared, start, words)
+                        && words.get(0).equals(prepared.keys[start]) != words.get(1).equals(prepared.keys[start + 1])) {
+                    Match opening = new Match(prepared.source, start, start + 1, 2, 1, 2, 2, true, 2);
+                    candidate = new Candidate(ayah.id, ayah.ordinal, opening, false, Collections.emptyList(), null, true);
+                }
             }
             if (ordinal >= 0 && !current && !next && extension.isEmpty()) {
                 Match restart = restartMatch(prepared, ayah.ordinal - ordinal, words);
@@ -475,6 +487,47 @@ public final class VoiceFollowTracker {
             return true;
         }
         return anchored;
+    }
+
+    /**
+     * A provider may omit the space between two new words at a boundary.
+     * Only a verified ending and an unambiguous opening of its direct
+     * successor license a move. The result does not prove completion.
+     */
+    private boolean joinedOpening(Map<String, Candidate> out, List<Ayah> nearby, Prepared current,
+                                  String currentId, int ordinal, List<String> fresh, List<String> alternatives) {
+        String joined = fresh.get(0);
+        if (WordSpacing.possibleJoinedNegative(joined) || VoiceTranscript.preserveBoundaryWord(joined))
+            return false;
+        for (int i = 1; i < alternatives.size(); i++) {
+            List<String> other = TextMatch.tokens(alternatives.get(i));
+            if (other.size() < 2 || other.size() > 10
+                    || !agreesAt(current, current.keys.length - other.size(), other)) return false;
+        }
+        for (Ayah next : nearby) {
+            if (next.ordinal != ordinal + 1 || !currentId.equals("Q:" + next.surah + ":" + (next.number - 1))) continue;
+            Prepared successor = prepare(next);
+            ArabicPassage.Span pair = ArabicPassage.openPair(fresh, successor.keys, successor.withAlif);
+            if (pair == null || pair.start != 0 || !pair.spacing || pair.sounds != 0) return false;
+            for (Ayah other : nearby) {
+                Prepared source = prepare(other);
+                if (source.containsWord(joined)) return true;
+                for (int i = other.id.equals(next.id) ? 1 : 0; i + 1 < source.keys.length; i++) {
+                    if (joinedAt(joined, source.keys[i], source, i + 1)
+                            || joinedAt(joined, source.withAlif[i], source, i + 1)) return true;
+                }
+            }
+            Match opening = fromPassage(successor, fresh, pair);
+            out.put(next.id, new Candidate(next.id, next.ordinal, opening, false, Collections.emptyList(), null, true));
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean joinedAt(String joined, String first, Prepared source, int second) {
+        if (first == null || !joined.startsWith(first)) return false;
+        String remaining = joined.substring(first.length());
+        return remaining.equals(source.keys[second]) || remaining.equals(source.withAlif[second]);
     }
 
     private boolean resolveRepeatedEnding(Map<String, Candidate> out, List<Ayah> nearby,
@@ -1557,6 +1610,12 @@ public final class VoiceFollowTracker {
         return span == null || span.literal < 2 ? null : fromPassage(prepared, words, span);
     }
 
+    private static boolean printedBismillah(Ayah local, Prepared prepared) {
+        return local.number == 1 && local.surah != 1 && local.surah != 9
+                && prepared.keys.length > BISMILLAH_KEYS.size()
+                && Arrays.asList(prepared.keys).subList(0, BISMILLAH_KEYS.size()).equals(BISMILLAH_KEYS);
+    }
+
     private static Match localPassage(Prepared prepared, List<String> words, Ayah local, boolean current) {
         ArabicPassage passage = ArabicPassage.plan(words);
         ArabicPassage.Span span = passage == null ? null : passage.forReading(prepared.keys, prepared.withAlif);
@@ -1572,9 +1631,8 @@ public final class VoiceFollowTracker {
         if (!localFragment) {
             if (local == null) return null;
             if (span.end != prepared.keys.length || span.sounds > 1) return null;
-            if (span.start != 0 && !(local.number == 1 && local.surah != 1 && local.surah != 9
-                    && span.start == BISMILLAH_KEYS.size()
-                    && Arrays.asList(prepared.keys).subList(0, span.start).equals(BISMILLAH_KEYS))) return null;
+            if (span.start != 0 && !(span.start == BISMILLAH_KEYS.size()
+                    && printedBismillah(local, prepared))) return null;
             if (span.sounds > 0 && (span.spacing || span.literal == 0)) return null;
         }
         return fromPassage(prepared, words, span);

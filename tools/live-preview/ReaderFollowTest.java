@@ -156,6 +156,33 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void aFastLineCannotLeaveItsBaselineUnderTheMicrophone() throws Exception {
+        Appearance style=Appearance.load(app);style.arabicSize=34;style.save(app);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            Layout layout=active.getLayout();
+            int line=layout.getLineCount()/2;
+            VoiceFollowGlide live=glide(activity);
+            live.followQuran(active,layout.getLineStart(line-1),false,4,1,next,app.content.ayah("Q:2:283"));
+            pump(700);
+            int top=windowY(active)+active.getTotalPaddingTop();
+            int bottom=windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom();
+            int cut=(layout.getLineBottom(line)-layout.getLineTop(line))/3;
+            scroll.scrollBy(0,top+layout.getLineBottom(line)-bottom-cut);
+            assertEquals(bottom+cut,windowY(active)+active.getTotalPaddingTop()+layout.getLineBottom(line));
+            live.followQuran(active,layout.getLineStart(line),false,8,4,next,app.content.ayah("Q:2:283"));
+            pump(42);
+            int origin=windowY(active)+active.getTotalPaddingTop();
+            assertTrue("The full line is readable immediately",origin+layout.getLineBottom(line)<=bottom);
+            assertTrue("No overshoot above the reader",origin+layout.getLineTop(line)>=windowY(scroll));
+            assertEquals("A viewport adjustment cannot mark another verse",-1,field(next,"voiceStart"));
+        }
+    }
+
     private void scrollToEnding(MainActivity activity,int ayah) throws Exception {
         String id="Q:2:"+ayah,nextId="Q:2:"+(ayah+1);
         QuranText active=verse(activity,id);

@@ -118,7 +118,7 @@ final class VoiceDock extends LinearLayout {
         HeardPreview(int width){this.width=width;}
         @Override public CharSequence getTransformation(CharSequence source,View view){
             if(width<=0||TextUtils.isEmpty(source))return source;
-            String label=finalTranscript?"Heard":"Hearing";
+            String label=finalTranscript?"Heard":state==PersistentVoiceController.State.PROCESSING?"Checking":"Hearing";
             if(!anchor.isEmpty())label=anchor+" · "+label;
             CharSequence title=TextUtils.ellipsize(label,heard.getPaint(),width,TextUtils.TruncateAt.END);
             CharSequence recent=TextUtils.ellipsize(transcript,heard.getPaint(),width,TextUtils.TruncateAt.START);
@@ -166,10 +166,11 @@ final class VoiceDock extends LinearLayout {
         // The caption already names the mic state and current ayah. Give
         // those two lines a stable footprint instead of stacking a duplicate
         // status above them. Retry and permission messages keep their own row.
+        boolean checking=state==PersistentVoiceController.State.PROCESSING;
         boolean compact=show&&(state==PersistentVoiceController.State.HEARING
-            ||state==PersistentVoiceController.State.LISTENING);
+            ||state==PersistentVoiceController.State.LISTENING||checking);
         status.setVisibility(compact?View.GONE:View.VISIBLE);
-        String caption=show?(finalTranscript?"Heard: ":"Hearing: ")+transcript:"";
+        String caption=show?(finalTranscript?"Heard: ":checking?"Checking: ":"Hearing: ")+transcript:"";
         if(show&&!anchor.isEmpty())caption="Reader "+anchor+" · "+caption;
         if(!TextUtils.equals(heard.getText(),caption))heard.setText(caption);
         heard.setVisibility(show?View.VISIBLE:View.GONE);

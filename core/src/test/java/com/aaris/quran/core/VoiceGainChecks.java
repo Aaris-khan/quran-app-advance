@@ -132,7 +132,69 @@ public final class VoiceGainChecks {
         immediateSpeech();
         afterPause();
         steadyQuietReading();
+        abruptChanges();
+        sustainedBreath();
         return checks;
+    }
+
+    /** Spectrally concentrated, unpitched starts lasting longer than 160 ms. */
+    private static void sustainedBreath() {
+        for (int kind = 0; kind < 4; kind++) {
+            java.util.Random random = new java.util.Random(11292);
+            int lifted = 0;
+            for (int trial = 0; trial < 150; trial++) {
+                VoiceGain filter = new VoiceGain();
+                double envelope = 0;
+                short[] frame = new short[VoiceGain.FRAME_SAMPLES];
+                for (int block = 0; block < 17; block++) {
+                    for (int i = 0; i < frame.length; i++) {
+                        double t = (block * frame.length + i) * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                        envelope = .96 * envelope + random.nextGaussian() * 3;
+                        double input = 3.5 * random.nextGaussian();
+                        if (kind == 0) input += envelope * Math.cos((1350 + trial * 14) * t);
+                        if (kind == 1) input += envelope * (Math.cos((1600 + trial * 5) * t)
+                                + .8 * Math.cos((900 + trial * 5) * t));
+                        if (kind == 2) input += 6 * random.nextGaussian();
+                        if (kind == 3) input += 11 * Math.cos(60 * t);
+                        frame[i] = (short) Math.round(input);
+                    }
+                    double before = rms(frame);
+                    filter.process(frame);
+                    if (block >= 8 && rms(frame) > 3 * before) lifted++;
+                }
+            }
+            check(kind == 0 ? lifted >= 650 : kind == 1 ? lifted >= 510 : lifted <= 3,
+                    "Sustained breath, broadband hiss and mains hum " + kind + " lifted " + lifted + "/1350");
+        }
+    }
+
+    private static void abruptChanges() {
+        // The limiter should follow a loud vowel after a faint one without
+        // blasting its first samples, then recover on the next soft word.
+        for (int level : new int[]{2400, 7000, 21000, 31000}) {
+            VoiceGain filter = new VoiceGain();
+            for (int n = 0; n < 12; n++) filter.process(tone(23, n * VoiceGain.FRAME_SAMPLES));
+            short[] loud = tone(level, 12 * VoiceGain.FRAME_SAMPLES);
+            filter.process(loud);
+            check(peak(loud) < 7000 && rms(loud) > 1000, "Bounded, audible transition at " + level);
+            for (int n = 0; n < 2; n++) filter.process(tone(23, n * VoiceGain.FRAME_SAMPLES));
+            short[] soft = tone(23, 2 * VoiceGain.FRAME_SAMPLES);
+            filter.process(soft);
+            check(rms(soft) > 230, "Faint word recovers in the same request at " + level);
+        }
+        for (int position : new int[]{2, 76, 178, VoiceGain.FRAME_SAMPLES - 3}) {
+            short[] clean = tone(20, 0), disturbed = clean.clone();
+            disturbed[position] = position == 76 ? Short.MIN_VALUE : Short.MAX_VALUE;
+            new VoiceGain().process(clean);
+            new VoiceGain().process(disturbed);
+            check(peak(disturbed) < 600 && Math.abs(rms(clean) - rms(disturbed)) < 5,
+                    "One bad ADC sample cannot suppress an otherwise faint word");
+        }
+        short[] transientSound = new short[VoiceGain.FRAME_SAMPLES];
+        transientSound[40] = 15000;
+        transientSound[41] = -15000;
+        new VoiceGain().process(transientSound);
+        check(peak(transientSound) > 8000, "A multi-sample transient is preserved");
     }
 
     // A 140 ms vs 360 ms breath in otherwise quiet speech should not
