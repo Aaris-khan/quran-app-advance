@@ -75,17 +75,15 @@ final class SpeechNoiseReducer {
         for (int band = 0; band < BANDS; band++) {
             double energy = power[band];
             if (learn) {
-                // Track sustained changes in both directions. Following every
-                // dip much faster than each rise underestimates steady hiss.
                 double rate = observations < 10 ? 1. / (observations + 1)
-                        : energy < noise[band] ? .09 : .075;
+                        : energy < noise[band] ? .18 : .055;
                 noise[band] += (energy - noise[band]) * rate;
             }
-            // Favor recent speech power over isolated spikes. Strong harmonics
+            // A smooth floor preserves unvoiced consonants. Strong harmonics
             // keep their phase and approach unity without a hard threshold.
             double snr = Math.max(0, energy / Math.max(1, noise[band]) - 1);
-            double prior = .68 * speech[band] + .32 * snr;
-            gain[band] = .08 + .92 * prior / (1 + prior);
+            double prior = .55 * speech[band] + .45 * snr;
+            gain[band] = .12 + .88 * prior / (1 + prior);
             speech[band] = learn ? 0 : Math.min(16, gain[band] * gain[band] * (snr + 1));
         }
         if (learn) observations = Math.min(10, observations + 1);
@@ -134,10 +132,10 @@ final class SpeechNoiseReducer {
             if (i < 4) continue;
             double region = power[i] + power[i-1] + power[i-2];
             double ambient = noise[i] + noise[i-1] + noise[i-2];
-            best = Math.max(best, region - 1.75 * ambient);
+            best = Math.max(best, region - 2 * ambient);
         }
-        if (total < floor * 1.20) return 0;
-        return Math.min(1, Math.max(0, (best / Math.max(1, total) - .13) * 6));
+        if (total < floor * 1.35) return 0;
+        return Math.min(1, Math.max(0, (best / Math.max(1, total) - .16) * 5));
     }
 
     private void transform(boolean inverse) {

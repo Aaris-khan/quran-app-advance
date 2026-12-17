@@ -134,14 +134,15 @@ public final class VoiceGainChecks {
     }
 
     private static void immediateSpeech() {
-        // No leading silence. Each trial uses a completely new capture.
-        // The first 20 ms have no established noise spectrum to rely on.
+        // Alternate immediate starts with long digital silence. Neither
+        // supplies a noise spectrum for the first 20 ms of speech.
         for (int kind = 0; kind < 4; kind++) {
             java.util.Random random = new java.util.Random(7913);
             int lifted = 0;
             for (int trial = 0; trial < 80; trial++) {
                 VoiceGain filter = new VoiceGain();
                 short[] first = new short[VoiceGain.FRAME_SAMPLES];
+                if ((trial & 1) != 0) for (int i = 0; i < 40; i++) filter.process(first);
                 double breath = 0;
                 for (int i = 0; i < first.length; i++) {
                     double t = 2 * Math.PI * i / VoiceGain.SAMPLE_RATE;

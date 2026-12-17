@@ -115,8 +115,9 @@ choose a speech service. To try it later, long-press the microphone and choose
 **Soft voice boost** then **Enable boost**. This optional mode
 checks for a repeating voice pitch even in very faint audio and can raise a
 soft syllable from the first 20 ms frame. It also checks for breathy consonants
-with no clear pitch before it has learned the background noise. This helps
-keep the first syllable out of the noise estimate. It tracks steady noise,
+with no clear pitch before it has learned the background noise. This extra
+boost ends at the first voiced sound or after 160 ms of non-silent input.
+It helps keep the first syllable out of the noise estimate. The app tracks steady noise,
 reduces low-frequency rumble and limits sudden peaks. The empty Search screen
 shows the boost setting and indicates when the service uses the standard mic.
 It may also raise background noise. Live audio goes to your selected Android
