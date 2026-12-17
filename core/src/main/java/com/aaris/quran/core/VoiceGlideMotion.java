@@ -10,6 +10,7 @@ public final class VoiceGlideMotion {
     private final double density;
     private double velocity, carry, pace = 1.;
     private long lastTargetMs = -1, lastLineMs = -1;
+    private int pendingWords;
     private double lastLinePx, linePace;
     private boolean repositioning;
 
@@ -34,14 +35,23 @@ public final class VoiceGlideMotion {
             if (wordsAdvanced <= 0) {
                 // A corrected endpoint is not an extra word of forward progress.
                 linePace = 0;
+                pendingWords = 0;
+                return;
+            }
+            // Many providers emit a run of sub-90 ms partials. Keep the
+            // measurement origin until there is enough elapsed time to
+            // estimate a rate. A single buffered burst cannot set the pace.
+            if (lastTargetMs >= 0 && interval >= 0 && interval < 90) {
+                pendingWords = Math.min(6, pendingWords + Math.min(6, wordsAdvanced));
                 return;
             }
             if (interval >= 90) {
-                int words = Math.max(1, Math.min(6, wordsAdvanced));
+                int words = Math.min(6, pendingWords + Math.min(6, wordsAdvanced));
                 double observed = Math.max(.55, Math.min(2.25, 560. * words / interval));
                 pace = interval > 3000 ? .65 : .55 * pace + .45 * observed;
             }
         }
+        pendingWords = 0;
         lastTargetMs = nowMs;
     }
 
@@ -59,7 +69,8 @@ public final class VoiceGlideMotion {
             if (Math.abs(travel) < 4) return; // More words on the same line.
             long elapsed = nowMs - lastLineMs;
             if (travel < 0) linePace = 0;
-            else if (elapsed >= 90) {
+            else if (elapsed < 90) return;
+            else {
                 double observed = Math.min(4.5, 1250 * travel / (elapsed * MAX_SPEED_DP_PER_SECOND));
                 linePace = Math.max(observed, .6 * linePace);
             }
@@ -92,6 +103,7 @@ public final class VoiceGlideMotion {
     public void clearPace() {
         reset();
         pace = 1.;
+        pendingWords = 0;
         lastTargetMs = lastLineMs = -1;
         linePace = 0;
         repositioning = false;

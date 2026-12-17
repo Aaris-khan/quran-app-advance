@@ -7,7 +7,7 @@ public final class VoiceGain {
     private static final double MAX_GAIN = 22, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
-    private int voiceHold;
+    private int voiceHold, quietFrames;
     // Stop the extra pre-calibration boost at the first vowel or after
     // 160 ms of non-silent input. A long pause before speaking is free.
     private int openingFrames = 8;
@@ -30,6 +30,16 @@ public final class VoiceGain {
             peak = Math.max(peak, Math.abs((int) frame[i]));
         }
         double rms = Math.sqrt(energy / frame.length);
+        // Some phones supply near-silence between phrases. A segmented
+        // request can stay open for minutes, including after the room quiets.
+        // Don't suppress the next breath with the previous room's spectrum.
+        if (rms < 4 && peak <= 16) {
+            if (quietFrames < 8 && ++quietFrames == 8) {
+                noiseReducer.reset();
+                openingFrames = 8;
+                floor = 6;
+            }
+        } else quietFrames = 0;
         // A short voiced onset can be below the initial background estimate. A
         // repeating waveform supplies a second cue, without waiting for more audio.
         boolean voiced = rms >= 3 && peak < 6 * rms && periodic(frame, rms < 14);
@@ -65,7 +75,7 @@ public final class VoiceGain {
         // boosted signal, before the final peak measurement and gain ramp.
         if (peak < 6000 && rms <= 600) {
             boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
-            boolean checkOnset = !voiced && rms < 120 && peak < rms * 5.5 && flux > .045;
+            boolean checkOnset = !voiced && rms < 120 && peak < rms * 5.5 && flux > .018;
             double onset = noiseReducer.process(frame, learn, rms, checkOnset && openingFrames > 0);
             if (checkOnset && onset > 0) {
                 // Limit unpitched evidence to a fraction of voiced gain. A
@@ -80,7 +90,7 @@ public final class VoiceGain {
             if (!learn || onset > 0)
                 for (short sample : frame) peak = Math.max(peak, Math.abs((int)sample));
         }
-        if (openingFrames > 0 && rms >= 3) openingFrames--;
+        if (openingFrames > 0 && quietFrames == 0) openingFrames--;
         double ceiling = PEAK_LIMIT / Math.max(1, peak);
         double start = Math.min(gain, ceiling);
         double response = target < gain ? .75 : voiced ? .82 : .35;

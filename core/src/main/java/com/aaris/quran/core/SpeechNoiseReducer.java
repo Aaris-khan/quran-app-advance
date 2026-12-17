@@ -22,10 +22,18 @@ final class SpeechNoiseReducer {
     private final double[] noise = new double[BANDS], gain = new double[BANDS];
     private final double[] speech = new double[BANDS];
     private final double[] power = new double[BANDS];
-    private int observations;
+    private int observations, quieterBlocks;
     private double background;
 
     boolean established() { return observations >= 8; }
+
+    void reset() {
+        observations = 0;
+        quieterBlocks = 0;
+        background = 0;
+        Arrays.fill(noise, 0);
+        Arrays.fill(speech, 0);
+    }
 
     // Returns a bounded speech-band contrast, never a recognition confidence.
     double process(short[] samples, boolean learn, double rms) {
@@ -36,6 +44,12 @@ final class SpeechNoiseReducer {
         // Don't learn a new floor from silence, a clipped peak or a loud voice.
         // Require a stable floor for at least 160 ms. A few breathy blocks
         // separated by digital silence must not become a speech noise model.
+        // A microphone can change input gain or the fan can stop. Once
+        // the room stays much quieter, the old estimate would suppress
+        // faint speech for several seconds. Relearn only from quiet blocks.
+        if (established() && learn && rms >= 2 && rms < .4 * background) {
+            if (++quieterBlocks >= 8) reset();
+        } else quieterBlocks = 0;
         boolean stable = observations == 0 || rms > .72 * background && rms < 1.35 * background;
         boolean calibrated = established();
         if (!calibrated && (!stable || !learn || rms < 3)) {
@@ -116,7 +130,9 @@ final class SpeechNoiseReducer {
         double total = 0, peak = 0;
         for (int i = 0; i < BANDS; i++) {
             total += power[i];
-            if (i >= 9 && i < 36) peak = Math.max(peak, power[i] + power[i-1] + power[i-2]);
+            // Include low, rough vowels. Keep the first three bands
+            // (below 375 Hz) out of the onset detector to reject rumble.
+            if (i >= 5 && i < 36) peak = Math.max(peak, power[i] + power[i-1] + power[i-2]);
         }
         return Math.min(.75, Math.max(0, (peak / Math.max(1, total) - .24) * 4));
     }

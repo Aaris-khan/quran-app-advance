@@ -9,10 +9,8 @@ import com.aaris.quran.core.TextMatch;
 import com.aaris.quran.core.VoiceTranscript;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Reads only alternatives actually supplied by the speech service. The primary
@@ -82,23 +80,15 @@ final class VoiceResultCandidates {
         return true;
     }
 
-    private static Map<String,Integer> negatives(String value) {
-        Map<String,Integer> result = new HashMap<>();
+    private static List<String> negatives(String value) {
+        List<String> result = new ArrayList<>();
         for (String token : TextMatch.tokens(value)) {
             // Optional spans and rolling windows preserve the same heard boundary
             // words, including ambiguous attached particles, without classifying them globally.
             if (VoiceTranscript.preserveBoundaryWord(token))
-                result.put(token, result.getOrDefault(token, 0) + 1);
+                result.add(token);
         }
         return result;
-    }
-
-    private static boolean preservesNegatives(Map<String,Integer> original, String alternative) {
-        if (original.isEmpty()) return true;
-        Map<String,Integer> retained = negatives(alternative);
-        for (Map.Entry<String,Integer> entry : original.entrySet())
-            if (retained.getOrDefault(entry.getKey(), 0) < entry.getValue()) return false;
-        return true;
     }
 
     /** Isolate API-34 classes from the Android 8+ basic recognition path. */
@@ -111,7 +101,6 @@ final class VoiceResultCandidates {
             android.speech.AlternativeSpans result = results.get(primaryIndex);
             if (result == null) return;
             List<android.speech.AlternativeSpan> spans = result.getSpans();
-            Map<String,Integer> originalNegatives = negatives(original);
             // Give each uncertain word its best provider alternative before
             // using the rest of the budget on lower-ranked variants of one word.
             for (int j = 0; j < MAX_SPAN_ALTERNATIVES; j++) {
@@ -129,8 +118,15 @@ final class VoiceResultCandidates {
                     if (replacement.trim().isEmpty() || replacement.length() > MAX_REPLACEMENT_CHARS
                             || !wellFormed(replacement)
                             || original.length() - (to - from) + replacement.length() > MAX_EXPANDED_CHARS) continue;
-                    String candidate = original.substring(0, from) + replacement + original.substring(to);
-                    if (!preservesNegatives(originalNegatives, candidate)) continue;
+                    // Only the words touching a span can change. Include both
+                    // edges in case a replacement joins or splits a negative.
+                    // Avoid tokenizing the entire transcript for every variant.
+                    int left = from, right = to;
+                    while (left > 0 && !Character.isWhitespace(original.charAt(left-1))) left--;
+                    while (right < original.length() && !Character.isWhitespace(original.charAt(right))) right++;
+                    String changed = original.substring(left, from) + replacement + original.substring(to, right);
+                    if (!negatives(original.substring(left, right)).equals(negatives(changed))) continue;
+                    String candidate = original.substring(0, left) + changed + original.substring(right);
                     ordered.putIfAbsent(VoiceTranscript.boundedDisplayText(candidate), candidate);
                     if (ordered.size() == VoiceTranscript.MAX_ALTERNATIVES) return;
                 }

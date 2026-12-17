@@ -43,6 +43,16 @@ Choose Arabic in Search and recite consecutive ayahs. You can also paste the Ara
 For example, the opening three ayahs of Al-Ikhlaas appear together as **112:1–3**.
 Tap a numbered button to start reading there. The cards always show the original text.
 **Possible match** can indicate one changed, repeated or missing interior word.
+Longer Arabic passages can also tolerate two separate one-letter slips in
+different ayahs. The first and last words must agree, at least six words must
+match, and neither change can affect a protected negative.
+
+Try `qul huwallahu ahad allahus samad` or `कुल हुवल्लाह अहद अल्लाहुस समद`
+to find **112:1–2**. For a unique run of two to five complete ayahs, Search
+can compare the spoken forms even when the spaces differ. The card says
+**Possible match** and explains when pronunciation was used. Check the
+Arabic before choosing an ayah. The app keeps the original query.
+
 A separate spacing notice appears for a missing, added or misplaced space,
 even between ayahs. For example, `قلهو الله احدالله الصمد لم يلد ولم يولد`
 can still find 112:1–3. To suggest two spacing changes, the app needs at
@@ -68,6 +78,23 @@ Try `आयतुल कुर्सी` for 2:255, `surah 112` for a chapter sh
 `zikr dil sukoon` to look for related wording in the translations.
 Use **Soft voice boost** on the empty Search screen on Android 13 or later to
 try the optional low-volume processing. Standard microphone input stays available.
+
+## Reading with the microphone
+
+Open a Surah and tap the mic to follow the Arabic. As you approach the end
+of an ayah, **Next** shows the beginning of the following ayah above a long
+translation. The number of lines depends on the screen, font and reading
+speed. The preview does not mark a word as read. The reader waits for the
+speech service to supply new words before advancing. Dragging the page
+temporarily gives you control of the scroll.
+
+On supported devices, the optional boost adjusts to the quieter background
+after a pause. It can also raise background noise. If the speech service
+cannot accept this audio input, the app can fall back to the standard mic.
+Voice recognition quality and timing depend on your phone, language pack
+and Android speech provider.
+
+For repeatable checks, see [recitation and passage tests](docs/RECITATION_AND_PASSAGE_TESTS.md).
 
 ## Spoken search
 

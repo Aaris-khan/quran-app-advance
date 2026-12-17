@@ -3590,7 +3590,8 @@ public final class MainActivity extends Activity {
             QuranText verse=readerVerses.get(target.id);if(verse==null||readerGlide==null)return;
             for(QuranText other:readerVerses.values())if(other!=verse)other.clearVoiceRange();
             verse.setVoiceRangeCodePoints(target.match.activeStart,target.match.activeEnd,voiceHighlightColor());
-            String nextId=ayah.number<content.surah(ayah.surah).count?"Q:"+ayah.surah+":"+(ayah.number+1):null;
+            String nextId=ayah.number<content.surah(ayah.surah).count?"Q:"+ayah.surah+":"+(ayah.number+1)
+                    :ayah.surah<114?"Q:"+(ayah.surah+1)+":1":null;
             readerGlide.followQuran(verse,verse.utf16OffsetForCodePoint(target.match.activeStart),
                     target.isReposition(),target.match.activeWordIndex,target.match.matched,
                     readerVerses.get(nextId),content.ayah(nextId));
@@ -3720,7 +3721,10 @@ public final class MainActivity extends Activity {
         LinearLayout card=card(list,Surface.Kind.PANEL);
         searchResultHeading(card,"book",content.surah(ayah.surah).name+" · "+ayah.surah+":"+ayah.number);
         ArabicText original=arabic(ayah.arabic,25);
-        original.setText(SearchHighlights.marked(ayah.arabic,highlight,voiceHighlightColor(),!result.evidenceQuery.isEmpty()));
+        // A sound-only group can include Arabic anchors from a different
+        // ayah. Never paint the entire query on each individual source.
+        if(result.passage!=null&&result.passage.pronunciation)original.setText(ayah.arabic);
+        else original.setText(SearchHighlights.marked(ayah.arabic,highlight,voiceHighlightColor(),!result.evidenceQuery.isEmpty()));
         original.setWordHighlighted(true);card.addView(original);gap(card,12);
         View rule=new View(this);rule.setBackgroundColor(readerToolBorder());card.addView(rule,new LinearLayout.LayoutParams(-1,dp(this,1)));
         renderTranslation(card,translation);
@@ -4005,8 +4009,10 @@ public final class MainActivity extends Activity {
         name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
         panel.addView(name);gap(panel,6);
-        if(passage.spacingChanges==2)caption(panel,"Word spacing differs in two places. Check the Arabic below.");
+        if(passage.pronunciation)caption(panel,"Matched by pronunciation. Check the Arabic before choosing an ayah.");
+        else if(passage.spacingChanges==2)caption(panel,"Word spacing differs in two places. Check the Arabic below.");
         else if(passage.spacingRepaired)caption(panel,"Word spacing differs. Check the original Arabic below.");
+        else if(passage.wordChanges==2)caption(panel,"Two spellings differ. Check the original Arabic below.");
         else if(passage.approximate)caption(panel,"One word differs. Check the original Arabic below.");
         else caption(panel,"Consecutive ayahs in reading order. Choose where to start.");
         if(top.hypothesis>0)caption(panel,"Found using another voice transcription.");
@@ -4366,8 +4372,17 @@ public final class MainActivity extends Activity {
         if(quranPreviewTask!=null)quranPreviewTask.cancel(true);quranPreviewTask=null;
         armUnifiedTimeout(round);setSearchBusy(true);
         ExecutorService worker=round.plan.referencesOnly?app.searchDetailsWorker:app.quranSearchWorker;
+        boolean needsPreview=round.quran==null&&!round.plan.referencesOnly;
         quranSearchTask=worker.submit(()->{
             try{
+                if(needsPreview){
+                    FederatedSearch.QuranLane preview=FederatedSearch.previewPassage(app.readySearchIndex(),round.plan,round.signal);
+                    if(preview!=null)ui.post(()->{
+                        if(!liveSearchRound(round)||!round.quranPending||round.quran!=null)return;
+                        round.quran=preview;
+                        refreshUnifiedSnapshot(round);
+                    });
+                }
                 // A cold full index is prepared by the Application, never by this cancellable query.
                 FederatedSearch.QuranLane lane=FederatedSearch.quran(content,app::readySearchIndex,round.plan,round.liveVoice,round.signal,false);
                 ui.post(()->{if(liveSearchRound(round)){round.quran=lane;round.quranPending=false;unifiedLaneFinished(round);}});

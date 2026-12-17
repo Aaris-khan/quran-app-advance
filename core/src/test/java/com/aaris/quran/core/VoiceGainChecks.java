@@ -130,7 +130,51 @@ public final class VoiceGainChecks {
         spectralContrast();
         weakOnsets();
         immediateSpeech();
+        afterPause();
         return checks;
+    }
+
+    /** Same live request, first a noisy room and a loud phrase, then a quiet one. */
+    private static void afterPause() {
+        for (int kind = 0; kind < 6; kind++) {
+            java.util.Random random = new java.util.Random(48747);
+            int lifted = 0;
+            for (int trial = 0; trial < 120; trial++) {
+                VoiceGain filter = new VoiceGain();
+                short[] frame = new short[VoiceGain.FRAME_SAMPLES];
+                for (int n = 0; n < 25; n++) {
+                    for (int i = 0; i < frame.length; i++) frame[i] = (short)Math.round(25 * random.nextGaussian());
+                    filter.process(frame);
+                }
+                for (int n = 0; n < 3; n++) {
+                    for (int i = 0; i < frame.length; i++)
+                        frame[i] = (short)(14500 * Math.sin(2 * Math.PI * 132 * (n * frame.length + i) / VoiceGain.SAMPLE_RATE));
+                    filter.process(frame);
+                }
+                for (int n = 0; n < 18; n++) {
+                    for (int i = 0; i < frame.length; i++)
+                        frame[i] = (short)Math.round((kind == 5 ? 3 : 0) * random.nextGaussian());
+                    filter.process(frame);
+                }
+                double breath = 0;
+                for (int i = 0; i < frame.length; i++) {
+                    double t = i * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                    breath = .96 * breath + 2 * random.nextGaussian();
+                    double value = 3 * random.nextGaussian();
+                    if (kind == 0 || kind == 5) value += breath * Math.sin((1350 + trial * 19) * t);
+                    if (kind == 1) value += breath * Math.sin((420 + trial * 3) * t);
+                    if (kind == 2) value += 7 * random.nextGaussian();
+                    if (kind == 3) value += 10 * Math.sin(60 * t);
+                    if (kind == 4 && i == trial) value += 2000;
+                    frame[i] = (short)Math.round(value);
+                }
+                double before = rms(frame);
+                filter.process(frame);
+                if (rms(frame) > 2 * before) lifted++;
+            }
+            check(kind < 2 ? lifted >= 90 : kind == 5 ? lifted >= 65 : lifted <= 2,
+                    "Post-pause lift vs hiss, hum and clicks, case " + kind + ": " + lifted);
+        }
     }
 
     private static void immediateSpeech() {

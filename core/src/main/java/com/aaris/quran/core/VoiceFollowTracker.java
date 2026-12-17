@@ -311,6 +311,15 @@ public final class VoiceFollowTracker {
         Prepared active = nearbySources.get(currentId);
         boolean atEnd = active != null && currentId.equals(lastAcceptedId)
                 && tokenAfter(active, lastAcceptedEnd) == active.keys.length;
+        // Some services repeat the previous ending as an alternative at
+        // every new endpoint. It can otherwise outscore the new primary
+        // until three or four words have arrived, or rewind a long ayah.
+        if (localOnly && ordinal >= 0 && active != null && fresh != null
+                && fresh.size() >= 2 && fresh.size() <= 3 && extension.isEmpty()
+                && update.previousUtteranceId == lastAcceptedUtterance
+                && update.utteranceHypotheses.size() > 1
+                && resolveRepeatedEnding(out, nearby, active, ordinal, fresh, update.utteranceHypotheses))
+            return true;
         // A continuously growing, verified primary inside the locked ayah
         // has an exact next position. Do not run fourteen alignments for it.
         if (localOnly && queries.size() == 1 && update.utteranceHypotheses.size() == 1
@@ -466,6 +475,46 @@ public final class VoiceFollowTracker {
             return true;
         }
         return anchored;
+    }
+
+    private boolean resolveRepeatedEnding(Map<String, Candidate> out, List<Ayah> nearby,
+                                          Prepared current, int ordinal, List<String> fresh,
+                                          List<String> alternatives) {
+        int next = tokenAfter(current, lastAcceptedEnd);
+        int missing = current.keys.length - next;
+        if (next < 2 || missing > 1) return false;
+        // Never discard a competing reading. Each secondary must be
+        // wholly explained by the tail of the immediately preceding source.
+        for (int i = 1; i < alternatives.size(); i++) {
+            List<String> other = TextMatch.tokens(alternatives.get(i));
+            if (other.size() < 2 + missing || other.size() > 10
+                    || !agreesAt(current, current.keys.length - other.size(), other)) return false;
+        }
+        for (Ayah ayah : nearby) {
+            if (ayah.ordinal != ordinal + 1) continue;
+            Prepared successor = prepare(ayah);
+            if (!literalPrefix(successor, fresh)) return false;
+            // Hold rather than replay the old ending if this opening is
+            // ambiguous. An omission needs stronger evidence than continuity.
+            if (missing > 0) {
+                if (VoiceTranscript.preserveBoundaryWord(current.keys[next - 1])
+                        || VoiceTranscript.preserveBoundaryWord(current.keys[next])
+                        || WordSpacing.possibleJoinedNegative(current.keys[next])) return true;
+                // The regular gap resolver can use three words and their
+                // context. Reserve the stricter length test for two words.
+                if (fresh.size() >= 3) return false;
+                if (String.join("", fresh).length() < 9) return true;
+            }
+            for (Ayah other : nearby) {
+                Prepared source = prepare(other);
+                for (int i = other.ordinal == ayah.ordinal ? 1 : 0; i + fresh.size() <= source.keys.length; i++)
+                    if (agreesAt(source, i, fresh)) return true;
+            }
+            Match opening = literalRun(successor, fresh);
+            if (opening != null) out.put(ayah.id, new Candidate(ayah, opening));
+            return true;
+        }
+        return false;
     }
 
     /**

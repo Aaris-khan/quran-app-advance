@@ -29,6 +29,14 @@ final class ReaderLookAhead {
     private double neededBelow;
     private final int[] here = new int[2], there = new int[2];
 
+    /** Window position of the visible first line before the preview is removed. */
+    int openingTopFor(QuranText confirmed) {
+        if (confirmed == null || confirmed != next || excerpt == null || !excerpt.isShown()
+                || excerpt.getLayout() == null || excerpt.getHeight() <= 0) return Integer.MIN_VALUE;
+        excerpt.getLocationInWindow(there);
+        return there[1] + excerpt.getTotalPaddingTop() - excerpt.getScrollY();
+    }
+
     boolean bind(QuranText verse, QuranText following, Ayah ayah) {
         if (current == verse && next == following && (source == ayah
                 || source != null && ayah != null && source.id.equals(ayah.id))) return false;
@@ -68,10 +76,11 @@ final class ReaderLookAhead {
         opening.setBackground(band);
         opening.setPadding(gap, 0, gap, 0);
         String reference = source.surah + ":" + source.number;
-        TextView label = Glass.text(context, reference, 13, Appearance.readable(style.accent, fill));
+        TextView label = Glass.text(context, "Next\n" + reference, 12, Appearance.readable(style.accent, fill));
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         label.setTextDirection(View.TEXT_DIRECTION_LTR);
-        label.setMaxLines(1);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
         label.setContentDescription("Next ayah " + reference);
         label.setPadding(0, 0, gap, 0);
         opening.addView(label, new LinearLayout.LayoutParams(-2, -2));
@@ -125,6 +134,17 @@ final class ReaderLookAhead {
             double room = limit - current.getHeight() - excerpt.getCompoundPaddingTop()
                     - excerpt.getCompoundPaddingBottom();
             while (count > 1 && lines.getLineBottom(count - 1) > room) count--;
+            // At the last line use spare space for more of the next ayah.
+            // Grow only into space below the current reading anchor, so
+            // expansion cannot push the marked word up or oscillate on layout.
+            if (line == last && count > 0) {
+                double used = current.getHeight() + excerpt.getCompoundPaddingTop()
+                        + excerpt.getCompoundPaddingBottom() - center;
+                double anchor = motion.readingAnchor(height, end - start, used + lines.getLineBottom(count - 1));
+                double available = height - anchor - used - Glass.dp(current.getContext(), 12);
+                int maximum = Math.min(lines.getLineCount(), motion.leadLines() + 2);
+                while (count < maximum && lines.getLineBottom(count) <= available) count++;
+            }
             if (count > 0 && count != excerpt.getMaxLines()) excerpt.setMaxLines(count);
         }
     }
@@ -134,7 +154,10 @@ final class ReaderLookAhead {
         view.getLocationInWindow(there);
         // Reserve all visible lines of the compact excerpt when room allows.
         // For the regular next card only its first line needs to enter view.
-        if (view == excerpt) return there[1] - here[1] + view.getHeight();
+        if (view == excerpt) {
+            opening.getLocationInWindow(there);
+            return there[1] - here[1] + opening.getHeight();
+        }
         return there[1] - here[1] + view.getTotalPaddingTop() - view.getScrollY()
                 + view.getLayout().getLineBottom(0);
     }

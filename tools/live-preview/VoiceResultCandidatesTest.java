@@ -100,6 +100,17 @@ public final class VoiceResultCandidatesTest {
                 Collections.singletonList("لا ريب لا خوف"),VoiceResultCandidates.read(result));
     }
 
+    @Test public void optionalSpansCannotInsertOrReorderNegatives() {
+        String words = "كلمة اخرى";
+        Bundle result = result(words);
+        spans(result, new AlternativeSpan(0, words.length(), Arrays.asList("لا كلمة اخرى", "كلمة اخري")));
+        assertEquals(Arrays.asList(words, "كلمة اخري"), VoiceResultCandidates.read(result));
+        words = "لا كلمة ولا اخرى";
+        result = result(words);
+        spans(result, new AlternativeSpan(0, words.length(), Collections.singletonList("ولا كلمة لا اخرى")));
+        assertEquals(Collections.singletonList(words), VoiceResultCandidates.read(result));
+    }
+
     @Test public void spanCannotRemoveBareMaBoundary() {
         assertBoundaryRemovalRejected("ما");
     }

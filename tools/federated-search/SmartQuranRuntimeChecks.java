@@ -16,6 +16,43 @@ public final class SmartQuranRuntimeChecks {
         for(int i=0;i<response.results.size();i++)if(response.results.get(i).ayah.id.equals(id))return i+1;
         return -1;
     }
+    private static void passagePreviews(SearchEngine engine) {
+        String[][] cases = {
+                {"qul huwallahu ahad allahus samad", "112:1–2"},
+                {"कुल हुवल्लाहु अहद अल्लाहुस समद लम यलिद वलम यूलद", "112:1–3"},
+                {"قل هو الله احد allahus samad", "112:1–2"},
+                {"qul huwa allahu ahad allahus samad lam yalid wa lam yulad", "112:1–3"},
+                {"alhamdulillahi rabbil alameen arrahmanir raheem", "1:2–3"},
+                {"qul auzu birabbin nas malikin nas ilahin nas", "114:1–3"}
+        };
+        for (String[] example : cases) {
+            String text = example[0];
+            long start = System.nanoTime();
+            FederatedSearch.Plan plan = new FederatedSearch.Plan(List.of(text),UnifiedQuery.QURAN,null);
+            FederatedSearch.QuranLane early = FederatedSearch.previewPassage(engine,plan,null);
+            long ready = System.nanoTime();
+            check(early != null && early.provisional && early.orderedResponse.passage.pronunciation
+                    && early.orderedResponse.passage.reference().equals(example[1]),"Wrong early passage for " + text);
+            FederatedSearch.QuranLane full = FederatedSearch.quran(engine,List.of(text),UnifiedQuery.QURAN,true,null);
+            check(full.orderedResponse != null && full.orderedResponse.passage.reference().equals(example[1])
+                    && full.orderedResponse.query.equals(text),"Passage changed after ranking " + text);
+            List<FederatedSearch.Entry> merged = FederatedSearch.merge(full,null);
+            int index = 0;
+            for (String id : early.entries.keySet()) {
+                FederatedSearch.Entry entry = merged.get(index++);
+                check(entry.id.equals(id) && !entry.reference() && entry.match().exact == 0
+                        && entry.match().pronunciation && entry.quran.evidenceQuery.isEmpty(),"Unverified highlight in " + text);
+            }
+            System.out.printf(Locale.ROOT,"Passage %s preview %.1f ms, full ranking %.1f ms%n",
+                    example[1], (ready-start)/1e6, (System.nanoTime()-ready)/1e6);
+        }
+        for (String input : List.of("allahus samad yalid walam yulad", "allahus samad qul huwallahu ahad",
+                "qul huwallahu ahad allahus samad lam yalid", "112:1", "सूरह बकरा आयत दो सौ पचपन"))
+            check(engine.previewPassage(input)==null,"Unexpected passage for " + input);
+        FederatedSearch.Plan alternate = new FederatedSearch.Plan(List.of("light",cases[0][0]),UnifiedQuery.QURAN,null);
+        check(FederatedSearch.previewPassage(engine,alternate,null)==null,"No sound-only preview from a secondary hypothesis");
+    }
+
     public static int run(Context context)throws Exception{
         checks=0;long started=System.nanoTime();
         try(ContentStore content=new ContentStore(context);TranslationStore translations=new TranslationStore(context)){
@@ -25,6 +62,7 @@ public final class SmartQuranRuntimeChecks {
             check(cancelled,"A cancelled cold search must stop before normalizing the complete translation corpus");
             SearchEngine engine=content.buildSearch(translations);
             System.out.printf(Locale.ROOT,"Smart Quran actual-factory cold build: %.1f ms%n",(System.nanoTime()-started)/1e6);
+            passagePreviews(engine);
             // The real source+translation factory, including both the typed
             // and the bounded speech entry points. No test vocabulary is indexed.
             String[][] difficult={

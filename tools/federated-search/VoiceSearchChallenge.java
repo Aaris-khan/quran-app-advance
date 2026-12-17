@@ -15,7 +15,7 @@ public final class VoiceSearchChallenge {
         try (ContentStore content = new ContentStore(context);
              TranslationStore translations = new TranslationStore(context);
              BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
-            if (!recordings) for (int mode = 0; mode < 3; mode++) drop(content, mode);
+            if (!recordings) for (int mode = 0; mode < 4; mode++) drop(content, mode);
             SearchEngine engine = content.buildSearch(translations);
             Map<String,int[]> scores = new LinkedHashMap<>();
             for (String line; (line = input.readLine()) != null;) {
@@ -71,21 +71,25 @@ public final class VoiceSearchChallenge {
                 Ayah a = content.ayah("Q:"+s+":"+i), b = content.ayah("Q:"+s+":"+(i+1));
                 List<String> left = TextMatch.tokens(a.arabic), right = TextMatch.tokens(b.arabic);
                 if (left.size() < 4 || right.size() < 3) continue;
-                int end = left.size()-1;
-                if (VoiceTranscript.preserveBoundaryWord(left.get(end))
-                        || VoiceTranscript.preserveBoundaryWord(left.get(end-1))) continue;
+                // Mode 3 finishes the previous ayah. Only two new words are
+                // available and a stale alternative repeats its last three.
+                boolean complete = mode == 3;
+                int end = complete ? left.size() : left.size()-1;
+                if (!complete && (VoiceTranscript.preserveBoundaryWord(left.get(end))
+                        || VoiceTranscript.preserveBoundaryWord(left.get(end-1)))) continue;
                 eligible++;
                 RecitationReplay.Reader reader = new RecitationReplay.Reader(content, a.id);
                 String before = String.join(" ", left.subList(Math.max(0,end-7), end));
                 VoiceFollowTracker.Candidate lock = reader.accept(1, before, true, 0);
                 if (lock == null || !lock.id.equals(a.id) || lock.match.activeWordIndex != end-1) continue;
                 locked++;
-                String next = String.join(" ", right.subList(0,3));
+                int fresh = complete ? 2 : 3;
+                String next = String.join(" ", right.subList(0,fresh));
                 List<String> heard = mode == 0 ? List.of(next) : mode == 1 ? List.of("ضجيج "+next)
-                        : List.of(next, String.join(" ",left.subList(end-2,end+1)));
+                        : List.of(next, String.join(" ",left.subList(left.size()-3,left.size())));
                 VoiceFollowTracker.Candidate target = reader.accept(2, heard, false, 430);
                 if (target == null) continue;
-                if (target.id.equals(b.id) && target.match.activeWordIndex == 2) recovered++;
+                if (target.id.equals(b.id) && target.match.activeWordIndex == fresh-1) recovered++;
                 else if (!target.id.equals(a.id) || target.match.activeWordIndex < end-1) wrong++;
             }
         }
