@@ -70,6 +70,15 @@ public final class LiveReadingChecks {
         check(motion.leadLines() == 3 && motion.readingAnchor(600, 54, 120) < normal,
                 "Fast accepted batches reserve more space below the marked word");
         check(motion.readingAnchor(600, 54, 440) + 440 <= 600, "Show the next line above the dock");
+        for (int height : new int[]{180, 240, 320, 500, 810}) {
+            double room = motion.readingRoom(height, 90);
+            double center = motion.readingAnchor(height, 90, room);
+            check(center >= 45 && center + room < height, "Tall current line and opening fit in the same clear viewport");
+        }
+        VoiceGlideMotion corrections = new VoiceGlideMotion(1);
+        corrections.onTarget(0, false);
+        for (int i = 1; i <= 6; i++) corrections.onTarget(i * 140, false, -1);
+        check(corrections.leadLines() == 2, "Backward corrections cannot be counted as a burst of reading");
         for (int height : new int[]{1, 80, 160, 320, 600, 950}) {
             double anchor = motion.readingAnchor(height, 72, 1800);
             check(anchor >= Math.min(height / 2.,36) && anchor <= height / 2.,

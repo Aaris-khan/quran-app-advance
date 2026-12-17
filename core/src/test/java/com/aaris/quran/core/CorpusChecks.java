@@ -55,6 +55,43 @@ public final class CorpusChecks {
         System.out.println("Four-word Arabic phrases verified: "+unique+" unique, "+(positions.size()-unique)+" repeated");
     }
 
+    /** Use the first four-plus-four boundary in each Surah, including repeats
+     * and protected particles. Never choose examples by successful retrieval. */
+    private static void checkOpeningPreviews(List<SearchEngine.Document> documents, SearchEngine engine) {
+        int previous=0, cases=0, exact=0, repaired=0, firstHit=0;
+        for(int i=1;i<documents.size();i++){
+            Ayah a=documents.get(i-1).ayah,b=documents.get(i).ayah;
+            if(a.surah==previous||a.surah!=b.surah)continue;
+            List<String> left=Arabic.tokens(Arabic.tolerant(a.arabic)),right=Arabic.tokens(Arabic.tolerant(b.arabic));
+            if(left.size()<4||right.size()<4)continue;
+            previous=a.surah;
+            cases++;
+            List<String> words=new ArrayList<>(left.subList(left.size()-4,left.size()));
+            words.addAll(right.subList(0,4));
+            SearchEngine.Response original=engine.searchArabicPreview(String.join(" ",words),8);
+            if(original.passage!=null){
+                if(!original.trace.containsKey("direct_passage")||original.passage.approximate
+                        ||!original.passage.contains(a)||!original.passage.contains(b))
+                    throw new AssertionError("Wrong original preview at "+a.id);
+                exact++;
+            }
+            boolean guarded=false;
+            for(int j:new int[]{1,2,4,5})guarded|=ArabicPassage.protectedWord(words.get(j));
+            for(int j:new int[]{4,1})words.set(j,words.get(j)+words.remove(j+1));
+            SearchEngine.Response result=engine.searchArabicPreview(String.join(" ",words),8);
+            if(!result.results.isEmpty()&&result.results.get(0).ayah==a)firstHit++;
+            QuranPassage span=result.passage;
+            if(span==null)continue;
+            if(guarded||span.spacingChanges!=2||span.surah!=a.surah||span.first!=a.number||span.last!=b.number
+                    ||result.trace.containsKey("direct_passage")||result.results.get(0).match.exact!=0)
+                throw new AssertionError("Unsafe double spacing preview at "+a.id);
+            repaired++;
+        }
+        String report=cases+" boundaries, "+exact+" direct, "+repaired+" repaired, "+firstHit+" first ayahs ranked first after two joins";
+        if(cases!=113||exact!=108||repaired<77||firstHit<93)throw new AssertionError(report);
+        System.out.println("Arabic previews checked across "+report);
+    }
+
     public static void main(String[] args)throws Exception {
         List<SearchEngine.Document> documents=new ArrayList<>();
         for(String line:Files.readAllLines(Paths.get(args[0]),StandardCharsets.UTF_8)) {
@@ -78,6 +115,7 @@ public final class CorpusChecks {
             throw new AssertionError("Distinctive distant primary did not locate 1:5 across the complete Quran");
         System.out.println("Global recitation lookup: unique location and repeated preface verified");
         checkRecitationWindows(documents,engine);
+        checkOpeningPreviews(documents,engine);
         multiAyahPartials(documents,engine,3,5078,5046);
         multiAyahPartials(documents,engine,4,2638,2627);
         multiAyahPartials(documents,engine,5,1570,1570);

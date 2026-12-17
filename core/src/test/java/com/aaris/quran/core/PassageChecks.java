@@ -20,6 +20,13 @@ final class PassageChecks {
         SearchEngine.Document last = row(1, 3, 3, "فوق جبل بعيد");
         SearchEngine index = new SearchEngine(Arrays.asList(last, first, middle));
         String phrase = "كلمة زرقاء شمس صغيرة فوق جبل";
+        SearchEngine.Response preview=index.searchArabicPreview(phrase,2);
+        check(preview.trace.containsKey("direct_passage") && preview.results.size()==2
+                && preview.candidates==3 && preview.results.get(0).ayah==first.ayah
+                && preview.passage.reference().equals("1:1–3"), "Fast preview respects the limit and keeps the whole reference");
+        check(!index.search(phrase,5).trace.containsKey("direct_passage")
+                && !index.searchArabicPreview(phrase.replace("زرقاء شمس","زرقاءشمس"),5).trace.containsKey("direct_passage"),
+                "Full search and approximate previews must retain other candidates");
         Ayah shortSource=row(1,6,6,"شجرة زرقاء بجوار جبل").ayah;
         check(ArabicPassage.closeWholeAyah(Arabic.tokens("شجرت زرقاء بجوار جبل"),shortSource),
                 "A soft onset can borrow context from the rest of the same short verse");
@@ -61,6 +68,25 @@ final class PassageChecks {
                     "A spacing repair is not evidence for automatic movement or a reserve alternative");
         }
         check(index.search(joined.replace("فوق", "تحت"), 10).passage == null, "No spelling plus spacing repair");
+        String doubleJoin = "بداية كلمة زرقاءشمس صغيرةفوق جبل بعيد";
+        for (String input : Arrays.asList(doubleJoin,
+                "بدا ية كلمة زرقاءشمس صغيرة فوق جبل بعيد",
+                "بداية كل مة زرقاء شمس صغيرة فوق جبل بع يد",
+                "بداية كلمة زرق اءشمس صغيرة فوقج بل بعيد",
+                "بدايةكلمة زرقاء شمس صغيرة فوق جبلبعيد")) {
+            for (SearchEngine.Response result : Arrays.asList(index.search(input, 5), index.searchArabicPreview(input, 5))) {
+                check(result.passage != null && result.passage.spacingChanges == 2
+                        && result.passage.reference().equals("1:1–3"), "Two independent spacing errors: " + input);
+                check(result.results.get(0).match.exact == 0 && !result.results.get(0).match.phrase
+                        && result.query.equals(input) && result.results.get(1).evidenceQuery.equals("شمس صغيرة"),
+                        "Spacing must stay disclosed and preserve both the input and original evidence");
+            }
+            check(index.exactSpeechPassage(input) == null && index.searchRecitation(input, 5).passage == null,
+                    "Multi-space search is separate from tracking and reserve hypotheses");
+        }
+        for (String input : Arrays.asList(doubleJoin.replace("بعيد", "قريب"), doubleJoin.replace("جبل بعيد", "جبلبعيد"),
+                doubleJoin.replace("كلمة", "لم"), "كلمةزرقاء شمسصغيرة فوق جبل"))
+            check(index.search(input, 5).passage == null, "Require wholly attested letters and three intact words");
         String longStart = "شجر كبير اخضر بعيد وسط حقل جميل قرب بحر ازرق فيه موج صغير جميل بداية كلمة زرقاء";
         SearchEngine longer = new SearchEngine(Arrays.asList(row(1,1,1,longStart), middle, last));
         SearchEngine.Response run = longer.searchArabicPreview(longStart + "شمس صغيرة فوق جبل", 5);
@@ -78,6 +104,8 @@ final class PassageChecks {
             check(negative.search(phrase,10).passage == null, "Never omit source particle " + particle);
             check(negative.search(phrase.replace("شمس", particle + "شمس"),10).passage == null,
                     "Never merge away a source particle " + particle);
+            check(negative.search("بداية كلمة زرقاء" + particle + " شمس صغيرةفوق جبل بعيد", 10).passage == null,
+                    "Two space changes cannot hide " + particle);
         }
         for (SearchEngine.Document bad : Arrays.asList(row(2,2,2,"شمس صغيرة"), row(1,4,2,"شمس صغيرة"),
                 row(1,2,8,"شمس صغيرة"), row(1,2,2,""))) {
@@ -85,10 +113,13 @@ final class PassageChecks {
                     "No jumps over a Surah, coordinate, missing source or ordinal gap");
             check(new SearchEngine(Arrays.asList(first,bad,last)).search(joined,10).passage == null,
                     "A space cannot bridge a source gap");
+            check(new SearchEngine(Arrays.asList(first,bad,last)).search(doubleJoin,10).passage == null,
+                    "Two missing spaces cannot bridge a source gap");
         }
         SearchEngine repeated = new SearchEngine(Arrays.asList(first,middle,last,
                 row(2,1,4,first.ayah.arabic),row(2,2,5,middle.ayah.arabic),row(2,3,6,last.ayah.arabic)));
         check(repeated.search(joined,10).passage == null, "Never break ties between repaired runs");
+        check(repeated.search(doubleJoin,10).passage == null, "No unique match after two space changes");
         check(repeated.search(phrase,10).passage == null, "Repeated whole runs have no unique winner");
         check(repeated.search(phrase.replace("فوق","تحت"),10).passage == null,"Two approximate matches abstain");
         check(index.search(phrase.replace("شمس صغيرة","ورد كبير"),10).passage == null,"Two unrelated substitutions abstain");

@@ -1,6 +1,9 @@
 package com.aaris.quran;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.text.Layout;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -8,7 +11,9 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.aaris.quran.core.Ayah;
+import com.aaris.quran.core.VoiceBiasHints;
 import com.aaris.quran.core.VoiceGlideMotion;
+import java.util.List;
 
 /**
  * One in-flow opening for the live reader. Prefer the actual next card whenever both
@@ -21,6 +26,7 @@ final class ReaderLookAhead {
     private Ayah source;
     private LinearLayout opening;
     private TextView excerpt;
+    private double neededBelow;
     private final int[] here = new int[2], there = new int[2];
 
     boolean bind(QuranText verse, QuranText following, Ayah ayah) {
@@ -41,6 +47,7 @@ final class ReaderLookAhead {
         excerpt = null;
         current = next = null;
         source = null;
+        neededBelow = 0;
     }
 
     private void showOpening() {
@@ -49,18 +56,33 @@ final class ReaderLookAhead {
         opening = new LinearLayout(context);
         opening.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         opening.setGravity(Gravity.CENTER_VERTICAL);
+        opening.setBaselineAligned(false);
         int gap = Glass.dp(context, 8);
+        Appearance style = Glass.appearance;
+        int surface = style.effectiveSurface();
+        int fill = Appearance.mix(surface, style.accent, .07f);
+        GradientDrawable band = new GradientDrawable();
+        band.setColor(fill);
+        band.setCornerRadius(Glass.dp(context, 12));
+        band.setStroke(Glass.dp(context, 1), Appearance.mix(surface, style.accent, .32f));
+        opening.setBackground(band);
+        opening.setPadding(gap, 0, gap, 0);
         String reference = source.surah + ":" + source.number;
-        TextView label = Glass.text(context, reference, 13, Glass.GOLD);
+        TextView label = Glass.text(context, reference, 13, Appearance.readable(style.accent, fill));
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setTextDirection(View.TEXT_DIRECTION_LTR);
+        label.setMaxLines(1);
         label.setContentDescription("Next ayah " + reference);
         label.setPadding(0, 0, gap, 0);
         opening.addView(label, new LinearLayout.LayoutParams(-2, -2));
-        excerpt = new ArabicText(context);
+        excerpt = new TextView(context);
+        excerpt.setTextColor(Appearance.readable(current.getCurrentTextColor(), fill));
         excerpt.setTypeface(current.getTypeface());
         excerpt.setTextSize(TypedValue.COMPLEX_UNIT_PX, current.getTextSize());
         excerpt.setTextDirection(View.TEXT_DIRECTION_RTL);
         excerpt.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         excerpt.setGravity(Gravity.START);
+        excerpt.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
         excerpt.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         excerpt.setMaxLines(2);
         excerpt.setText(source.arabic);
@@ -69,12 +91,13 @@ final class ReaderLookAhead {
     }
 
     /** Called on a new word or after layout, never from the animation frame loop. */
-    void prepare(int offset, int leadLines, float height) {
+    void prepare(int offset, VoiceGlideMotion motion, float height) {
         if (current == null || source == null || current.getLayout() == null || offset < 0
                 || !current.isAttachedToWindow() || height <= 1) return;
         Layout layout = current.getLayout();
         int last = layout.getLineCount() - 1;
-        int line = layout.getLineForOffset(offset);
+        int line = layout.getLineForOffset(Math.min(offset, current.length()));
+        int leadLines = motion.leadLines();
         // Retain an already visible opening when a quick reader slows down
         // on the same line. A real rewind still clears it.
         if (opening != null && opening.getVisibility() == View.VISIBLE) leadLines = Math.max(leadLines, 3);
@@ -86,16 +109,30 @@ final class ReaderLookAhead {
         // Measure the natural gap even after insertion, so the preview cannot
         // cause itself to stay visible when the viewport grows.
         int inserted = opening == null || opening.getVisibility() == View.GONE ? 0 : opening.getHeight();
-        int lastTop = current.getTotalPaddingTop() + layout.getLineTop(last);
-        boolean blocked = next == null || openingBottom(next) - inserted - lastTop > height * .80;
+        int start = layout.getLineTop(line), end = layout.getLineBottom(line);
+        // Include every remaining Arabic line, even when a fast batch brought
+        // the opening into range while the reader is still two lines above it.
+        double center = current.getTotalPaddingTop() - current.getScrollY() + (start + end) / 2.;
+        double limit = center + motion.readingRoom(height, end - start);
+        boolean blocked = next == null || openingBottom(next) - inserted > limit;
         if (blocked && opening == null) showOpening();
         if (opening != null) opening.setVisibility(blocked ? View.VISIBLE : View.GONE);
+        if (blocked && excerpt.getLayout() != null) {
+            // Use the actual shaped font, including its vowel marks and padding.
+            // Prefer complete lines. On very short screens keep the source first.
+            Layout lines = excerpt.getLayout();
+            int count = Math.min(motion.leadLines(), lines.getLineCount());
+            double room = limit - current.getHeight() - excerpt.getCompoundPaddingTop()
+                    - excerpt.getCompoundPaddingBottom();
+            while (count > 1 && lines.getLineBottom(count - 1) > room) count--;
+            if (count > 0 && count != excerpt.getMaxLines()) excerpt.setMaxLines(count);
+        }
     }
 
     private int openingBottom(TextView view) {
         current.getLocationInWindow(here);
         view.getLocationInWindow(there);
-        // Reserve both visible lines of the compact excerpt when room allows.
+        // Reserve all visible lines of the compact excerpt when room allows.
         // For the regular next card only its first line needs to enter view.
         if (view == excerpt) return there[1] - here[1] + view.getHeight();
         return there[1] - here[1] + view.getTotalPaddingTop() - view.getScrollY()
@@ -115,6 +152,28 @@ final class ReaderLookAhead {
             if (following != null && following.getLayout() != null && following.getHeight() > 0)
                 ahead = Math.max(ahead, openingBottom(following));
         }
-        return motion.readingAnchor(height, end - start, ahead - (start + end) / 2.);
+        neededBelow = ahead - (start + end) / 2.;
+        return motion.readingAnchor(height, end - start, neededBelow);
+    }
+
+    boolean clipped(double lineCenter, float height) {
+        return lineCenter + neededBelow > height;
+    }
+
+    /** Only the visible opening can supply context for a subsequent recognition request. */
+    void addVisibleHints(List<String> hints) {
+        if (excerpt == null || !excerpt.isShown() || excerpt.getLayout() == null) return;
+        Rect visible = new Rect();
+        if (!excerpt.getLocalVisibleRect(visible) || visible.top > excerpt.getTotalPaddingTop()) return;
+        Layout lines = excerpt.getLayout();
+        int count = Math.min(lines.getLineCount(), excerpt.getMaxLines());
+        while (count > 0 && excerpt.getTotalPaddingTop() + lines.getLineBottom(count - 1) > visible.bottom) count--;
+        if (count == 0) return;
+        int end = lines.getLineEnd(count - 1);
+        // An oversized word can wrap without a space. Never bias the provider
+        // with part of a word or a detached vowel mark.
+        while (end > 0 && end < source.arabic.length() && !Character.isWhitespace(source.arabic.charAt(end - 1))
+                && !Character.isWhitespace(source.arabic.charAt(end))) end--;
+        if (end > 0) hints.addAll(VoiceBiasHints.passagePhrases(source.arabic.substring(0, end), 1));
     }
 }

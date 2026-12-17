@@ -29,16 +29,22 @@ final class SpeechNoiseReducer {
 
     // Returns a bounded speech-band contrast, never a recognition confidence.
     double process(short[] samples, boolean learn, double rms) {
+        return process(samples, learn, rms, false);
+    }
+
+    double process(short[] samples, boolean learn, double rms, boolean checkOnset) {
         // Don't learn a new floor from silence, a clipped peak or a loud voice.
         // Require a stable floor for at least 160 ms. A few breathy blocks
         // separated by digital silence must not become a speech noise model.
         boolean stable = observations == 0 || rms > .72 * background && rms < 1.35 * background;
-        if (!established() && (!stable || !learn || rms < 3)) {
+        boolean calibrated = established();
+        if (!calibrated && (!stable || !learn || rms < 3)) {
             observations = 0;
-            return 0;
+            if (!checkOnset || rms < 3) return 0;
+            learn = false;
         }
         if (rms < 2 || rms > 600) return 0;
-        if (!learn && rms > background * 9) return 0;
+        if (calibrated && !learn && rms > background * 9) return 0;
         for (int i = 0; i < samples.length; i++) real[i] = samples[i];
         transform(false);
         for (int band = 0; band < BANDS; band++) {
@@ -51,21 +57,35 @@ final class SpeechNoiseReducer {
         // A rough or breathy onset may have no stable pitch and almost the
         // same total level as the room. Test the old spectrum BEFORE updating
         // it so the first syllable cannot train away the rest of the word.
-        double onset = established() && rms < 120 ? bandContrast() : 0;
+        double onset = calibrated && rms < 120 ? bandContrast() : 0;
+        if (!calibrated && checkOnset) {
+            // A short breathy consonant may arrive before the first quiet
+            // 160 ms. Never learn it as the room or filter against a partial
+            // noise estimate. Only its bounded gain cue leaves this block.
+            onset = uncalibratedOnset();
+            if (onset > 0 || !learn) {
+                observations = 0;
+                Arrays.fill(real, 0);
+                Arrays.fill(imaginary, 0);
+                return onset;
+            }
+        }
         if (onset > 0) learn = false;
         if (learn) background += (rms - background) / Math.min(10, observations + 1);
         for (int band = 0; band < BANDS; band++) {
             double energy = power[band];
             if (learn) {
+                // Track sustained changes in both directions. Following every
+                // dip much faster than each rise underestimates steady hiss.
                 double rate = observations < 10 ? 1. / (observations + 1)
-                        : energy < noise[band] ? .18 : .055;
+                        : energy < noise[band] ? .09 : .075;
                 noise[band] += (energy - noise[band]) * rate;
             }
-            // A smooth floor preserves unvoiced consonants. Strong harmonics
+            // Favor recent speech power over isolated spikes. Strong harmonics
             // keep their phase and approach unity without a hard threshold.
             double snr = Math.max(0, energy / Math.max(1, noise[band]) - 1);
-            double prior = .55 * speech[band] + .45 * snr;
-            gain[band] = .12 + .88 * prior / (1 + prior);
+            double prior = .68 * speech[band] + .32 * snr;
+            gain[band] = .08 + .92 * prior / (1 + prior);
             speech[band] = learn ? 0 : Math.min(16, gain[band] * gain[band] * (snr + 1));
         }
         if (learn) observations = Math.min(10, observations + 1);
@@ -92,6 +112,17 @@ final class SpeechNoiseReducer {
         return onset;
     }
 
+    private double uncalibratedOnset() {
+        // Require a concentrated mid/high speech band against the whole
+        // spectrum. Bass rumble, broadband hiss and impulses lack this shape.
+        double total = 0, peak = 0;
+        for (int i = 0; i < BANDS; i++) {
+            total += power[i];
+            if (i >= 9 && i < 36) peak = Math.max(peak, power[i] + power[i-1] + power[i-2]);
+        }
+        return Math.min(.75, Math.max(0, (peak / Math.max(1, total) - .24) * 4));
+    }
+
     private double bandContrast() {
         // Compare the strongest 375 Hz region to the rest of the voice
         // band as well as its learned floor. Exclude hum and broad changes
@@ -103,10 +134,10 @@ final class SpeechNoiseReducer {
             if (i < 4) continue;
             double region = power[i] + power[i-1] + power[i-2];
             double ambient = noise[i] + noise[i-1] + noise[i-2];
-            best = Math.max(best, region - 2 * ambient);
+            best = Math.max(best, region - 1.75 * ambient);
         }
-        if (total < floor * 1.35) return 0;
-        return Math.min(1, Math.max(0, (best / Math.max(1, total) - .16) * 5));
+        if (total < floor * 1.20) return 0;
+        return Math.min(1, Math.max(0, (best / Math.max(1, total) - .13) * 6));
     }
 
     private void transform(boolean inverse) {

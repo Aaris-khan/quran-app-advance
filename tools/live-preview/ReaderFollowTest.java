@@ -155,13 +155,20 @@ public final class ReaderFollowTest {
         assertEquals(View.VISIBLE,opening.getVisibility());
         View mic=(View)field(activity,"voiceDock");
         ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+        assertTrue("Live Arabic cannot paint behind the microphone",scroll.getClipToPadding());
+        assertTrue(windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom()<=windowY(mic));
         assertTrue(windowY(active)+active.voiceLineCenterY()>windowY(scroll));
         assertTrue(windowY(excerpt)>windowY(active)+active.voiceLineCenterY());
         assertTrue("The next Arabic line fits before the microphone",
                 windowY(excerpt)+excerpt.getTotalPaddingTop()+excerpt.getLayout().getLineBottom(0)<=windowY(mic));
         assertTrue("The bottom of the two-line preview clears the microphone",
                 windowY(excerpt)+excerpt.getHeight()<=windowY(mic));
+        VoiceDockLayoutTest.snapshot(activity,"live-opening-2-"+ayah+"-"+scroll.getWidth()+".png");
         assertTrue("Translation remains available",translation.isShown());
+        ArrayList<String> hints=new ArrayList<>();
+        glide(activity).addOpeningHints(hints);
+        assertFalse("The visible next opening supplies source context for a fresh request",hints.isEmpty());
+        assertTrue("No guessed or unrelated speech",app.content.ayah(nextId).arabic.startsWith(hints.get(0)));
         assertTrue(windowY(translation)>=windowY(excerpt)+excerpt.getHeight());
         assertArrayEquals(before,lineStarts(active.getLayout()));
         assertEquals(ayah==8,verse(activity,nextId)==null);
@@ -179,6 +186,59 @@ public final class ReaderFollowTest {
         invoke(activity,"stopVoice");pump(100);
         assertEquals(count,card.getChildCount());
         assertSame(translation,card.getChildAt(index+1));
+        assertFalse("Normal scrolling returns after capture",scroll.getClipToPadding());
+        hints.clear();glide(activity).addOpeningHints(hints);
+        assertTrue(hints.isEmpty());
+    }
+
+    @Test public void microphoneStartsFromVisibleLinesInsideALongAyah() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            QuranText verse=verse(activity,"Q:2:282");
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            Layout lines=verse.getLayout();
+            int line=lines.getLineCount()/2;
+            int y=windowY(verse)-windowY(scroll)+verse.getTotalPaddingTop()+lines.getLineTop(line);
+            scroll.scrollBy(0,y);pump(100);
+            String expected=com.aaris.quran.core.VoiceBiasHints.passagePhrases(
+                    app.content.ayah("Q:2:282").arabic,lines.getLineStart(line),1).get(0);
+            assertEquals(expected,verse.voiceHints(1).get(0));
+            startMicrophone(activity);
+            Intent request=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).getLastRecognizerIntent();
+            assertTrue(request.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS).contains(expected));
+            assertEquals("Hints never mark a word read","",field(activity,"voiceAnchorId"));
+        }
+    }
+
+    @Test @Config(qualifiers="w380dp-h800dp-mdpi")
+    public void fastWordBatchesExposeTheOpeningBeforeTheLastLine() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            ViewGroup card=(ViewGroup)active.getParent();
+            int count=card.getChildCount(),last=active.getLayout().getLineCount()-1;
+            VoiceFollowGlide glide=glide(activity);
+            int word=0;
+            for(int line=last-4;line<=last-2;line++){
+                int offset=active.getLayout().getLineStart(line);
+                active.setVoiceRangeUtf16(offset,active.getLayout().getLineVisibleEnd(line),0x40338866);
+                glide.followQuran(active,offset,false,word,4,next,app.content.ayah("Q:2:283"));
+                word+=4;pump(180);
+            }
+            pump(850);
+            assertEquals(count+1,card.getChildCount());
+            ViewGroup band=(ViewGroup)card.getChildAt(card.indexOfChild(active)+1);
+            TextView preview=(TextView)band.getChildAt(1);
+            assertEquals(3,preview.getMaxLines());
+            assertTrue(windowY(preview)+preview.getHeight()<=windowY((View)field(activity,"voiceDock")));
+            assertTrue(windowY(active)+active.voiceLineCenterY()>windowY((View)field(activity,"readerScroll")));
+            assertNull("No speech has been accepted for the next ayah",field(activity,"pendingVoiceTarget"));
+            assertEquals(-1,field(next,"voiceStart"));
+            invoke(activity,"resetVoiceFollowPosition");pump(100);
+            assertEquals("Starting a new phrase drops the previous preview",count,card.getChildCount());
+            assertEquals(-1,field(active,"voiceStart"));
+        }
     }
 
     @Test public void aLiveSearchMicRecognizesTheChosenSurahWithoutAnotherTap() throws Exception {

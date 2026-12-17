@@ -8,21 +8,23 @@ import java.util.function.Function;
 public final class QuranPassage {
     public final int surah, first, last;
     public final boolean approximate, spacingRepaired;
+    public final int spacingChanges;
     final int firstDoc, lastDoc;
     private final int start, end, change;
     private final boolean extraWord;
 
     private QuranPassage(Index index, int start, int end, int change, boolean extraWord) {
-        this(index, start, end, change, extraWord, false);
+        this(index, start, end, change, extraWord, 0);
     }
 
-    private QuranPassage(Index index, int start, int end, int change, boolean extraWord, boolean spacing) {
+    private QuranPassage(Index index, int start, int end, int change, boolean extraWord, int spacing) {
         this.start = start;
         this.end = end;
         this.change = change;
         this.extraWord = extraWord;
-        spacingRepaired = spacing;
-        approximate = spacing || change >= 0;
+        spacingChanges = spacing;
+        spacingRepaired = spacing > 0;
+        approximate = spacingRepaired || change >= 0;
         firstDoc = index.document(start);
         lastDoc = index.document(end - 1);
         Ayah opening = index.docs.get(firstDoc).ayah;
@@ -185,24 +187,97 @@ public final class QuranPassage {
                 addStarts(candidates, query, other, hits[other], 1);
                 if (candidates.cardinality() > MAX_STARTS) return null;
             }
-            QuranPassage spacing = null;
-            for (int s = candidates.nextSetBit(0); s >= 0; s = candidates.nextSetBit(s + 1)) {
-                cancelled();
-                int prefix = literal(query, 0, s);
-                if (prefix == n) continue;
-                for (int delta = -1; delta <= 1; delta++) {
-                    Spacing result = spacingRun(query, s, prefix, delta);
-                    if (result == Spacing.NONE) continue;
-                    // A joined particle can also look like an extra word
-                    // in a different passage. Neither location is safe.
-                    if (result == Spacing.PROTECTED) return null;
-                    if (spacing != null) return null;
-                    spacing = new QuranPassage(this, s, s + n + delta, -1, false, true);
+            SpacingSearch spacing = new SpacingSearch(query);
+            spacing.scan(candidates, 1);
+            if (spacing.rejected) return null;
+            if (spacing.found != null) return spacing.passage();
+            if (n >= 5 && !ambiguous) {
+                // Two independent spacing errors can disrupt four tokens. Three
+                // non-neighboring pivots guarantee at least one literal witness.
+                // Reject a broad candidate set instead of proving a false unique hit.
+                candidates.clear();
+                for (int pivot : spacingPivots(counts)) {
+                    addStarts(candidates, query, pivot, hits[pivot], 2);
+                    if (candidates.cardinality() > MAX_STARTS) return best;
+                }
+                spacing.scan(candidates, 2);
+                if (spacing.rejected) return null;
+                if (spacing.found != null) {
+                    if (best != null && (best.start != spacing.found.start || best.end != spacing.found.end))
+                        return null;
+                    return spacing.passage();
                 }
             }
-            // An alternative split in a single ayah also defeats uniqueness.
-            if (spacing != null) return spacing.first == spacing.last ? null : spacing;
             return ambiguous ? null : best;
+        }
+
+        /** Minimum total posting count for a separated triple, in linear time. */
+        private static int[] spacingPivots(int[] counts) {
+            int n = counts.length;
+            int[] suffix = new int[n];
+            suffix[n - 1] = n - 1;
+            for (int i = n - 2; i >= 0; i--)
+                suffix[i] = counts[i] <= counts[suffix[i + 1]] ? i : suffix[i + 1];
+            int[] result = new int[3];
+            int left = 0, best = Integer.MAX_VALUE;
+            for (int i = 2; i < n - 2; i++) {
+                if (counts[i - 2] < counts[left]) left = i - 2;
+                int right = suffix[i + 2], cost = counts[left] + counts[i] + counts[right];
+                if (cost < best) {
+                    result[0] = left;
+                    result[1] = i;
+                    result[2] = right;
+                    best = cost;
+                }
+            }
+            return result;
+        }
+
+        /** No edit distance here. Between repairs every source word must match in order. */
+        private final class SpacingSearch {
+            final List<String> query;
+            QuranPassage found;
+            boolean rejected;
+            int edits;
+
+            SpacingSearch(List<String> query) { this.query = query; }
+
+            QuranPassage passage() {
+                // A split inside a single ayah also defeats uniqueness.
+                return found.first == found.last ? null : found;
+            }
+
+            void scan(BitSet candidates, int repairs) {
+                edits = repairs;
+                for (int s = candidates.nextSetBit(0); s >= 0 && !rejected; s = candidates.nextSetBit(s + 1)) {
+                    cancelled();
+                    int prefix = literal(query, 0, s);
+                    if (prefix < query.size()) trySpace(s, prefix, s + prefix, 0, repairs, false);
+                }
+            }
+
+            private void trySpace(int start, int q, int pos, int changed, int remaining, boolean guarded) {
+                for (int delta = -1; delta <= 1 && !rejected; delta++) {
+                    int supplied = delta > 0 ? 1 : 2;
+                    int altered = changed + supplied;
+                    // At least two intact words for one repair and three for two.
+                    if (query.size() - altered < edits + 1) continue;
+                    Spacing check = seam(query, start, q, pos, delta);
+                    if (check == Spacing.NONE) continue;
+                    boolean protectedRun = guarded || check == Spacing.PROTECTED;
+                    int next = pos + supplied + delta;
+                    int suffix = literal(query, q + supplied, next);
+                    int end = next + suffix - q - supplied;
+                    if (remaining > 1) {
+                        if (suffix < query.size()) trySpace(start, suffix, end, altered, 1, protectedRun);
+                    } else if (suffix == query.size() && end - start >= 4) {
+                        // Never merge away a particle, even if a second source
+                        // could explain it as an unrelated extra word.
+                        if (protectedRun || found != null) rejected = true;
+                        else found = new QuranPassage(Index.this, start, end, -1, false, edits);
+                    }
+                }
+            }
         }
 
         private void addStarts(BitSet out, List<String> query, int pivot, BitSet hits, int radius) {
@@ -224,11 +299,10 @@ public final class QuranPassage {
         // -1 merges two input fragments, +1 splits a compound, 0 moves one
         // space. At least two other whole words must survive. No sound repairs,
         // substitutions, dropped negatives or inferred letters inside the seam.
-        private Spacing spacingRun(List<String> query, int start, int prefix, int delta) {
+        private Spacing seam(List<String> query, int start, int prefix, int pos, int delta) {
             int supplied = delta > 0 ? 1 : 2, original = supplied + delta;
-            int n = query.size(), pos = start + prefix, next = pos + original;
-            if (prefix + supplied > n || start + n + delta > starts[docs.size()]
-                    || n + delta < 4) return Spacing.NONE;
+            int n = query.size(), next = pos + original;
+            if (prefix + supplied > n || next > starts[docs.size()]) return Spacing.NONE;
             String typed = query.get(prefix);
             boolean guarded = ArabicPassage.protectedWord(typed);
             if (supplied == 2) {
@@ -238,7 +312,7 @@ public final class QuranPassage {
             }
             if (typed.length() < 4 || typed.length() > WordSpacing.MAX_WORD_CHARACTERS) return Spacing.NONE;
             int d = document(pos);
-            if (prefix > 0 && starts[d] == pos && !consecutive(d - 1)) return Spacing.NONE;
+            if (pos > start && starts[d] == pos && !consecutive(d - 1)) return Spacing.NONE;
             int leftDoc = d, offset = pos - starts[d];
             String left = words.get(d).get(offset);
             guarded |= ArabicPassage.protectedWord(left);
@@ -256,11 +330,7 @@ public final class QuranPassage {
                     if (expanded == null || !joined(typed, expanded[offset], d, right)) return Spacing.NONE;
                 }
             }
-            int suffix = prefix + supplied;
-            if (suffix < n) {
-                if (next == starts[d + 1] && !consecutive(d)) return Spacing.NONE;
-                if (literal(query, suffix, next) != n) return Spacing.NONE;
-            }
+            if (prefix + supplied < n && next == starts[d + 1] && !consecutive(d)) return Spacing.NONE;
             return guarded ? Spacing.PROTECTED : Spacing.VERIFIED;
         }
 

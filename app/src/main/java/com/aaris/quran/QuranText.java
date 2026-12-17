@@ -145,7 +145,21 @@ final class QuranText extends ArabicText {
     }
 
     List<String> voiceHints(int limit) {
-        return VoiceBiasHints.passagePhrases(source, voiceStart, limit);
+        int offset = voiceStart;
+        Layout lines = getLayout();
+        if (offset < 0 && lines != null && lines.getLineCount() > 1) {
+            // A long ayah can start several screens above the user's first
+            // word. Seed a new request from what is actually being read.
+            Rect visible = new Rect();
+            if (getLocalVisibleRect(visible)) {
+                int top = visible.top - getTotalPaddingTop();
+                int line = lines.getLineForVertical(Math.max(0, top));
+                if (line + 1 < lines.getLineCount() && top > (lines.getLineTop(line)
+                        + lines.getLineBottom(line)) / 2) line++;
+                offset = lines.getLineStart(line);
+            }
+        }
+        return VoiceBiasHints.passagePhrases(source, offset, limit);
     }
 
     void clearVoiceRange() {

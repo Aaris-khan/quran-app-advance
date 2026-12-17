@@ -59,8 +59,9 @@ public final class VoiceGain {
         // boosted signal, before the final peak measurement and gain ramp.
         if (peak < 6000 && rms <= 600) {
             boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
-            double onset = noiseReducer.process(frame, learn, rms);
-            if (!voiced && onset > 0 && peak < rms * 5.5 && flux > .045) {
+            boolean checkOnset = !voiced && rms < 120 && peak < rms * 5.5 && flux > .045;
+            double onset = noiseReducer.process(frame, learn, rms, checkOnset);
+            if (checkOnset && onset > 0) {
                 // Limit unpitched evidence to a fraction of voiced gain. A
                 // quiet fricative can precede the first vowel of the request.
                 target = Math.max(target, 1 + 11 * onset);

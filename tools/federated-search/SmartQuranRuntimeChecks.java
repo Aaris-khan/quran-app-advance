@@ -142,6 +142,8 @@ public final class SmartQuranRuntimeChecks {
                 }
             }
             for(String joined:Arrays.asList(ikhlas.replace("احد الله","احدالله"),
+                    ikhlas.replace("قل هو","قلهو").replace("احد الله","احدالله"),
+                    ikhlas.replace("الله احد","اللها حد").replace("الصمد","الص مد"),
                     ikhlas.replace("احد الله","احدال له"),ikhlas.replace("الصمد","الص مد"))){
                 for(boolean preview:new boolean[]{true,false}){
                     VoiceTranscript.Update words=new VoiceTranscript().accept(1,Collections.singletonList(joined),true,50);
