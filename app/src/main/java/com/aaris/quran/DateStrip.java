@@ -4,8 +4,10 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
@@ -23,6 +25,7 @@ final class DateStrip extends LinearLayout {
     private final Half lunar, solar;
     private final Progress progress;
     private final TextView status;
+    private final int reservedWidth;
 
     DateStrip(Context context, boolean link, boolean contrast) {
         super(context);
@@ -30,7 +33,7 @@ final class DateStrip extends LinearLayout {
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         setBackground(link ? Glass.touch(context, Surface.Kind.PANEL, contrast)
                 : new Surface(context, Surface.Kind.PANEL, contrast));
-        pad(this, 10, 7);
+        pad(this, 8, 7);
         LinearLayout dates = row(context);
         dates.setBaselineAligned(false);
         addView(dates, new LayoutParams(-1, -2));
@@ -41,6 +44,8 @@ final class DateStrip extends LinearLayout {
         rule.setBackgroundColor(Appearance.mix(appearance.effectiveSurface(), INK, .14f));
         LayoutParams divider = new LayoutParams(dp(context, 1), -1);
         divider.setMargins(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4));
+        reservedWidth = getPaddingLeft() + getPaddingRight() + divider.width
+                + divider.leftMargin + divider.rightMargin + (link ? dp(context, 16) : 0);
         dates.addView(rule, divider);
         dates.addView(solar, new LayoutParams(0, -2, 1));
         if (link) {
@@ -56,6 +61,15 @@ final class DateStrip extends LinearLayout {
         LayoutParams bars = new LayoutParams(-1, dp(context, 2));
         bars.setMargins(dp(context, 3), dp(context, 5), dp(context, link ? 19 : 3), 0);
         addView(progress, bars);
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // Align both years even for long names, large text and split-screen windows.
+        int width = (MeasureSpec.getSize(widthSpec) - reservedWidth) / 2;
+        boolean singleLine = lunar.fits(width) && solar.fits(width);
+        lunar.layoutMonth(singleLine);
+        solar.layoutMonth(singleLine);
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     void update(Today today, String note) {
@@ -94,6 +108,7 @@ final class DateStrip extends LinearLayout {
     private static final class Half extends LinearLayout {
         private final LiveMoonView icon;
         private final TextView day, month, weekday;
+        private SpannableString inline, stacked;
 
         Half(Context c, boolean moon) {
             super(c);
@@ -122,13 +137,23 @@ final class DateStrip extends LinearLayout {
         void update(Today today, int number, String name, int year, String dayName) {
             icon.update(today.phase, today.night, today.hijri.whiteDays());
             day.setText(pair("", number, MUTED));
-            // Keep the two versions of the year together when a long month wraps.
-            float width = month.getPaint().measureText(name + " · " + HijriCalendar.formatPaired(year));
-            int room = month.getWidth();
-            if (room == 0) room = (getResources().getDisplayMetrics().widthPixels - dp(getContext(), 86)) / 2
-                    - (getOrientation() == HORIZONTAL ? icon.getLayoutParams().width : 0);
-            month.setText(pair(name + (width > room ? "\n" : " · "), year, MUTED));
+            SpannableString next = pair(name + "\u2009·\u2009", year, MUTED);
+            if (!TextUtils.equals(next, inline)) {
+                inline = next;
+                stacked = pair(name + "\n", year, MUTED);
+                requestLayout();
+            }
             weekday.setText(dayName);
+        }
+
+        boolean fits(int width) {
+            int room = width - (getOrientation() == HORIZONTAL ? icon.getLayoutParams().width : 0);
+            return inline != null && Layout.getDesiredWidth(inline, month.getPaint()) <= room;
+        }
+
+        void layoutMonth(boolean singleLine) {
+            CharSequence title = singleLine ? inline : stacked;
+            if (title != null && !TextUtils.equals(title, month.getText())) month.setText(title);
         }
     }
 

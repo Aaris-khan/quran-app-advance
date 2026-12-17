@@ -87,10 +87,17 @@ public final class VoiceDockLayoutTest {
             assertEquals(View.LAYOUT_DIRECTION_LTR,strip.getLayoutDirection());
             String initial=strip.getContentDescription().toString();
             assertTrue(initial.contains("Hijri "));snapshot(activity,"today-dates.png");
+            TextView progress=(TextView)findDescription(view(activity,"body"),"Ayah 1 of 7");
+            assertNotNull(progress);
+            String pair=progress.getText().toString();
+            assertTrue("Both numeral systems keep the current ayah on the left",
+                    progress.getLayout().getPrimaryHorizontal(pair.indexOf('١')) <
+                    progress.getLayout().getPrimaryHorizontal(pair.indexOf('٧')));
             assertTrue(strip.performClick());pump(450);
             Field dialog=MainActivity.class.getDeclaredField("activeDialog");dialog.setAccessible(true);
             android.app.Dialog sheet=(android.app.Dialog)dialog.get(activity);
             assertTrue(sheet.isShowing());View root=sheet.getWindow().getDecorView();
+            snapshot(root,"today-dates-sheet.png");
             View preview=findDateItem(root,null),adjust=findDateItem(root,"+1");
             assertNotNull(preview);assertNotNull(adjust);
             assertTrue(adjust.performClick());pump(120);
@@ -414,7 +421,10 @@ public final class VoiceDockLayoutTest {
     private static void invoke(MainActivity activity,String name)throws Exception{invoke(activity,name,new Class<?>[0]);}
     private static void invoke(MainActivity activity,String name,Class<?>[] types,Object...args)throws Exception{Method m=MainActivity.class.getDeclaredMethod(name,types);m.setAccessible(true);m.invoke(activity,args);}
     static void snapshot(MainActivity activity,String filename)throws Exception{
-        Bitmap image=render(activity.getWindow().getDecorView());
+        snapshot(activity.getWindow().getDecorView(),filename);
+    }
+    private static void snapshot(View view,String filename)throws Exception{
+        Bitmap image=render(view);
         Path output=Path.of(System.getProperty("aaris.simulator.output"));Files.createDirectories(output);
         try(FileOutputStream stream=new FileOutputStream(output.resolve(filename).toFile())){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,stream));}
     }

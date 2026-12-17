@@ -680,7 +680,9 @@ public final class MainActivity extends Activity {
         title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         location.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         String place="Ayah "+resumeAyah+" of "+s.count;
-        TextView progress=text(this,place+"\n"+HijriCalendar.arabicDigits(resumeAyah+" / "+s.count),13,MUTED);
+        // Keep the numerator on the left even when both digit runs are Arabic numbers.
+        String pairedProgress=HijriCalendar.arabicDigits(resumeAyah+"\u200e / \u200e"+s.count);
+        TextView progress=text(this,place+"\n"+pairedProgress,13,MUTED);
         progress.setContentDescription(place);progress.setTextDirection(View.TEXT_DIRECTION_LTR);
         progress.setLineSpacing(0,1);progress.setGravity(Gravity.END);progress.setMaxWidth(dp(this,120));
         LinearLayout.LayoutParams progressSize=new LinearLayout.LayoutParams(-2,-2);
