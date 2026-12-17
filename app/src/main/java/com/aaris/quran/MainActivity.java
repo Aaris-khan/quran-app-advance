@@ -664,6 +664,8 @@ public final class MainActivity extends Activity {
     private void today(){
         mainTabHeading("Today");
         LinearLayout page=scrollBody();pad(page,16,4);
+        page.addView(new TodayDates(this,highContrast,()->sheet("Today's dates"),this::open),
+                new LinearLayout.LayoutParams(-1,-2));
         ContentStore.Surah s=content.surah(readerSurah);
         RecallTarget lastPlace=readingPosition==null?null:RecallTarget.parse(readingPosition.anchorId);
         int resumeAyah=lastPlace==null?readerStart:lastPlace.ayah;
@@ -677,8 +679,10 @@ public final class MainActivity extends Activity {
         TextView title=text(this,s.name,22,INK);
         title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         location.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        TextView progress=text(this,"Ayah "+resumeAyah+" of "+s.count,13,MUTED);
-        progress.setGravity(Gravity.END);progress.setMaxWidth(dp(this,112));
+        String place="Ayah "+resumeAyah+" of "+s.count;
+        TextView progress=text(this,place+"\n"+HijriCalendar.arabicDigits(resumeAyah+" / "+s.count),13,MUTED);
+        progress.setContentDescription(place);progress.setTextDirection(View.TEXT_DIRECTION_LTR);
+        progress.setLineSpacing(0,1);progress.setGravity(Gravity.END);progress.setMaxWidth(dp(this,120));
         LinearLayout.LayoutParams progressSize=new LinearLayout.LayoutParams(-2,-2);
         progressSize.setMarginStart(dp(this,10));location.addView(progress,progressSize);
         hero.addView(location);
@@ -1478,10 +1482,13 @@ public final class MainActivity extends Activity {
             LinearLayout row=Glass.row(this);pad(row,12,8);row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinimumHeight(dp(this,64));row.setBackground(Glass.touch(this,Surface.Kind.PANEL,highContrast));
             int numberFill=Appearance.mix(appearance.effectiveSurface(),appearance.accent,.09f);
-            TextView number=text(this,String.format(Locale.ROOT,"%02d",s.id),12,Appearance.readable(appearance.accent,numberFill));
+            String digits=String.format(Locale.ROOT,"%02d",s.id);
+            TextView number=text(this,digits+"\n"+HijriCalendar.arabicDigits(digits),12,Appearance.readable(appearance.accent,numberFill));
+            number.setTextDirection(View.TEXT_DIRECTION_LTR);number.setLineSpacing(0,1);
             number.setGravity(Gravity.CENTER);
             number.setBackground(Glass.roundedTouch(this,numberFill,Color.TRANSPARENT,8));
-            LinearLayout.LayoutParams numberSize=new LinearLayout.LayoutParams(dp(this,34),dp(this,34));
+            number.setMinimumWidth(dp(this,36));number.setMinimumHeight(dp(this,36));pad(number,3,2);
+            LinearLayout.LayoutParams numberSize=new LinearLayout.LayoutParams(-2,-2);
             numberSize.setMarginEnd(dp(this,10));row.addView(number,numberSize);
             LinearLayout names=column(this);
             names.addView(text(this,s.name,16,INK));
@@ -4894,6 +4901,7 @@ public final class MainActivity extends Activity {
     }
     private void sources(){
         LinearLayout page=sheet("Sources & integrity");caption(page,content.sources());gap(page,16);
+        caption(page,"Moon surface · NASA Goddard Scientific Visualization Studio, Arizona State University and the LRO LOLA and LROC teams. Moon phase and city sunset times are approximate.");gap(page,12);
         String alignmentStatus=content.unmappedAyahCount==0?"All ayahs have source-aligned word or phrase records.":"Imported word meanings are withheld for "+content.unmappedAyahCount+" ayahs where source alignment could not be verified.";
         caption(page,"Quran: 114 surahs / 6,236 ayahs. Original text checksum verified. Word meanings identify authored Aaris Hindi or the imported source; source phrase meanings keep their full Arabic scope. Independent scholarly review is still pending. "+alignmentStatus);gap(page,12);
         if(content.audioDeferredTextAlignedWords>0){caption(page,content.audioDeferredTextAlignedWords+" source-aligned words are intentionally excluded from the pinned word-audio v1 identity until replacement audio is published.");gap(page,12);}

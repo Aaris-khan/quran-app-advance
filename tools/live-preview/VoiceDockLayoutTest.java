@@ -74,6 +74,50 @@ public final class VoiceDockLayoutTest {
         }
     }
 
+    @Test @Config(qualifiers="ldrtl-w360dp-h800dp-mdpi")
+    public void todayDatesKeepTheirSidesAndRefreshTheOpenSheet() throws Exception {
+        readyApplication();
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
+            controller.create().start().resume().visible();pump(600);
+            MainActivity activity=controller.get();
+            LinearLayout nav=(LinearLayout)view(activity,"bottom");
+            assertEquals(4,nav.getChildCount());assertTrue(nav.getChildAt(0).performClick());pump(450);
+            View strip=findDateItem(view(activity,"body"),null);
+            assertNotNull(strip);assertTouchTarget(view(activity,"root"),strip,"Today dates");
+            assertEquals(View.LAYOUT_DIRECTION_LTR,strip.getLayoutDirection());
+            String initial=strip.getContentDescription().toString();
+            assertTrue(initial.contains("Hijri "));snapshot(activity,"today-dates.png");
+            assertTrue(strip.performClick());pump(450);
+            Field dialog=MainActivity.class.getDeclaredField("activeDialog");dialog.setAccessible(true);
+            android.app.Dialog sheet=(android.app.Dialog)dialog.get(activity);
+            assertTrue(sheet.isShowing());View root=sheet.getWindow().getDecorView();
+            View preview=findDateItem(root,null),adjust=findDateItem(root,"+1");
+            assertNotNull(preview);assertNotNull(adjust);
+            assertTrue(adjust.performClick());pump(120);
+            assertTrue(adjust.isSelected());assertNotEquals(initial,strip.getContentDescription().toString());
+            assertTrue(strip.getContentDescription().toString().startsWith(preview.getContentDescription().toString()));
+            View midnight=findDateItem(root,"12:00 AM");assertNotNull(midnight);
+            assertTrue(midnight.performClick());pump(120);assertTrue(midnight.isSelected());
+            sheet.dismiss();pump(150);
+            invoke(activity,"show");pump(300);
+            assertFalse(strip.isAttachedToWindow());
+            assertTrue(findDateItem(view(activity,"body"),null).performClick());pump(300);
+            root=((android.app.Dialog)dialog.get(activity)).getWindow().getDecorView();
+            assertTrue(findDateItem(root,"+1").isSelected());
+            assertTrue(findDateItem(root,"12:00 AM").isSelected());
+        }
+    }
+
+    private static View findDateItem(View view,String label){
+        if(label==null && view instanceof DateStrip)return view;
+        if(label!=null && view instanceof TextView && label.contentEquals(((TextView)view).getText()))return view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
+            View result=findDateItem(((ViewGroup)view).getChildAt(i),label);
+            if(result!=null)return result;
+        }
+        return null;
+    }
+
     @Test public void pendingSearchTurnsPagesUntilResultsOrClear() throws Exception {
         readyApplication();
         QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();

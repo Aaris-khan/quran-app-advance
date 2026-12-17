@@ -205,6 +205,7 @@ public final class CoreChecks {
         checks+=NegationChecks.run();
         checks+=ExportChecks.run();
         checks+=AmbientChecks.run();
+        checks+=HijriCalendarChecks.run();
         System.out.println("Core checks: "+checks+" passed");
     }
 }
