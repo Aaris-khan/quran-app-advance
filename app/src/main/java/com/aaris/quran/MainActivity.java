@@ -1777,7 +1777,9 @@ public final class MainActivity extends Activity {
         readerScroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(v==readerScroll&&followPlayback)schedulePlaybackReveal();
         });
-        readerScroll.post(this::refreshReaderListenUi);
+        // A restored or automatically opened page may be built before
+        // attachment. Bind the active card as well as the toolbar.
+        readerScroll.post(this::refreshReaderPlaybackUi);
         schedulePlaybackReveal();
     }
 
@@ -1911,7 +1913,11 @@ public final class MainActivity extends Activity {
                 &&(followPlayback||readerVerses.containsKey("Q:"+surah+":"+ayah))){
             followPlayback=true;
             awaitingPlaybackCommand=RecitationService.PLAY.equals(action);
-            if(awaitingPlaybackCommand||app.recitationPaused)displayedPlaybackId="";
+            if(awaitingPlaybackCommand || RecitationService.NEXT.equals(action)
+                    || RecitationService.PREVIOUS.equals(action) || app.recitationPaused){
+                if(readerGlide!=null)readerGlide.onPlaybackRequested();
+                if(awaitingPlaybackCommand||app.recitationPaused)displayedPlaybackId="";
+            }
         }
         if(translationSpeech!=null)translationSpeech.stop();
         if(app!=null&&app.audio!=null)app.audio.stop();
@@ -1950,6 +1956,11 @@ public final class MainActivity extends Activity {
             QuranText current=readerVerses.get("Q:"+readerSurah+":"+app.recitationAyah);
             if(current!=null&&(followPlayback||isReaderVerseVisible(current)))return current.ayah;
         }
+        return visibleReaderAyah();
+    }
+    // Voice begins at the selected or first readable Arabic line, even if the
+    // saved bookmark or a paused playback session still points elsewhere.
+    private Ayah visibleReaderAyah(){
         QuranText anchor=readingPosition==null?null:readerVerses.get(readingPosition.anchorId);
         if(anchor!=null&&(readerScroll==restoringReader||!anchor.isLaidOut()||isReaderVerseVisible(anchor)))
             return anchor.ayah;
@@ -2045,7 +2056,7 @@ public final class MainActivity extends Activity {
             &&app.recitationDownloads.markedCompleteState(reciter,readerSurah,content.surah(readerSurah).count)==1;
         for(Map.Entry<String,FrameLayout> entry:readerPlayButtons.entrySet()){
             FrameLayout button=entry.getValue();
-            if(button==null||!button.isAttachedToWindow())continue;
+            if(button==null)continue;
             String id=entry.getKey();
             boolean current=id.equals(currentId);
             Glass.PlaybackState state=recitationState(current);
@@ -3238,7 +3249,11 @@ public final class MainActivity extends Activity {
     private void refreshVoiceFeedback(){
         String anchor=voiceAnchorId.startsWith("Q:")?voiceAnchorId.substring(2)
             :voiceHadithRecord!=null&&voiceHadithRecord.id.equals(voiceAnchorId)?"Hadith "+voiceHadithRecord.number:"";
-        if(voiceDock!=null)voiceDock.transcript(voiceHeardText,voiceHeardFinal,anchor);
+        if(voiceDock!=null){
+            QuranText verse=readerVerses.get(voiceAnchorId);
+            voiceDock.transcript(voiceHeardText,voiceHeardFinal,anchor,
+                    verse==null?0:verse.voiceWord,verse==null?0:verse.voiceWordCount);
+        }
         if(hadithVoiceDock!=null)hadithVoiceDock.transcript(voiceHeardText,voiceHeardFinal,anchor);
     }
     private void refreshVoiceBiasHints(){
@@ -3557,7 +3572,7 @@ public final class MainActivity extends Activity {
         HadithStore.Record currentHadith=deferred==null?voiceHadithRecord:
                 deferred.id.startsWith("Q:")?null:voiceDeferredHadith;
         String currentId=deferred!=null?deferred.id:currentHadith!=null?currentHadith.id:
-                !voiceAnchorId.isEmpty()?voiceAnchorId:readingPosition!=null?readingPosition.anchorId:"Q:"+readerSurah+":"+readerStart;
+                !voiceAnchorId.isEmpty()?voiceAnchorId:visibleReaderAyah().id;
         final int surah=readerSurah,start=readerStart;
         voiceFollowTask=voiceWorker.submit(()->{
             boolean successful=false;
@@ -3691,7 +3706,7 @@ public final class MainActivity extends Activity {
             }
             QuranText verse=readerVerses.get(target.id);if(verse==null||readerGlide==null)return;
             for(QuranText other:readerVerses.values())if(other!=verse)other.clearVoiceRange();
-            verse.setVoiceRangeCodePoints(target.match.activeStart,target.match.activeEnd,voiceHighlightColor());
+            verse.setVoiceMatch(target.match,voiceHighlightColor());
             String nextId=ayah.number<content.surah(ayah.surah).count?"Q:"+ayah.surah+":"+(ayah.number+1)
                     :ayah.surah<114?"Q:"+(ayah.surah+1)+":1":null;
             readerGlide.followQuran(verse,verse.utf16OffsetForCodePoint(target.match.activeStart),
@@ -4113,6 +4128,7 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
         panel.addView(name);gap(panel,6);
         if(passage.pronunciation)caption(panel,"Matched by pronunciation. Check the Arabic before choosing an ayah.");
+        else if(passage.spacingRepaired&&passage.wordChanges>0)caption(panel,"Two words run together and one spelling differs. Check the Arabic below.");
         else if(passage.spacingChanges==2)caption(panel,"Word spacing differs in two places. Check the Arabic below.");
         else if(passage.spacingRepaired)caption(panel,"Word spacing differs. Check the original Arabic below.");
         else if(passage.wordChanges==2)caption(panel,"Two spellings differ. Check the original Arabic below.");

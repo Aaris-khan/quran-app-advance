@@ -57,6 +57,37 @@ public final class SmartQuranRuntimeChecks {
         check(FederatedSearch.previewPassage(engine,alternate,null)==null,"No sound-only preview from a secondary hypothesis");
     }
 
+    private static void spokenInitials(SearchEngine engine) {
+        String[][] groups = {
+                {"ألف لاميم","2:1","3:1","29:1","30:1","31:1","32:1"},
+                {"ألف لام ميم","2:1","3:1","29:1","30:1","31:1","32:1"},
+                {"حا ميم","40:1","41:1","42:1","43:1","44:1","45:1","46:1"},
+                {"ألف لام را","10:1","11:1","12:1","14:1","15:1"},
+                {"ألف لام ميم صاد","7:1"},{"ألف لام ميم راء","13:1"},
+                {"كاف ها يا عين صاد","19:1"},{"طا ها","20:1"},{"طا سين ميم","26:1","28:1"},
+                {"طا سين","27:1"},{"يا سين","36:1"},{"عين سين قاف","42:2"}
+        };
+        for (String[] group : groups) {
+            String query = group[0];
+            List<FederatedSearch.Entry> ranked = FederatedSearch.merge(
+                    FederatedSearch.quran(engine,List.of(query),UnifiedQuery.QURAN,true,null),null);
+            check(ranked.size() == group.length-1, "Unexpected number of spoken openings for " + query);
+            // Ties can prefer shorter verses. Check every attested occurrence.
+            Set<String> expected=new HashSet<>();
+            for(int i=1;i<group.length;i++)expected.add("Q:"+group[i]);
+            for(int i=1;i<group.length;i++) {
+                FederatedSearch.Entry hit=ranked.get(i-1);
+                check(expected.remove(hit.id) && hit.match().pronunciation && hit.match().exact==0
+                        && !hit.reference() && hit.query.equals(query) && hit.quran.evidenceQuery.isEmpty(),
+                        "Wrong spoken initial or evidence for "+query+" at "+i+" got "+hit.id);
+            }
+        }
+        for(String input : List.of("ألف لا ميم","ألف لام","ألف لام ميم لا")){
+            for(SearchEngine.Result result:engine.searchArabicPreview(input,15).results)
+                check(!result.reasons.contains("Opening letters by pronunciation"),"Unverified opening "+input);
+        }
+    }
+
     public static int run(Context context)throws Exception{
         checks=0;long started=System.nanoTime();
         try(ContentStore content=new ContentStore(context);TranslationStore translations=new TranslationStore(context)){
@@ -66,6 +97,7 @@ public final class SmartQuranRuntimeChecks {
             check(cancelled,"A cancelled cold search must stop before normalizing the complete translation corpus");
             SearchEngine engine=content.buildSearch(translations);
             System.out.printf(Locale.ROOT,"Smart Quran actual-factory cold build: %.1f ms%n",(System.nanoTime()-started)/1e6);
+            spokenInitials(engine);
             passagePreviews(engine);
             // The real source+translation factory, including both the typed
             // and the bounded speech entry points. No test vocabulary is indexed.

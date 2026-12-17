@@ -44,9 +44,11 @@ public final class LiveReadingChecks {
         checks = 0;
         longNoisyPrimary();
         droppedBoundary();
+        shortBoundary();
         repeatedEnding();
         joinedBoundary();
         longVowelSpelling();
+        spokenOpeningLetters();
         rapidCardMotion();
         readingSpace();
         bidirectionalReading();
@@ -159,6 +161,61 @@ public final class LiveReadingChecks {
                 "The first distinguishing word releases a held position");
     }
 
+    private static void spokenOpeningLetters() {
+        Ayah opening=new Ayah(2,1,OPENING.arabic+" الٓمٓ","fixture",7);
+        Ayah following=new Ayah(2,2,"ذلك الكتاب لا ريب فيه","fixture",8);
+        List<Ayah> page=Arrays.asList(opening,following);
+        for(String spoken:Arrays.asList("ألف لام ميم","ألف لاميم","بسم الله الرحمن الرحيم ألف لام ميم")){
+            Reader reader=new Reader(opening,page);
+            VoiceFollowTracker.Candidate hit=reader.hear(1,100,true,spoken);
+            check(hit!=null&&hit.id.equals(opening.id)&&hit.match.activeText(opening.arabic).equals("الٓمٓ")
+                    &&hit.match.exact==0,"Spoken letters retain their actual source token");
+            check(reader.hear(2,450,false,"ذلك الكتاب لا ريب")!=null&&reader.current==following,
+                    "A following ayah needs no second recognition request");
+        }
+        for(String unsafe:Arrays.asList("ألف لا ميم","ألف لام","ألف لام ميم صاد","ألف لام ميم لا")){
+            Reader reader=new Reader(opening,page);
+            check(reader.hear(1,100,false,unsafe)==null,"Opening letters require all names "+unsafe);
+        }
+        check(new Reader(following,page).hear(1,100,true,"ألف لام ميم")==null,
+                "Letter names alone cannot move the reader to another ayah");
+        check(OpeningLetters.heardAt(new Ayah(94,1,OPENING.arabic+" أَلَمْ نَشْرَحْ","fixture",0),"الف لام ميم")==-1,
+                "Never match an interrogative hamza as a letter name");
+    }
+
+    private static void shortBoundary() {
+        Ayah a = first(1,"وإذ أخذنا ميثاق بني إسرائيل");
+        Ayah b = first(2,"وإذ أخذنا ميثاقكم من بعد");
+        for (boolean committed : new boolean[]{true,false}) {
+            String start = "وإذ أخذنا ميثاق بني";
+            Reader reader = new Reader(a,Arrays.asList(a,b));
+            reader.hear(1,0,committed,start);
+            String prefix = committed ? "" : start + " ";
+            check(reader.hear(committed?2:1, 220, false, prefix+"وإذ أخذنا") == null && reader.current == a,
+                    "A lost ending and a shared opening cannot rewind the reader");
+            VoiceFollowTracker.Candidate next = reader.hear(committed?2:1, 340, false, prefix+"وإذ أخذنا ميثاقكم");
+            check(next != null && reader.current == b && next.match.activeWordIndex==2,
+                    "A distinctive third word releases a held opening");
+        }
+        for (String heard : Arrays.asList("الحمدلله رب", "الحمد للهرب")) {
+            Reader reader = new Reader(OPENING);
+            reader.hear(1,0,true,OPENING.arabic);
+            VoiceFollowTracker.Candidate accepted = reader.hear(2,200,false,heard);
+            check(accepted != null && reader.current == SECOND && accepted.match.activeWordIndex == 2
+                    && accepted.match.exact == 1 && accepted.match.activeText(SECOND.arabic).equals("رَبِّ"),
+                    "An intact word anchors a neighboring join, retain printed offsets");
+            Reader tie = new Reader(OPENING,Arrays.asList(OPENING, SECOND, first(3,"الحمد لله رب الناس")));
+            tie.hear(1,0,true,OPENING.arabic);
+            check(tie.hear(2,200,false,heard) == null, "A shared joined phrase waits for distinguishing speech");
+        }
+        Reader guarded = new Reader(OPENING, Arrays.asList(OPENING, first(2,"لا تتبعوا خطوات الشيطان")));
+        guarded.hear(1,0,true,OPENING.arabic);
+        check(guarded.hear(2,310,false,"تتبعوا خطوات")==null, "Cannot skip a negative at the opening");
+        Reader late = new Reader(OPENING);
+        late.hear(1,0,true,OPENING.arabic);
+        check(late.hear(2,300,false,"لله رب") == null, "A missing opening requires a distinctive phrase");
+    }
+
     private static void repeatedEnding() {
         Reader reader = new Reader(OPENING);
         reader.hear(1, 0, true, OPENING.arabic);
@@ -184,6 +241,8 @@ public final class LiveReadingChecks {
     private static void longVowelSpelling() {
         check(Arabic.expandedAlif("عَلَىٰ إِلَىٰ هَدَىٰكُمْ هُدَىٰهُمْ مَوْلَىٰنَا").equals(
                 Arabic.tolerant("على إلى هداكم هداهم مولانا")), "A long vowel cannot be counted twice");
+        check(Arabic.expandedAlif("ٱلصَّلَوٰةَ وَٱلزَّكَوٰةَ ٱلْحَيَوٰةُ صلوة").equals(
+                Arabic.tolerant("الصلاة والزكاة الحياة صلوة")), "A marked waw in the feminine ending spells one long vowel");
         check(Arabic.expandedAlif("إِۦلَٰفِهِمْ").equals(Arabic.tolerant("إيلافهم")),
                 "Keep the initial long vowel alongside the source alif");
         Ayah start = new Ayah(102, 1, OPENING.arabic + " أَلْهَىٰكُمُ ٱلتَّكَاثُرُ", "fixture", 0);

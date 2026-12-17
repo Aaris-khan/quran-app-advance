@@ -15,7 +15,7 @@ public final class VoiceSearchChallenge {
         try (ContentStore content = new ContentStore(context);
              TranslationStore translations = new TranslationStore(context);
              BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
-            if (!recordings) for (int mode = 0; mode < 5; mode++) drop(content, mode);
+            if (!recordings) for (int mode = 0; mode < 9; mode++) drop(content, mode);
             SearchEngine engine = content.buildSearch(translations);
             Map<String,int[]> scores = new LinkedHashMap<>();
             for (String line; (line = input.readLine()) != null;) {
@@ -74,7 +74,9 @@ public final class VoiceSearchChallenge {
                 // Mode 3 finishes the previous ayah. Only two new words are
                 // available and a stale alternative repeats its last three.
                 // Mode 4 also loses the space between the two new words.
-                boolean complete = mode >= 3;
+                // Modes 5–6 get just two words after an omitted ending.
+                // Modes 7–8 cover one joined pair plus a third word.
+                boolean complete = mode == 3 || mode == 4 || mode == 7;
                 int end = complete ? left.size() : left.size()-1;
                 if (!complete && (VoiceTranscript.preserveBoundaryWord(left.get(end))
                         || VoiceTranscript.preserveBoundaryWord(left.get(end-1)))) continue;
@@ -84,9 +86,11 @@ public final class VoiceSearchChallenge {
                 VoiceFollowTracker.Candidate lock = reader.accept(1, before, true, 0);
                 if (lock == null || !lock.id.equals(a.id) || lock.match.activeWordIndex != end-1) continue;
                 locked++;
-                int fresh = complete ? 2 : 3;
-                String next = String.join(mode == 4 ? "" : " ", right.subList(0,fresh));
-                List<String> heard = mode == 0 ? List.of(next) : mode == 1 ? List.of("ضجيج "+next)
+                int fresh = mode >= 3 && mode <= 6 ? 2 : 3;
+                String next = String.join(mode == 4 || mode == 6 ? "" : " ", right.subList(0,fresh));
+                if (mode == 7) next = right.get(0)+right.get(1)+" "+right.get(2);
+                if (mode == 8) next = right.get(0)+" "+right.get(1)+right.get(2);
+                List<String> heard = mode == 0 || mode >= 5 ? List.of(next) : mode == 1 ? List.of("ضجيج "+next)
                         : List.of(next, String.join(" ",left.subList(left.size()-3,left.size())));
                 VoiceFollowTracker.Candidate target = reader.accept(2, heard, false, 430);
                 if (target == null) continue;

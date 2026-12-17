@@ -15,6 +15,8 @@ import android.view.*;
 import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.Arabic;
 import com.aaris.quran.core.VoiceBiasHints;
+import com.aaris.quran.core.VoiceFollowTracker;
+import com.aaris.quran.core.OpeningLetters;
 import java.util.*;
 
 /** Android's text layout owns shaping and wrapping; spans retain exact source word ranges. */
@@ -25,6 +27,7 @@ final class QuranText extends ArabicText {
     // Independent paint-only layer: live following must not overwrite a tapped-word selection
     // or introduce metric-affecting spans that rewrap the Quran while somebody is reading.
     private int voiceStart = -1, voiceEnd = -1, voiceInk;
+    int voiceWord, voiceWordCount;
     private int flippedStart = -1, flippedEnd = -1;
     private Listener wordListener, holdListener;
     private int linkedStart = -1, linkedEnd = -1, linkedInk;
@@ -93,6 +96,14 @@ final class QuranText extends ArabicText {
         return source.offsetByCodePoints(0, safe);
     }
 
+    void setVoiceMatch(VoiceFollowTracker.Match match, int background) {
+        setVoiceRangeCodePoints(match.activeStart, match.activeEnd, background);
+        if (voiceStart >= 0) {
+            voiceWord = match.activeWordIndex + 1;
+            voiceWordCount = match.sourceTokens;
+        }
+    }
+
     /** Canonical source code-point ranges, the same coordinate system as ContentStore.Word. */
     void setVoiceRangeCodePoints(int start, int end, int background) {
         setVoiceRangeUtf16(utf16OffsetForCodePoint(start), utf16OffsetForCodePoint(end), background);
@@ -117,6 +128,7 @@ final class QuranText extends ArabicText {
     /** Mode selection only. The worker must still prove the exact source position. */
     boolean hearsRecitation(String words) {
         if (words.isEmpty()) return false;
+        if (OpeningLetters.heardAt(ayah, words) >= 0) return true;
         if (plainWords == null) {
             plainWords = " " + Arabic.tolerant(source) + " ";
             expandedWords = source.indexOf('\u0670') < 0 ? plainWords
@@ -166,6 +178,7 @@ final class QuranText extends ArabicText {
     void clearVoiceRange() {
         if (voiceStart < 0 && voiceEnd < 0) return;
         voiceStart = voiceEnd = -1;
+        voiceWord = voiceWordCount = 0;
         invalidate();
     }
 

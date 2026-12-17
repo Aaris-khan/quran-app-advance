@@ -317,6 +317,9 @@ public final class VoiceFollowTracker {
                 && fresh.get(0).length() >= 7 && !update.primaryContextTruncated
                 && joinedOpening(out, nearby, active, currentId, ordinal, fresh, update.utteranceHypotheses))
             return true;
+        if (localOnly && ordinal >= 0 && active != null && fresh != null && extension.isEmpty()
+                && fresh.size() <= 2 && queries.size() == 1 && update.utteranceHypotheses.size() == 1
+                && shortBoundary(out, nearby, active, currentId, ordinal, fresh)) return true;
         // Some services repeat the previous ending as an alternative at
         // every new endpoint. It can otherwise outscore the new primary
         // until three or four words have arrived, or rewind a long ayah.
@@ -395,6 +398,16 @@ public final class VoiceFollowTracker {
                 if (whole != null && (best == null || compareEvidence(whole, best) < 0)) best = whole;
             }
             Candidate candidate = null;
+            // Letter names belong only to the selected opening. They cannot
+            // prove an exact quotation, complete a source or select a Surah.
+            if (current && ordinal >= 0 && !update.primaryTextTruncated
+                    && (ayah.number == 1 || ayah.surah == 42 && ayah.number == 2)) {
+                int at = OpeningLetters.heardAt(ayah, Arabic.tolerant(primary));
+                if (at >= 0 && at < prepared.keys.length && preferred <= prepared.source.tokens.get(at).end) {
+                    Match letters = new Match(prepared.source, at, at, 1, 0, 1, 1, true, TextMatch.tokens(primary).size());
+                    candidate = new Candidate(ayah.id, ayah.ordinal, letters, false, Collections.emptyList(), null, true);
+                }
+            }
             // An untruncated primary may have lost its spaces or used ordinary
             // alif. A partial span with fewer than two literal words is useful
             // only inside the current source. A move needs the entire next ayah.
@@ -528,6 +541,78 @@ public final class VoiceFollowTracker {
         if (first == null || !joined.startsWith(first)) return false;
         String remaining = joined.substring(first.length());
         return remaining.equals(source.keys[second]) || remaining.equals(source.withAlif[second]);
+    }
+
+    // The last or first word often disappears between speech segments. A
+    // two-token partial can then rewind to the same pair in the old ayah.
+    // Resolve only the direct neighbor. A tie holds the existing position.
+    private boolean shortBoundary(Map<String, Candidate> out, List<Ayah> nearby, Prepared current,
+                                  String currentId, int ordinal, List<String> fresh) {
+        int cursor = tokenAfter(current, lastAcceptedEnd);
+        if (cursor < 2 || current.keys.length - cursor > 1 || fresh.isEmpty()) return false;
+        boolean dropped = cursor < current.keys.length;
+        for (Ayah next : nearby) {
+            if (next.ordinal != ordinal + 1 || !currentId.equals("Q:" + next.surah + ":" + (next.number - 1))) continue;
+            Prepared source = prepare(next);
+            if (source.keys.length < 2) return false;
+            String first = fresh.get(0);
+            if (fresh.size() == 1) {
+                // A missing ending AND a lost space are insufficient on
+                // their own. Do not replay the old source on this overlap.
+                return dropped && joinedAt(first, source.keys[0], source, 1);
+            }
+            String second = fresh.get(1);
+            int start = 0, count = 2;
+            if (agreesAt(source, 0, fresh)) {
+                if (!dropped) return false; // normal completion rule
+            } else if (!dropped && agreesAt(source, 1, fresh)) {
+                if (VoiceTranscript.preserveBoundaryWord(source.keys[0])
+                        || WordSpacing.possibleJoinedNegative(source.keys[0])) return true;
+                start = 1;
+            } else {
+                if (source.keys.length < 3) return false;
+                // One joined pair plus one independent, literal neighbor.
+                int join;
+                if (second.equals(source.keys[2]) && joinedAt(first, source.keys[0], source, 1)) join = 0;
+                else if (first.equals(source.keys[0]) && joinedAt(second, source.keys[1], source, 2)) join = 1;
+                else return false;
+                String compound = fresh.get(join);
+                if (compound.length() < 5 || VoiceTranscript.preserveBoundaryWord(compound)
+                        || WordSpacing.possibleJoinedNegative(compound)
+                        || ArabicPassage.protectedWord(source.keys[join])
+                        || ArabicPassage.protectedWord(source.keys[join + 1])) return true;
+                count = 3;
+            }
+            if (dropped && (VoiceTranscript.preserveBoundaryWord(current.keys[cursor])
+                    || VoiceTranscript.preserveBoundaryWord(current.keys[cursor - 1])
+                    || WordSpacing.possibleJoinedNegative(current.keys[cursor]))) return true;
+            String compact = first + second;
+            if (compact.length() < (count == 3 ? 9 : 6) || compact.length() > 64) return true;
+            for (Ayah other : nearby) {
+                Prepared candidate = prepare(other);
+                for (int i = 0; i < candidate.keys.length; i++) {
+                    if (other.ordinal == next.ordinal && i == start) continue;
+                    if (agreesAt(candidate, i, fresh) || sameLetters(candidate, i, compact, 0, 3)) return true;
+                }
+            }
+            int exact = count == 3 ? 1 : (first.equals(source.keys[start]) ? 1 : 0)
+                    + (second.equals(source.keys[start + 1]) ? 1 : 0);
+            if (exact == 0) return true;
+            Match step = new Match(source.source, start, start + count - 1, count, exact,
+                    count, count, true, fresh.size());
+            out.put(next.id, new Candidate(next.id, next.ordinal, step, false, Collections.emptyList(), null, true));
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean sameLetters(Prepared source, int i, String text, int at, int remaining) {
+        if (at == text.length()) return true;
+        if (remaining == 0 || i >= source.keys.length) return false;
+        String plain = source.keys[i], expanded = source.withAlif[i];
+        return text.startsWith(plain, at) && sameLetters(source, i + 1, text, at + plain.length(), remaining - 1)
+                || expanded != null && text.startsWith(expanded, at)
+                    && sameLetters(source, i + 1, text, at + expanded.length(), remaining - 1);
     }
 
     private boolean resolveRepeatedEnding(Map<String, Candidate> out, List<Ayah> nearby,
@@ -836,6 +921,12 @@ public final class VoiceFollowTracker {
         if (source == null) return Collections.emptyList();
         List<String> primary = TextMatch.tokens(update.utteranceHypotheses.get(0));
         int end = tokenAfter(source, accepted.match.activeEnd);
+        // A confirmed pronunciation can delimit the next local partial.
+        // Retain only the actual words supplied by the primary. They do
+        // not count toward an exact whole-ayah or distant-location match.
+        if (accepted.localStep && accepted.match.exact == 0 && accepted.match.matched == 1
+                && (end == 1 || end == 5) && source.source.tokens.get(end - 1).key.equals(
+                        OpeningLetters.readerKey(String.join(" ", primary), end == 5))) return primary;
         if (update.previousUtteranceId < 0 && (primary.size() >= 2 || accepted.match.sourceTokens == 1)
                 && agreesAt(source, end - primary.size(), primary)) return primary;
         // Reacquire after a dropped update once both neighboring endpoints

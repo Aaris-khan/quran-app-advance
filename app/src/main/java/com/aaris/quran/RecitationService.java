@@ -21,6 +21,7 @@ public final class RecitationService extends Service {
     private final Handler main=new Handler(Looper.getMainLooper());private Future<?> pending;private int generation,mediaCommandGeneration;private boolean destroyed,resumeAfterTransientFocusLoss,noisyReceiverRegistered;
     private int surah=1,ayah=1,repeatCompleted;private boolean paused,buffering;private String reciter;
     private long playbackGeneration;
+    private boolean stopped;
     private final BroadcastReceiver noisy=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())){
@@ -66,6 +67,9 @@ public final class RecitationService extends Service {
         if(intent==null){stopRecitation();return START_NOT_STICKY;}
         String action=intent.getAction();
         if(STOP.equals(action)){stopExplicitRecitation();return START_NOT_STICKY;}
+        // Old transport notifications have no source address. A freshly
+        // created service must never interpret one as a request for 1:1.
+        if(!PLAY.equals(action)&&!app.recitationActive){stopSelf(startId);return START_NOT_STICKY;}
         // A Play intent can already be in Android's service queue when Mic is tapped. Checking
         // only recitationActive misses it: that flag is set later, after content readiness.
         final long commandGeneration=intent.getLongExtra(PLAYBACK_GENERATION,app.recitationPlaybackGeneration());
@@ -89,6 +93,7 @@ public final class RecitationService extends Service {
         }else if(PAUSE.equals(action)){if(paused){app.prepareExplicitRecitationPlayback();resume();}else pause();}else if(PAUSE_ONLY.equals(action))pause();else if(NEXT.equals(action))move(1);else if(PREVIOUS.equals(action))move(-1);});return START_NOT_STICKY;
     }
     private void runMediaWhenReady(Runnable action){
+        if(stopped||destroyed||!app.recitationActive)return;
         final int token=++mediaCommandGeneration;
         final long commandGeneration=app.recitationPlaybackGeneration();
         runReadyCommand(()->{
@@ -109,6 +114,7 @@ public final class RecitationService extends Service {
         return !destroyed&&token==generation&&playbackGeneration==app.recitationPlaybackGeneration();
     }
     private void play(){
+        stopped=false;
         resumeAfterTransientFocusLoss=false;int token=++generation;playbackGeneration=app.recitationPlaybackGeneration();app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);releasePlayer();paused=false;buffering=true;app.recitationActive=true;
         if(app.audio!=null)app.audio.stop();Ayah record=app.content.ayah("Q:"+surah+":"+ayah);if(record==null){stopRecitation();return;}
         update();String voice=reciter;
@@ -150,6 +156,7 @@ public final class RecitationService extends Service {
     }
     private void move(int delta){if(step(delta)){app.prepareExplicitRecitationPlayback();resetRepeat();play();}}
     private void pause(){
+        if(stopped||destroyed)return;
         resumeAfterTransientFocusLoss=false;
         // Repeated microphone/media pause commands must preserve an already paused player's
         // position. They still revoke automatic resume after a transient focus interruption.
@@ -161,6 +168,9 @@ public final class RecitationService extends Service {
         generation++;app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){
+        // Headsets can repeat Play while a clip is still being fetched
+        // or prepared. Only its accepted onPrepared may publish PLAYING.
+        if(app.recitationActive&&!paused&&playbackGeneration==app.recitationPlaybackGeneration())return;
         resumeAfterTransientFocusLoss=false;
         playbackGeneration=app.recitationPlaybackGeneration();
         if(player!=null)try{
@@ -174,7 +184,7 @@ public final class RecitationService extends Service {
         String message=buffering?"Loading · "+location:paused?"Paused · "+location:location;
         app.recitationSurah=surah;app.recitationAyah=ayah;
         app.recitationPaused=paused;app.recitationBuffering=buffering;app.recitationLabel=location;
-        app.main.post(()->{if(app.recitationChanged!=null)app.recitationChanged.run();});
+        app.main.post(app.recitationChanged);
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,message).build());
         int state=buffering?PlaybackState.STATE_BUFFERING:paused?PlaybackState.STATE_PAUSED:PlaybackState.STATE_PLAYING;
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==PlaybackState.STATE_PLAYING?1:0).build());getSystemService(NotificationManager.class).notify(42,notification(message));}
@@ -195,7 +205,7 @@ public final class RecitationService extends Service {
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
     }
     private void stopExplicitRecitation(){
-        if(destroyed)return;
+        if(destroyed||stopped)return;
         // A user Stop also revokes Play checks still waiting in another Activity. Natural
         // completion and decoder failures only stop the playback owned by this service.
         app.cancelPendingRecitationPlayback();stopRecitation();
@@ -203,14 +213,22 @@ public final class RecitationService extends Service {
     private void stopRecitation(){
         // stopSelf() schedules service destruction. Revoke callbacks and release audio now,
         // so an already queued prepared/focus callback cannot play during that interval.
+        stopped=true;
         generation++;mediaCommandGeneration++;resumeAfterTransientFocusLoss=false;
         app.recitationDownloads.cancelPlaybackFetch();
         if(pending!=null){pending.cancel(true);pending=null;}
-        releasePlayer();abandonFocus();buffering=false;paused=true;stopSelf();
+        releasePlayer();abandonFocus();buffering=false;paused=true;
+        clearPlaybackUi();
+        stopSelf();
+    }
+    private void clearPlaybackUi(){
+        if(!app.recitationActive&&!app.recitationPaused&&!app.recitationBuffering&&app.recitationLabel.isEmpty())return;
+        app.recitationActive=false;app.recitationPaused=false;app.recitationBuffering=false;app.recitationLabel="";
+        app.main.post(app.recitationChanged);
     }
     private void fail(String message){android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();stopRecitation();}
     private void abandonFocus(){if(audio!=null&&focus!=null)try{audio.abandonAudioFocusRequest(focus);}catch(RuntimeException ignored){}}
     private void releasePlayer(){MediaPlayer old=player;player=null;if(old!=null)try{old.release();}catch(RuntimeException ignored){}}
-    @Override public void onDestroy(){destroyed=true;generation++;mediaCommandGeneration++;buffering=false;app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);main.removeCallbacksAndMessages(null);if(noisyReceiverRegistered){unregisterReceiver(noisy);noisyReceiverRegistered=false;}releasePlayer();abandonFocus();if(session!=null){session.setActive(false);session.release();}app.recitationActive=false;app.recitationPaused=false;app.recitationBuffering=false;app.recitationLabel="";app.main.post(()->{if(app.recitationChanged!=null)app.recitationChanged.run();});super.onDestroy();}
+    @Override public void onDestroy(){destroyed=true;generation++;mediaCommandGeneration++;buffering=false;app.recitationDownloads.cancelPlaybackFetch();if(pending!=null)pending.cancel(true);main.removeCallbacksAndMessages(null);if(noisyReceiverRegistered){unregisterReceiver(noisy);noisyReceiverRegistered=false;}releasePlayer();abandonFocus();if(session!=null){session.setActive(false);session.release();}clearPlaybackUi();super.onDestroy();}
     @Override public IBinder onBind(Intent intent){return null;}
 }

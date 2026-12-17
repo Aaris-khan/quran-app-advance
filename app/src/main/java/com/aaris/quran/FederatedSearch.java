@@ -175,7 +175,8 @@ final class FederatedSearch {
             // Promote a single coherent run, never a set assembled from conflicting hypotheses.
             // A complete alternative may resolve one uncertain primary word. It must preserve
             // the primary's negatives, and a complete primary source phrase keeps precedence.
-            boolean eligible=response.passage!=null&&(i==0||!response.passage.pronunciation && response.passage.wordChanges<2
+            boolean eligible=response.passage!=null&&(i==0||!response.passage.pronunciation
+                    && (response.passage.wordChanges==0 || response.passage.wordChanges==1 && !response.passage.spacingRepaired)
                     &&eligibleAlternative(plan,lane,response.query));
             if(eligible && (lane.orderedResponse==null ||
                     lane.orderedResponse.passage.approximate && !response.passage.approximate)){

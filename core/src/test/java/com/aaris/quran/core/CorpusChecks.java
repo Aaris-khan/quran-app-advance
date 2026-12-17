@@ -21,7 +21,7 @@ public final class CorpusChecks {
             // Generate the reference spelling independently of the production loop.
             // A final maqsura already spells the vowel. Only a medial one
             // before a suffix is replaced by an alif in ordinary spelling.
-            String ordinary=ayah.arabic.replace("إِۦ","إِي").replaceAll("ىٰ(?=\\p{L})","ا")
+            String ordinary=ayah.arabic.replace("وٰة","اة").replace("إِۦ","إِي").replaceAll("ىٰ(?=\\p{L})","ا")
                     .replace("ىٰ","ى").replace('\u0670','ا');
             List<String> full=Arabic.tokens(Arabic.tolerant(ordinary));
             for(int i=0;i<plain.size();i++){
@@ -101,6 +101,37 @@ public final class CorpusChecks {
         System.out.println("Arabic previews checked across "+report);
     }
 
+    /** Take the first eligible five-plus-five boundary of each Surah.
+     * Change a letter on the left and remove a space on the right. */
+    private static void checkMixedPreviews(List<SearchEngine.Document> documents,SearchEngine engine){
+        int previous=0,cases=0,recovered=0;
+        for(int i=1;i<documents.size();i++){
+            Ayah a=documents.get(i-1).ayah,b=documents.get(i).ayah;
+            if(a.surah==previous||a.surah!=b.surah)continue;
+            List<String> left=Arabic.tokens(Arabic.tolerant(a.arabic)),right=Arabic.tokens(Arabic.tolerant(b.arabic));
+            if(left.size()<5||right.size()<5)continue;
+            List<String> words=new ArrayList<>(left.subList(left.size()-5,left.size()));
+            words.addAll(right.subList(0,5));
+            int change=1;
+            while(change<=3&&words.get(change).length()<4)change++;
+            if(change>3)continue;
+            previous=a.surah;
+            cases++;
+            String word=words.get(change);
+            words.set(change,word.charAt(0)+(word.charAt(1)=='ج'?"ع":"ج")+word.substring(2));
+            words.set(6,words.get(6)+words.remove(7));
+            SearchEngine.Response response=engine.searchArabicPreview(String.join(" ",words),8);
+            QuranPassage span=response.passage;
+            if(span==null)continue;
+            if(!span.approximate||span.first!=a.number||span.last!=b.number||span.surah!=a.surah
+                    ||span.spacingChanges!=1||span.wordChanges!=1||response.results.get(0).match.exact!=0)
+                throw new AssertionError("Wrong or unmarked mixed preview at "+a.id);
+            recovered++;
+        }
+        if(cases!=97||recovered<80)throw new AssertionError("Mixed previews "+recovered+"/"+cases);
+        System.out.println("Spacing and spelling together across ayahs: "+recovered+"/"+cases+" labelled spans");
+    }
+
     public static void main(String[] args)throws Exception {
         List<SearchEngine.Document> documents=new ArrayList<>();
         for(String line:Files.readAllLines(Paths.get(args[0]),StandardCharsets.UTF_8)) {
@@ -125,6 +156,7 @@ public final class CorpusChecks {
         System.out.println("Global recitation lookup: unique location and repeated preface verified");
         checkRecitationWindows(documents,engine);
         checkOpeningPreviews(documents,engine);
+        checkMixedPreviews(documents,engine);
         multiAyahPartials(documents,engine,3,5078,5046);
         multiAyahPartials(documents,engine,4,2638,2627);
         multiAyahPartials(documents,engine,5,1570,1570);

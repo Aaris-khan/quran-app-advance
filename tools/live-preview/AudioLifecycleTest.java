@@ -297,6 +297,42 @@ public final class AudioLifecycleTest {
     }
 
     @Test @Config(application=QuranApp.class)
+    public void repeatedMediaPlayMustWaitForTheAcceptedDecoder() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            MediaPlayer waiting=preparingRecitation(service,app);
+            android.media.session.MediaSession.Callback commands=(android.media.session.MediaSession.Callback)
+                    field(field(field(service,"session"),"mCallback"),"mCallback");
+            commands.onPlay();pump();
+            assertTrue("Only onPrepared can announce playback",app.recitationBuffering);
+            assertSame("Duplicate Play must not replace the pending decoder",waiting,field(service,"player"));
+            Shadows.shadowOf(waiting).invokePreparedListener();pump();
+            assertTrue(waiting.isPlaying());assertFalse(app.recitationBuffering);
+            commands.onStop();pump();
+            assertFalse("Stop clears the displayed location before onDestroy",app.recitationActive);
+            assertEquals("",app.recitationLabel);
+            commands.onPlay();commands.onPause();commands.onSkipToNext();pump();
+            assertFalse("A stale media callback cannot resurrect a stopped clip",app.recitationActive);
+            assertNull(field(service,"pending"));assertEquals("",app.recitationLabel);
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void unaddressedTransportCannotStartAtTheDefaultAyahOnAColdService() throws Exception {
+        QuranApp app=readyApplication();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.NEXT),0,1);
+            pump();
+            assertFalse(app.recitationActive);assertNull(field(service,"pending"));
+            assertTrue(Shadows.shadowOf(service).isStoppedBySelf());
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
     public void explicitStopReleasesThePreparingPlayerBeforeServiceDestruction() throws Exception {
         QuranApp app=readyApplication();
         ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
