@@ -51,6 +51,7 @@ public final class LiveReadingChecks {
         spokenOpeningLetters();
         rapidCardMotion();
         readingSpace();
+        primaryEndings();
         bidirectionalReading();
         slowAndAmbiguousReading();
         continuedReading();
@@ -64,6 +65,30 @@ public final class LiveReadingChecks {
         dispatchAndPace();
         rapidSpeech();
         return checks;
+    }
+
+    private static void primaryEndings() {
+        Reader live = new Reader(SECOND);
+        VoiceFollowTracker.Candidate before = live.hear(1, 0, false, "الحمد لله رب");
+        check(before != null && !before.primaryEnding, "A pause before the last word cannot turn the page");
+        VoiceFollowTracker.Candidate last = live.hear(1, 450, false, "الحمد لله رب العالمين");
+        check(last != null && last.primaryEnding && live.current == SECOND,
+                "The primary ending can reveal the next opening before a provider final");
+        check(live.hear(1, 800, true, "الحمد لله رب العالمين") == null,
+                "A duplicate final must not turn the page twice");
+        Reader alternate = new Reader(SECOND);
+        VoiceFollowTracker.Candidate secondary = alternate.hear(1, 0, true, "الحمد لله", SECOND.arabic);
+        check(secondary != null && secondary.match.activeWordIndex == 3 && !secondary.primaryEnding,
+                "A longer secondary hypothesis alone cannot skip the translation");
+        Ayah old = new Ayah(97,2,"وما ادراك ما ليلة القدر","fixture",1);
+        Ayah next = new Ayah(97,3,"ليلة القدر خير من ألف شهر","fixture",2);
+        Reader overlap = new Reader(old, Arrays.asList(old,next));
+        check(overlap.hear(1,0,true,old.arabic).primaryEnding, "97:2 ends on the primary");
+        check(overlap.hear(2,350,false,"ليلة القدر") == null && overlap.anchored && overlap.current == old,
+                "A shared opening cannot drag the screen back to the previous ending");
+        VoiceFollowTracker.Candidate forward = overlap.hear(2,700,false,"ليلة القدر خير");
+        check(forward != null && overlap.current == next && forward.match.activeWordIndex == 2,
+                "The next distinctive word advances immediately");
     }
 
     private static void readingSpace() {

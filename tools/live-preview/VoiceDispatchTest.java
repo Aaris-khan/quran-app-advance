@@ -1176,13 +1176,19 @@ public final class VoiceDispatchTest {
             VoiceTranscript words=new VoiceTranscript();
             listener.onTranscript(words.accept(1,Collections.singletonList(preceding.arabic),true,1000));pump(0);
             await(()->preceding.id.equals(field(activity,"voiceAnchorId"))&&!queue.isBusy(),30);
+            // Keep the actual views for the last two words: the confirmed ending
+            // unmounts this page before the next provider event.
+            Map<?,?> verses=(Map<?,?>)field(activity,"readerVerses");
+            QuranText active=(QuranText)verses.get(following.id),previous=(QuranText)verses.get(preceding.id);
+            assertNotNull(active);assertNotNull(previous);
             listener.onTranscript(words.accept(2,Collections.singletonList(following.arabic),true,2000));pump(0);
             await(()->following.id.equals(field(activity,"voiceAnchorId"))&&!queue.isBusy(),30);
 
             assertEquals("The silent checkpoint follows the accepted canonical next ayah",following.id,field(activity,"voiceCheckpointId"));
-            Map<?,?> verses=(Map<?,?>)field(activity,"readerVerses");
-            QuranText active=(QuranText)verses.get(following.id),previous=(QuranText)verses.get(preceding.id);
-            assertNotNull(active);assertNotNull(previous);
+            assertEquals(17,field(activity,"readerStart"));
+            QuranText opening=(QuranText)verses.get("Q:92:17");
+            assertNotNull(opening);
+            assertEquals("Turning the page must not highlight unheard text",-1,field(opening,"voiceStart"));
             assertEquals("Source text remains verbatim",following.arabic,active.getText().toString());
             int start=(Integer)field(active,"voiceStart"),end=(Integer)field(active,"voiceEnd");
             assertTrue("The accepted word is highlighted on the new source",start>=0&&end>start);

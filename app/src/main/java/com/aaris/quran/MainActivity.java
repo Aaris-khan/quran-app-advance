@@ -91,6 +91,10 @@ public final class MainActivity extends Activity {
     private ArabicText hadithVoiceText;
     private HadithStore.Record voiceHadithRecord;
     private VoiceFollowTracker.Candidate pendingVoiceTarget;
+    // An automatic page turn unmounts the highlighted view. Keep only the
+    // accepted source coordinates for the counter and the reading bookmark.
+    private VoiceFollowTracker.Candidate voiceEnding;
+    private ReadingPosition pausedVoicePosition;
     /** Accepted speech can advance while manual navigation temporarily holds the visible reader. */
     private VoiceFollowTracker.Candidate voiceDeferredTarget;
     private HadithStore.Record voiceDeferredHadith;
@@ -424,8 +428,21 @@ public final class MainActivity extends Activity {
         if(searching&&searchField!=null&&activeSearchRefresh!=null
                 &&!searchQuery.equals(displayedSearchQuery()))activeSearchRefresh.run();
     }
-    @Override protected void onPause(){pausedVoiceAnchorId=visibleVoiceResumeAnchor();resumed=false;if(voiceController!=null)voiceController.setForeground(false);cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();}
-    @Override protected void onStop(){if(learning!=null&&readingPosition!=null)learning.setReadingPosition(readingPosition.anchorId,readingPosition.encode());super.onStop();}
+    @Override protected void onPause(){
+        pausedVoiceAnchorId=visibleVoiceResumeAnchor();
+        pausedVoicePosition=null;
+        if(voiceEnding!=null&&readerGlide!=null&&readerGlide.isShowingOpening()&&!readerGlide.isYieldingToUser()){
+            Ayah heard=content.ayah(voiceEnding.id);
+            if(heard!=null)pausedVoicePosition=voicePosition(heard,voiceEnding.match);
+        }
+        resumed=false;if(voiceController!=null)voiceController.setForeground(false);
+        cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();
+    }
+    @Override protected void onStop(){
+        ReadingPosition saved=pausedVoicePosition!=null?pausedVoicePosition:readingPosition;
+        if(learning!=null&&saved!=null)learning.setReadingPosition(saved.anchorId,saved.encode());
+        super.onStop();
+    }
     @Override protected void onDestroy(){dismissVoiceLanguagePicker();if(speechConsent!=null)speechConsent.dismiss();if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null)app.removeRecitationListener(recitationListener);if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null)app.removeHadithListener(hadithListener);if(app!=null)app.removeOperationListener(operationListener);if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
     private boolean openRecitationIntent(Intent intent){
         if(intent==null||content==null||!intent.getBooleanExtra(RecitationService.OPEN_READER,false))return false;
@@ -3238,8 +3255,13 @@ public final class MainActivity extends Activity {
             :voiceHadithRecord!=null&&voiceHadithRecord.id.equals(voiceAnchorId)?"Hadith "+voiceHadithRecord.number:"";
         if(voiceDock!=null){
             QuranText verse=readerVerses.get(voiceAnchorId);
+            int word=verse==null?0:verse.voiceWord,count=verse==null?0:verse.voiceWordCount;
+            if(verse==null&&voiceEnding!=null&&voiceEnding.id.equals(voiceAnchorId)){
+                word=voiceEnding.match.activeWordIndex+1;
+                count=voiceEnding.match.sourceTokens;
+            }
             voiceDock.transcript(voiceHeardText,voiceHeardFinal,anchor,
-                    verse==null?0:verse.voiceWord,verse==null?0:verse.voiceWordCount);
+                    word,count);
         }
         if(hadithVoiceDock!=null)hadithVoiceDock.transcript(voiceHeardText,voiceHeardFinal,anchor);
     }
@@ -3535,6 +3557,7 @@ public final class MainActivity extends Activity {
         voiceGeneration.incrementAndGet();if(voiceFollowCancellation!=null)voiceFollowCancellation.cancel();voiceFollowCancellation=null;if(voiceFollowTask!=null)voiceFollowTask.cancel(true);voiceFollowTask=null;voiceLookupRunning=false;queuedFollowUpdate=null;
         if(voiceTargetRetry!=null)ui.removeCallbacks(voiceTargetRetry);voiceTargetRetry=null;
         pendingVoiceTarget=null;
+        voiceEnding=null;
         voiceDeferredTarget=null;voiceDeferredHadith=null;
         if(resetDispatch){
             if(voiceDispatch!=null)ui.removeCallbacks(voiceDispatch);voiceDispatch=null;
@@ -3685,6 +3708,9 @@ public final class MainActivity extends Activity {
         if(automaticVoiceNavigation||!voiceEnabled())return;
         resetVoiceFollowPosition();voiceController.startNewPhrase();
     }
+    private static ReadingPosition voicePosition(Ayah ayah,VoiceFollowTracker.Match match){
+        return new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,match.activeStart,0,false);
+    }
     private void applyVoiceTarget(VoiceFollowTracker.Candidate target,HadithStore.Record record){
         if(!voiceEnabled()||!voiceFollowMode||!resumed||isDestroyed())return;
         if(voiceTargetRetry!=null)ui.removeCallbacks(voiceTargetRetry);voiceTargetRetry=null;
@@ -3701,6 +3727,7 @@ public final class MainActivity extends Activity {
             ui.postDelayed(voiceTargetRetry,remaining==Long.MAX_VALUE?250:Math.min(4000,remaining));return;
         }
         voiceDeferredTarget=null;voiceDeferredHadith=null;
+        voiceEnding=target.primaryEnding?target:null;
         if(target.id.startsWith("Q:")){
             Ayah ayah=content.ayah(target.id);if(ayah==null)return;
             if(!readerVerses.containsKey(target.id)||voiceHadithRecord!=null){
@@ -3712,11 +3739,23 @@ public final class MainActivity extends Activity {
             verse.setVoiceMatch(target.match,voiceHighlightColor());
             String nextId=ayah.number<content.surah(ayah.surah).count?"Q:"+ayah.surah+":"+(ayah.number+1)
                     :ayah.surah<114?"Q:"+(ayah.surah+1)+":1":null;
-            readerGlide.followQuran(verse,verse.utf16OffsetForCodePoint(target.match.activeStart),
-                    target.isReposition(),target.match.activeWordIndex,target.match.matched,
-                    readerVerses.get(nextId),content.ayah(nextId));
+            QuranText nextVerse=readerVerses.get(nextId);
+            Ayah nextSource=nextVerse==null?content.ayah(nextId):nextVerse.ayah;
+            if(target.primaryEnding&&nextVerse==null&&nextSource!=null&&nextSource.surah==ayah.surah){
+                // The next eight-ayah page is not mounted yet. Turn the page without
+                // restarting capture or crediting an unheard word to the next ayah.
+                voiceAnchorId=target.id;automaticVoiceNavigation=true;
+                try{open(nextSource.surah,nextSource.number);}finally{automaticVoiceNavigation=false;}
+                readerGlide.showOpening(readerVerses.get(nextId));
+            }else{
+                // Use the line containing the end of the highlighted word, including
+                // when large text makes a single Arabic word wrap across two lines.
+                readerGlide.followQuran(verse,verse.utf16OffsetForCodePoint(target.match.activeEnd)-1,
+                        target.isReposition(),target.match.activeWordIndex,target.match.matched,
+                        nextVerse,nextSource,target.primaryEnding);
+            }
             if(!voiceCheckpointId.equals(target.id)){
-                voiceCheckpointId=target.id;String checkpoint=new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,target.match.activeStart,0,false).encode();
+                voiceCheckpointId=target.id;String checkpoint=voicePosition(ayah,target.match).encode();
                 app.io.execute(()->learning.setReadingPosition(ayah.id,checkpoint));
             }
         }else{

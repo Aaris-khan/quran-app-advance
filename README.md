@@ -89,10 +89,10 @@ app. Aaris saves no audio recordings.
 - In a Surah or Hadith, choose **Arabic** to follow the original text.
   Choosing Hindi, Urdu or English opens voice search in that language.
   Arabic reading leaves your search preference in place.
-- As you approach the end of an ayah, **Next** shows the beginning of the
-  following ayah above a long translation. The preview adapts to the screen,
-  font and reading speed.
-  It never marks a word as read. Drag the page to take control of scrolling.
+- While you recite, the reader makes room for the next Arabic line above
+  the mic. **Next** previews the opening of the following ayah. Once the
+  reader hears the ending, it can skip a long translation or turn the page.
+  Drag the page to take control of scrolling.
 - To change the search language or speech privacy, hold the same microphone.
   Opening these settings with the mic off leaves it off.
 
@@ -215,15 +215,18 @@ reference spoken in fixed Arabic search mode can still open Search. The
 reader uses Arabic for recitation even if you searched in a different language.
 Your language preference remains available when you return to Search.
 
-As you approach the end of an ayah, the reader makes room for the next
-Arabic line. The reader measures the space from your current line to the
-microphone controls, accounting for your font size. If a long translation
-or a page boundary would hide the next ayah, its number and up to three
-opening lines appear above the translation, depending on space and pace.
-When you start midway through a long ayah, the app can give the speech
-service phrases from the visible lines to help it get started. The highlight
-and saved position stay on the words you actually read. The preview goes
-away when the next ayah takes over or you turn off the microphone.
+The reader measures the wrapped Arabic lines at your chosen font size.
+When two lines fit, it brings the next line above the microphone before
+you recite it. On a very short screen, the highlighted line has priority.
+If you start partway through a long ayah, visible words can help the
+speech service find your place.
+
+Near the end, a preview can show the next opening above the translation.
+When the primary transcript confirms the last word, the reader brings
+the actual next ayah into view, turning the page if needed. You can scroll
+back to the translation. The word counter and voice checkpoint advance
+with recognized speech only. At the end of a Surah, the next Surah stays
+in preview until you start reciting it.
 
 If you scroll from 55:16 to 55:13 before starting the microphone, the
 reader uses the visible occurrence of the repeated verse. On longer ayahs

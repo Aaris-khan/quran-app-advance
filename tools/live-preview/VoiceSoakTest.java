@@ -16,6 +16,7 @@ import com.aaris.quran.core.Ayah;
 import com.aaris.quran.core.SearchEngine;
 import com.aaris.quran.core.SourceText;
 import com.aaris.quran.core.VoiceDispatchQueue;
+import com.aaris.quran.core.VoiceFollowTracker;
 import com.aaris.quran.core.VoiceSessionPolicy;
 import com.aaris.quran.core.VoiceTranscript;
 import java.lang.management.ManagementFactory;
@@ -547,7 +548,17 @@ public final class VoiceSoakTest {
         await(()->source.id.equals(field(activity,"voiceAnchorId"))&&!queue().isBusy()&&!queue().hasPending()
                 &&(!lastWord||lastWordHighlighted(source)),30,"The reader follows the attested source: "+source.id);
         long elapsed=System.nanoTime()-before;recentLatencies.add(elapsed);if(recentLatencies.size()>256)recentLatencies.remove(0);maxLatency=Math.max(maxLatency,elapsed);
-        QuranText view=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get(source.id);
+        Map<?,?> verses=(Map<?,?>)field(activity,"readerVerses");
+        QuranText view=(QuranText)verses.get(source.id);
+        if(view==null){
+            assertTrue("Only a completed page can be unmounted",lastWord&&source.number%8==0);
+            assertEquals(source.id,field(activity,"voiceCheckpointId"));
+            assertEquals(source.number+1,field(activity,"readerStart"));
+            QuranText opening=(QuranText)verses.get("Q:"+source.surah+":"+(source.number+1));
+            assertNotNull(opening);
+            assertEquals("Unheard opening has no highlight",-1,field(opening,"voiceStart"));
+            return;
+        }
         assertEquals("The source backing reader highlights remains canonical",source.arabic,field(view,"source"));
         String display=source.arabic;
         if(source.number==1&&source.surah!=1&&source.surah!=9){
@@ -561,9 +572,14 @@ public final class VoiceSoakTest {
         assertEquals("Only the documented Bismillah line separator changes in presentation",display,view.getText().toString());
     }
     private boolean lastWordHighlighted(Ayah source)throws Exception {
-        QuranText text=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get(source.id);if(text==null)return false;
-        int start=(Integer)field(text,"voiceStart"),end=(Integer)field(text,"voiceEnd");
+        QuranText text=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get(source.id);
         List<ContentStore.Word> words=app.content.words(source.id);
+        if(text==null){
+            VoiceFollowTracker.Candidate ending=(VoiceFollowTracker.Candidate)field(activity,"voiceEnding");
+            return ending!=null&&ending.primaryEnding&&source.id.equals(ending.id)
+                    &&ending.match.activeText(source.arabic).equals(words.get(words.size()-1).arabic);
+        }
+        int start=(Integer)field(text,"voiceStart"),end=(Integer)field(text,"voiceEnd");
         return start>=0&&end>start&&source.arabic.substring(start,end).equals(words.get(words.size()-1).arabic);
     }
     private void awaitIdle()throws Exception {await(()->!queue().isBusy()&&!queue().hasPending(),30,"Speech dispatch completed");}

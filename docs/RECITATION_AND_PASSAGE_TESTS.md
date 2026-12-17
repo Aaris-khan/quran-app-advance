@@ -5,10 +5,10 @@
 * On compatible Android 13 and later devices, the microphone automatically
   adapts to a quieter room during a session. The 16 kHz filter processes one
   20 ms frame at a time. It keeps the existing gain ceiling and peak limiter.
-* Reader movement uses progress across short callbacks. Fast reading can
-  reveal more of the next ayah. A pause or manual scroll resets the pace.
-  The preview uses the original Arabic above the translation. Only a
-  confirmed position replaces that preview with the next reading card.
+* The reader reserves space for a complete line ahead of the highlighted
+  word when it fits. A primary ending can reveal the next card or turn a
+  page before the next speech callback. The speech cursor stays on the
+  last accepted word until the reader recognizes more of the passage.
 * If a speech provider repeats the old ending as a competing transcript,
   the reader can use two new words when they identify a unique adjacent
   opening in the local window. A competing passage or an uncertain negative
@@ -35,6 +35,13 @@ python3 tools/live_preview.py --check-search --check-layout --check-lifecycle --
 ```
 
 ### Reading transitions
+
+The second pass of `--corpus` sends every growing prefix, one word per
+update, with a final at each ayah boundary. It checks every accepted word
+against the original source and rejects an early or missing ending. The
+77,881 updates produced 71,344 matching positions and 6,537 holds, with
+all 6,236 endings confirmed. A hold means the marker waits for more words.
+These inputs are clean text. They do not measure microphone accuracy.
 
 The challenge sends a final transcript from one ayah followed by a partial
 from the next one. Mode 3 supplies two new words plus the last three words
@@ -96,9 +103,10 @@ inferred from those words alone.
    On a fresh install without offline speech, choose **Keep offline** if
    offered. Check that the phone service stays off, including on the next tap.
 2. Open 2:282 with a translation. Tap the mic and choose Arabic. Read the
-   final lines and continue into 2:283. Check that both the active word and
-   the opening of 2:283 stay
-   above the microphone. Repeat with a larger font and a narrower viewport.
+   final lines and pause after the last word. Check that the actual 2:283
+   card appears above the mic while the counter still shows 2:282. Continue
+   reading and verify that the highlight follows the new words. Repeat with
+   a larger font and a narrower viewport. Try 2:24 into 2:25 across pages.
 3. Speed up, pause, scroll manually and resume. Watch for a jump on the
    first word after a long translation. At the end of 114 there is no
    next Surah to preview.

@@ -67,6 +67,8 @@ public final class VoiceFollowTracker {
         // Only the worker's primary-source checks can authorize these exceptions.
         private final String restartWitness;
         private final boolean localStep;
+        /** Permission to show the next opening only. Never evidence of speech in that ayah. */
+        public final boolean primaryEnding;
         public boolean isReposition() { return restartWitness != null; }
         public Candidate(String id, int ordinal, Match match) {
             this(id, ordinal, match, false, Collections.emptyList());
@@ -76,14 +78,23 @@ public final class VoiceFollowTracker {
         }
         private Candidate(String id, int ordinal, Match match, boolean singleWordAyahBody,
                           List<String> wholeBodyKeys, String restartWitness, boolean localStep) {
+            this(id, ordinal, match, singleWordAyahBody, wholeBodyKeys, restartWitness, localStep, false);
+        }
+        private Candidate(String id, int ordinal, Match match, boolean singleWordAyahBody,
+                          List<String> wholeBodyKeys, String restartWitness, boolean localStep, boolean primaryEnding) {
             this.restartWitness = restartWitness;
             this.localStep = localStep;
+            this.primaryEnding = primaryEnding;
             if (id == null || id.isEmpty() || match == null) throw new IllegalArgumentException("Voice evidence");
             this.id = id; this.ordinal = ordinal; this.match = match;
             this.singleWordAyahBody = singleWordAyahBody;
             this.wholeBodyKeys = wholeBodyKeys;
         }
         public Candidate(Ayah ayah, Match match) { this(ayah.id, ayah.ordinal, match); }
+
+        private Candidate withPrimaryEnding() {
+            return new Candidate(id, ordinal, match, singleWordAyahBody, wholeBodyKeys, restartWitness, localStep, true);
+        }
     }
 
     private String lastEvidence = "", contenderId = "";
@@ -313,6 +324,23 @@ public final class VoiceFollowTracker {
         Prepared active = nearbySources.get(currentId);
         boolean atEnd = active != null && currentId.equals(lastAcceptedId)
                 && tokenAfter(active, lastAcceptedEnd) == active.keys.length;
+        if (localOnly && atEnd && update.previousUtteranceId == lastAcceptedUtterance
+                && update.utteranceHypotheses.size() == 1 && !update.primaryTextTruncated) {
+            // The rolling tail can replay part of a completed ayah (4:26),
+            // or its exact ending (97:2), on a shared opening. Hold the
+            // viewport until the next word distinguishes the two passages.
+            List<String> opening = TextMatch.tokens(primary);
+            if (!opening.isEmpty() && opening.size() <= 2) {
+                for (Ayah ayah : nearby) if (ayah.ordinal == ordinal + 1) {
+                    Prepared next = prepare(ayah);
+                    if (opening.size() < next.keys.length && agreesAt(next, 0, opening)) {
+                        for (int i = 0; i <= active.keys.length - opening.size(); i++)
+                            if (agreesAt(active, i, opening)) return true;
+                    }
+                    break;
+                }
+            }
+        }
         if (localOnly && atEnd && ordinal >= 0 && fresh != null && fresh.size() == 1
                 && fresh.get(0).length() >= 7 && !update.primaryContextTruncated
                 && joinedOpening(out, nearby, active, currentId, ordinal, fresh, update.utteranceHypotheses))
@@ -1255,6 +1283,30 @@ public final class VoiceFollowTracker {
             lastEvidence = "";
     }
 
+    // A long ayah can outlive both transcript windows. Check its actual ending
+    // against the primary, independently of the stricter whole-source proof
+    // used for alignment. A first partial fragment can locate a reader at the
+    // end of an ayah without immediately scrolling that new location away.
+    private boolean primaryEnding(Candidate target, VoiceTranscript.Update update, String previousId, int previousEnd) {
+        Match match = target.match;
+        if (update == null || update.utteranceHypotheses.isEmpty() || target.isReposition()
+                || !target.id.startsWith("Q:") || !match.tailMatched
+                || match.activeWordIndex + 1 != match.sourceTokens) return false;
+        Prepared source = nearbySources.get(target.id);
+        if (source == null || source.keys.length != match.sourceTokens) return false;
+        int count = match.sourceTokens;
+        boolean advanced = target.id.equals(previousId) && previousEnd < match.activeEnd;
+        if (!advanced && !update.isFinal && match.wholeSourceKeys.isEmpty()
+                && target.wholeBodyKeys.isEmpty() && !update.primaryTextTruncated) return false;
+        List<String> primary = TextMatch.tokens(update.utteranceHypotheses.get(0));
+        // One isolated final word is sufficient only for a one-word ayah
+        // or a direct step from its already accepted penultimate word.
+        boolean singleStep = advanced && primary.size() == 1 && tokenAfter(source, previousEnd) == count - 1;
+        int needed = count == 1 || target.singleWordAyahBody || singleStep ? 1 : 2;
+        int start = primary.size() - needed;
+        return start >= 0 && agreesAt(source, count - needed, primary.subList(start, primary.size()));
+    }
+
     /**
      * Metadata-aware entry point. An accepted partial can seed a completed-source proof;
      * the next utterance must later show that its normalized words were committed unchanged. This
@@ -1273,6 +1325,7 @@ public final class VoiceFollowTracker {
         int previousEnd = lastAcceptedEnd;
         Candidate accepted = update(supplied, distinctEvidenceKey, currentId, currentOrdinal, nowMs);
         if (accepted != null) {
+            if (primaryEnding(accepted, transcript, previousId, previousEnd)) accepted = accepted.withPrimaryEnding();
             localPrefix = confirmLocalPrefix(accepted, transcript, fresh, previousId, previousEnd,
                     previousId.equals(currentId) ? currentOrdinal : -1);
             lastAcceptedPrimary = confirmedPrimary(accepted, transcript, currentId, currentOrdinal);

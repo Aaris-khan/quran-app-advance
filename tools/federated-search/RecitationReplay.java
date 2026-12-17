@@ -84,6 +84,34 @@ public final class RecitationReplay {
                 n, maxWindow, early, eligible, completed);
         System.out.printf(Locale.ROOT, "Host ms median %.3f p95 %.3f p99 %.3f max %.3f, sampled JVM heap up to %.1f MiB%n",
                 times[n/2]/1e6, times[n*95/100]/1e6, times[n*99/100]/1e6, times[n-1]/1e6, used/1048576.);
+        verifyEndings(content);
+    }
+
+    /** Replay every cumulative prefix, including those beyond the provider's rolling window. */
+    private static void verifyEndings(ContentStore content) {
+        int events = 0, held = 0, endings = 0;
+        for (int surah = 1; surah <= 114; surah++) {
+            Reader reader = new Reader(content, "Q:" + surah + ":1");
+            for (int block = 1; block <= content.surah(surah).count; block += 30) {
+                for (Ayah ayah : content.page(surah, block, 30)) {
+                    List<String> words = TextMatch.tokens(ayah.arabic);
+                    StringJoiner heard = new StringJoiner(" ");
+                    for (int i = 0; i < words.size(); i++) {
+                        boolean last = i + 1 == words.size();
+                        VoiceFollowTracker.Candidate target = reader.accept(ayah.ordinal + 1,
+                                heard.add(words.get(i)).toString(), last, 430L * events++);
+                        if (target == null && !last) { held++; continue; }
+                        if (target == null || !target.id.equals(ayah.id) || target.match.activeWordIndex != i
+                                || target.primaryEnding != last)
+                            throw new AssertionError("Unexpected reader position or ending at " + ayah.id + " word " + (i + 1));
+                        if (last) endings++;
+                    }
+                }
+            }
+        }
+        if (endings != 6236) throw new AssertionError("Missing ayah endings");
+        System.out.printf("Word updates %d, matched %d, held %d, confirmed endings %d%n",
+                events, events - held, held, endings);
     }
 
     public static void main(String[] args) throws Exception {
