@@ -62,6 +62,7 @@ public final class DownloadUiTest {
     private ActivityController<MainActivity> host;
     private Choreographer.FrameCallback layoutPulse;
     @Before public void ready()throws Exception{
+        PacedMicrophone.install();
         app=(QuranApp)RuntimeEnvironment.getApplication();AtomicBoolean ready=new AtomicBoolean();app.ready(()->ready.set(true));
         await(()->ready.get()&&!app.hadithLoading,90);assertNull(app.loadError);
     }

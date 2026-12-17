@@ -3,7 +3,6 @@ package com.aaris.quran;
 import static org.junit.Assert.*;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -49,7 +48,6 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
-import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowSpeechRecognizer;
 
 /**
@@ -74,6 +72,7 @@ public final class VoiceSoakTest {
     private int matrices,checks,threadBaseline;
 
     @Before public void ready()throws Exception {
+        PacedMicrophone.install();
         app=(QuranApp)RuntimeEnvironment.getApplication();
         AtomicBoolean ready=new AtomicBoolean();app.ready(()->ready.set(true));
         await(()->ready.get()&&!app.hadithLoading,90,"Actual source stores loaded");
@@ -81,7 +80,7 @@ public final class VoiceSoakTest {
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().clear().putString("language","ar")
-                .putInt("provider_policy",1).putBoolean("auto_language",false).commit();
+                .putInt("provider_policy",1).putBoolean("auto_language",true).commit();
         preceding=app.content.ayah("Q:92:15");following=app.content.ayah("Q:92:16");
         assertNotNull(preceding);assertNotNull(following);
         host=Robolectric.buildActivity(MainActivity.class);host.create().start().resume().visible();
@@ -386,7 +385,7 @@ public final class VoiceSoakTest {
     }
 
     private void explicitSearchAndFollowBoundaries()throws Exception {
-        RecognitionListener prior=providerListener(currentRecognizer());chooseMode(0);readyCapture();
+        RecognitionListener prior=providerListener(currentRecognizer());invoke(activity,"searchScreen");modeSwitches++;readyCapture();
         assertFalse((Boolean)field(activity,"voiceFollowMode"));assertTrue((Boolean)field(activity,"searching"));
         String afterSwitch=((EditText)field(activity,"searchField")).getText().toString();
         prior.onPartialResults(words(preceding.arabic+" "+following.arabic));staleCallbacks++;advance(20);
@@ -402,7 +401,7 @@ public final class VoiceSoakTest {
         assertEquals("Q:2:255",((SearchEngine.Result)hits.get(0)).ayah.id);readyCapture();
         prior=providerListener(currentRecognizer());
         invoke(activity,"open",new Class<?>[]{int.class,int.class},92,16);advance(30);
-        chooseMode(1);readyCapture();awaitVoiceWorker();
+        modeSwitches++;readyCapture();awaitVoiceWorker();
         assertTrue((Boolean)field(activity,"voiceFollowMode"));
         String heard=(String)field(activity,"voiceHeardText");
         prior.onResults(words("2:255"));staleCallbacks++;advance(20);
@@ -430,6 +429,8 @@ public final class VoiceSoakTest {
         assertTrue("Manual Back preserves the user's on switch",voice().isEnabled());
         assertFalse("Queued speech cannot reopen search after Back",(Boolean)field(activity,"searching"));
         assertFalse(queue().hasPending());assertFalse(queue().isBusy());
+        assertFalse("Outside a passage the mic can search again",(Boolean)field(activity,"voiceFollowMode"));
+        readyCapture();
         SpeechRecognizer prior=currentRecognizer();RecognitionListener old=providerListener(prior);
         invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);manualSourceChanges++;advance(1);
         assertTrue("An explicit source change releases the old cumulative provider request",Shadows.shadowOf(prior).isDestroyed());
@@ -540,15 +541,6 @@ public final class VoiceSoakTest {
         }
         provider.triggerOnReadyForSpeech(new Bundle());advance(1);requests++;
         assertEquals(PersistentVoiceController.State.LISTENING,voice().state());assertTrue(voice().isOnDevice());
-    }
-    private void chooseMode(int index)throws Exception {
-        invoke(activity,"voiceOptions");AlertDialog options=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(options);
-        assertTrue(options.getListView().performItemClick(null,index,index));advance(1);modeSwitches++;
-        // Robolectric keeps dismissed dialogs in a static history for the whole test.
-        // Release just this verified, dismissed entry so it cannot pin a retired Activity.
-        assertFalse("Voice options closed after the choice",options.isShowing());
-        assertTrue("The fixture released its own dialog history entry",
-                org.robolectric.shadows.ShadowDialog.getShownDialogs().remove(options));
     }
     private void awaitAnchor(Ayah source,boolean lastWord)throws Exception {
         long before=System.nanoTime();

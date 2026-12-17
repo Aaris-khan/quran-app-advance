@@ -128,6 +128,7 @@ public final class VoiceDockLayoutTest {
             assertRightCorner(activity);
             int[] root=rect(view(activity,"root")),dock=rect(view(activity,"voiceDock"));
             assertTrue("Search dock clears the viewport edge",dock[3]<=root[3]-12);
+            snapshot(activity,"single-mic-search.png");
             invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pump(600);
             assertReaderDock(activity,"search to reader");
             set(activity,"quietReader",true);invoke(activity,"show");pump(450);

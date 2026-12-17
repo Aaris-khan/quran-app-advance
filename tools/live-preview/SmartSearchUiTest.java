@@ -122,10 +122,10 @@ public final class SmartSearchUiTest {
     @Test public void passagePreviewOffersDirectAyahLinksAndRejectsStaleTaps() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText field=search(activity);View root=(View)field(activity,"root");
-            TextView boost=(TextView)findDescription(root,"Adjust soft voice boost");
-            assertNotNull(boost);
-            assertNotNull(boost.getStateDescription());
-            assertTrue(boost.getText().toString().endsWith(" · "+boost.getStateDescription()));
+            assertNull(findDescription(root,"Adjust soft voice boost"));
+            VoiceDock dock=(VoiceDock)field(activity,"voiceDock");
+            assertTrue(dock.getChildAt(1).isClickable());
+            assertFalse(dock.getChildAt(0).isClickable());
             assertTrue(findDescription(root,"Quran").performClick());
             String input="قل هو الله احمد الله الصمد لم يلد ولم يولد";
             field.setText(input);pump(200);

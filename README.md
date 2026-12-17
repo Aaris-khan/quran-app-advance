@@ -76,30 +76,40 @@ as the transcript. Recognition still depends on the selected Android service.
 
 Try `आयतुल कुर्सी` for 2:255, `surah 112` for a chapter shortcut, or
 `zikr dil sukoon` to look for related wording in the translations.
-Use **Soft voice boost** on the empty Search screen on Android 13 or later to
-try the optional low-volume processing. Standard microphone input stays available.
 
-## Reading with the microphone
+## One microphone for reading and searching
 
-Open a Surah and tap the mic to follow the Arabic. As you approach the end
-of an ayah, **Next** shows the beginning of the following ayah above a long
-translation. The number of lines depends on the screen, font and reading
-speed. The preview does not mark a word as read. The reader waits for the
-speech service to supply new words before advancing. Dragging the page
-temporarily gives you control of the scroll.
+Tap the mic once to listen. Tap the same button to stop. Android may ask for
+microphone permission the first time. Listening pauses when you leave the app.
+Aaris saves no audio recordings.
 
-On supported devices, the optional boost adjusts to the quieter background
-after a pause. It can also raise background noise. If the speech service
-cannot accept this audio input, the app can fall back to the standard mic.
-Voice recognition quality and timing depend on your phone, language pack
-and Android speech provider.
+- On Search, say a passage, a topic or a reference.
+- In an open Surah or Hadith, read the Arabic. As you approach the end of an
+  ayah, **Next** shows the beginning of the following ayah above a long
+  translation. The preview adapts to the screen, font and reading speed.
+  It never marks a word as read. Drag the page to take control of scrolling.
+- To change the search language or speech privacy, hold the same microphone.
+  Opening these settings with the mic off leaves it off.
+
+A new install tries on-device speech first. If the local service or model
+is missing, the app can ask once to use the phone’s speech service, which
+may send audio to its servers. Choosing **Keep offline** prevents that
+fallback. Previously saved speech privacy choices still apply.
+
+On Android 13 and later, Aaris adjusts quiet speech automatically when
+the recognizer accepts audio input. The filter samples 20 ms frames,
+checks for soft vowels and breathy consonants, reduces rumble and limits
+sudden peaks. Quiet surroundings work best because background noise can
+also get louder. If the service rejects the input, the app switches to
+standard capture without changing the allowed speech service. On older
+phones, the speech service handles the audio level.
 
 For repeatable checks, see [recitation and passage tests](docs/RECITATION_AND_PASSAGE_TESTS.md).
 
 ## Spoken search
 
-Use the microphone on the Search screen, or hold it in the reader and choose
-**Search Quran & Hadith**. Try any of these typed or spoken queries.
+Open Search and tap the mic. If the mic is already listening, opening Search
+starts a new query. Try any of these typed or spoken queries.
 
 | Query | Preview |
 | --- | --- |
@@ -132,32 +142,11 @@ five seconds. A number split across callbacks can still continue the same lookup
 For two single digits, use a colon or say the Surah and ayah labels to distinguish
 the reference from the beginning of a spaced Hadith number.
 
-**Auto** requests language detection on Android 14 and later. Actual switching
-depends on the speech service and installed models. The language button shows
-the active fallback when automatic recognition is unavailable. Arabic recitation
-following remains a separate mode. The app keeps no audio recordings.
-
-On Android 13 or later, you can select **Soft voice boost** when you first
-choose a speech service. To try it later, long-press the microphone and choose
-**Soft voice boost** then **Enable boost**. This optional mode
-checks for a repeating voice pitch even in very faint audio and can raise a
-soft syllable from the first 20 ms frame. It also checks for breathy consonants
-with no clear pitch before it has learned the background noise. This extra
-boost ends at the first voiced sound or after 160 ms of non-silent input.
-It helps keep the first syllable out of the noise estimate. The app tracks steady noise,
-reduces low-frequency rumble and limits sudden peaks. The empty Search screen
-shows the boost setting and indicates when the service uses the standard mic.
-It may also raise background noise. Live audio goes to your selected Android
-speech service, which may need a network connection. If that service cannot
-use the audio input, the app retries with the standard microphone. Choose
-**Use standard mic** in the same menu to switch the boost off. With boost on,
-the meter shows the level of the actual audio sent to the service, including
-on phones whose speech service does not report a level.
-
-To check a quiet microphone, read the same short phrase at the same distance
-with each setting. Compare the words the app shows as heard, then compare the
-source it finds. A louder meter alone cannot tell you whether the speech
-service recognized the words correctly.
+Search asks for automatic language detection on Android 14 and later.
+Switching languages depends on the speech service and installed models.
+On Android 13, automatic search can use an available Hindi, Urdu or English
+model when the offline service reports no Arabic model. Reading always uses
+Arabic. A fixed search language still applies when you return to Search.
 
 ## Finding and following an ayah
 
@@ -217,8 +206,8 @@ ignore these hints. Moving the highlight never restarts the microphone.
 
 With the Search microphone on, open a Surah and start reading the Arabic
 on screen. The app can follow that passage without another tap. A new
-reference spoken in Arabic search mode can still open Search. Opening the
-reader from a fixed Hindi, Urdu or English search temporarily selects Arabic.
+reference spoken in fixed Arabic search mode can still open Search. The
+reader uses Arabic for recitation even if you searched in a different language.
 Your language preference remains available when you return to Search.
 
 As you approach the end of an ayah, the reader makes room for the next

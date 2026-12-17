@@ -101,6 +101,34 @@ public final class VoiceLegacyCompatibilityTest {
         }finally{voice.close();pump();}
     }
 
+    @Test public void android13KeepsInstalledSearchLanguageWhenAdaptiveInputIsRejected() {
+        Application app=RuntimeEnvironment.getApplication();
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
+        PersistentVoiceController voice=new PersistentVoiceController(app,new PersistentVoiceController.Listener(){
+            @Override public void onStateChanged(PersistentVoiceController.State state,String detail){ }
+            @Override public void onTranscript(VoiceTranscript.Update update){ }
+        },()->new PersistentVoiceController.AudioInput(){
+            public void attach(Intent request){request.putExtra("test.input",true);}
+            public void start(Runnable failed,Runnable denied,java.util.function.DoubleConsumer level){ }
+            public void close(){ }
+        });
+        try{
+            voice.setSoftVoice(true);voice.start("ar",false,true);pump();
+            ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            provider.triggerSupportResult(new RecognitionSupport.Builder()
+                .setInstalledOnDeviceLanguages(Arrays.asList("en-US","hi-IN")).build());pump();
+            assertEquals("hi-IN",provider.getLastRecognizerIntent().getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+            assertTrue(provider.getLastRecognizerIntent().getBooleanExtra("test.input",false));
+            provider.triggerOnError(SpeechRecognizer.ERROR_AUDIO);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300));
+            Intent request=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).getLastRecognizerIntent();
+            assertFalse(request.hasExtra("test.input"));assertTrue(voice.isOnDevice());
+            assertEquals("hi-IN",request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+            assertFalse(request.hasExtra("android.speech.extra.ENABLE_LANGUAGE_SWITCH"));
+        }finally{voice.close();pump();}
+    }
+
     @Test public void liveMuteStopsAndroid13CaptureWithoutRestartingOnUnmute() {
         Application app=RuntimeEnvironment.getApplication();
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);

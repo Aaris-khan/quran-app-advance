@@ -65,6 +65,7 @@ public final class ReaderFollowTest {
     };
 
     @Before public void ready() throws Exception {
+        PacedMicrophone.install();
         ShadowView.setUseRealViewAnimations(true);ShadowView.setUseRealDrawTraversals(true);
         ShadowChoreographer.setPaused(true);ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
         Choreographer.getInstance().postFrameCallback(pulse);
