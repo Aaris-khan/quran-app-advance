@@ -9,7 +9,7 @@ import java.util.List;
 public final class VoiceDispatchChecks {
     private static int checks;
     public static void main(String[] args){System.out.println("Voice dispatch checks passed: "+run());}
-    public static int run(){checks=0;burstsAndFinal();duplicateFinal();orderedAlternatives();staleCompletionAndReset();failedWorkAllowsLaterSpeechRetry();negationCorrection();followEndpointProvenance();followClippedCorrection();followAlternativeEvidence();followFinalSourceContinuity();followPartialFinalOrder();followDedupKeepsFinals();followQueuedFinalCorrection();followOverflowSourceSafety();followFinalNegation();followBurstOwnership();searchFinalsRemainNewest();followFailureKeepsFinals();unresolvedLocalPartial();return checks;}
+    public static int run(){checks=0;burstsAndFinal();duplicateFinal();orderedAlternatives();staleCompletionAndReset();failedWorkAllowsLaterSpeechRetry();negationCorrection();followEndpointProvenance();followClippedCorrection();followAlternativeEvidence();followFinalSourceContinuity();followPartialFinalOrder();followDedupKeepsFinals();followQueuedFinalCorrection();followOverflowSourceSafety();followFinalNegation();followBurstOwnership();searchFinalsRemainNewest();followFailureKeepsFinals();unresolvedLocalPartial();endingDuringBacklog();return checks;}
 
     private static void burstsAndFinal(){
         VoiceTranscript transcript=new VoiceTranscript();VoiceDispatchQueue queue=new VoiceDispatchQueue(3);
@@ -54,6 +54,37 @@ public final class VoiceDispatchChecks {
             require(discovery != null && discovery.update == done, "An unresolved local partial retains the real provider final");
             queue.complete(discovery.id, false);
             require(queue.poll(21) == null, "No retry after the final");
+        }
+    }
+
+    private static void endingDuringBacklog() {
+        for (int count = 0; count <= VoiceDispatchQueue.MAX_PENDING_FOLLOW_FINALS; count++) {
+            VoiceTranscript speech = new VoiceTranscript();
+            VoiceDispatchQueue queue = new VoiceDispatchQueue();
+            queue.offer(speech.acceptReader(1, List.of("لله رب العالمين"), false, 0), 0, true);
+            VoiceDispatchQueue.Ticket held = queue.poll(0);
+            VoiceTranscript.Update ending = speech.acceptReader(1, List.of("لله رب العالمين"), true, 10);
+            queue.offer(ending, 10, true);
+            for (int i = 0; i < count; i++)
+                queue.offer(speech.acceptReader(i + 2, List.of("الرحمن"), true, 20 + i), 20 + i, true);
+            VoiceTranscript.Update partial = speech.acceptReader(count + 2, List.of("الرحيم"), false, 40);
+            queue.offer(partial, 40, true);
+            require(!queue.completeAwaitingEnding(held.id + 1), "An unrelated ticket cannot release an ending");
+            require(queue.completeAwaitingEnding(held.id), "The worker can request the committed ending");
+            if (count < VoiceDispatchQueue.MAX_PENDING_FOLLOW_FINALS) {
+                VoiceDispatchQueue.Ticket first = queue.poll(50);
+                require(first != null && first.update == ending, "Deliver the original ending before later words");
+                queue.complete(first.id);
+            }
+            for (int i = 0; i < count; i++) {
+                VoiceDispatchQueue.Ticket next = queue.poll(50);
+                require(next != null && next.update.utteranceId == i + 2, "Keep the newest finals in order on overflow");
+                queue.complete(next.id);
+            }
+            VoiceDispatchQueue.Ticket newest = queue.poll(50);
+            require(newest != null && newest.update == partial, "The next partial survives the confirmation");
+            queue.complete(newest.id);
+            require(!queue.hasPending(), "There is no repeat confirmation");
         }
     }
 

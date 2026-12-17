@@ -92,7 +92,9 @@ app. Aaris saves no audio recordings.
 - While you recite, the reader makes room for the next Arabic line above
   the mic. **Next** previews the opening of the following ayah. Once the
   reader hears the ending, it can skip a long translation or turn the page.
-  Drag the page to take control of scrolling.
+  When you leave the app during live reading, it saves the last word it
+  matched. Drag the page to take control of scrolling and save your own
+  reading position instead.
 - To change the search language or speech privacy, hold the same microphone.
   Opening these settings with the mic off leaves it off.
 

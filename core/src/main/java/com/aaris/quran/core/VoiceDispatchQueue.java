@@ -63,7 +63,10 @@ public final class VoiceDispatchQueue {
         newestRevision = update.revision;
         String key = primaryContextOnly ? followKey(update) : "S" + key(selected);
         latestKey = key;
-        sameTextFinal = null;
+        // Another endpoint may arrive before the active partial is matched.
+        // Only a revision of this same endpoint can replace its real final.
+        if (!primaryContextOnly || sameTextFinal != null && update.utteranceId <= sameTextFinal.update.utteranceId)
+            sameTextFinal = null;
         if (primaryContextOnly) return offerFollow(update, key, now);
         // Mode changes normally reset the owner. Search still has newest-only semantics
         // even if a caller switches consumers without first clearing pending follow work.
@@ -83,7 +86,7 @@ public final class VoiceDispatchQueue {
         if (active != null && active.key.equals(key) || active == null && lastIssuedKey.equals(key)) {
             // A provisional local miss may still need final-only discovery.
             // Hold the actual provider event until the active job reports
-            // success. A newer callback supersedes it immediately.
+            // success or requests explicit confirmation of an ending.
             if (update.isFinal && active != null && !active.update.isFinal)
                 sameTextFinal = new PendingFinal(update, key);
             if (pending != null && pending.utteranceId == update.utteranceId) clearPending();
@@ -134,6 +137,18 @@ public final class VoiceDispatchQueue {
     /** A stale/duplicate completion cannot release a newer request or change its pending text. */
     public boolean complete(long ticketId) {
         return complete(ticketId, true);
+    }
+
+    /** A provisional last word was located locally. Replay its real final
+     * before the next endpoint, even if a short partial has already arrived.
+     * Preserve the normal overflow rule and never synthesize an endpoint. */
+    public boolean completeAwaitingEnding(long ticketId) {
+        if (!isActive(ticketId)) return false;
+        if (sameTextFinal != null && followFinals.size() < MAX_PENDING_FOLLOW_FINALS) {
+            followFinals.add(0, sameTextFinal);
+            sameTextFinal = null;
+        }
+        return complete(ticketId, false);
     }
 
     /** Failed work may be requested by later speech again; it never schedules its own retry. */

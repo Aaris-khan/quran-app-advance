@@ -431,9 +431,15 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){
         pausedVoiceAnchorId=visibleVoiceResumeAnchor();
         pausedVoicePosition=null;
-        if(voiceEnding!=null&&readerGlide!=null&&readerGlide.isShowingOpening()&&!readerGlide.isYieldingToUser()){
+        // Restore the viewport on rotation, but resume a future reading
+        // session at the actual word, even when another card is visible above.
+        QuranText spoken=readerVerses.get(pausedVoiceAnchorId);
+        int codePoint=spoken==null?-1:spoken.voiceWordCodePoint();
+        if(codePoint>=0){
+            pausedVoicePosition=voicePosition(spoken.ayah,codePoint);
+        }else if(voiceEnding!=null&&readerGlide!=null&&readerGlide.isShowingOpening()&&!readerGlide.isYieldingToUser()){
             Ayah heard=content.ayah(voiceEnding.id);
-            if(heard!=null)pausedVoicePosition=voicePosition(heard,voiceEnding.match);
+            if(heard!=null)pausedVoicePosition=voicePosition(heard,voiceEnding.match.activeStart);
         }
         resumed=false;if(voiceController!=null)voiceController.setForeground(false);
         cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();
@@ -1585,13 +1591,13 @@ public final class MainActivity extends Activity {
         TranslationStore.Edition edition=app.translations==null?null:app.translations.edition(translationId);
         return edition==null?"Translation":languageName(edition.language);
     }
-    private void readerControls(boolean linkedFatiha) {
+    private void readerControls(boolean linkedFatiha,boolean shareHeader) {
         LinearLayout controls=column(this);
-        pad(controls,16,0);
+        pad(controls,shareHeader?0:16,0);
         LinearLayout tools=row(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        boolean inlineEdition=linkedFatiha&&getResources().getConfiguration().screenWidthDp>=360
-            &&getResources().getConfiguration().fontScale<=1.25f;
+        boolean inlineEdition=linkedFatiha&&(shareHeader||getResources().getConfiguration().screenWidthDp>=360
+            &&getResources().getConfiguration().fontScale<=1.25f);
         readerListenButton=(FrameLayout)primaryIconButton("play","Listen from ayah "+readerStart,()->{
             Ayah target=readerListenTarget();
             if(target!=null)toggleReaderPlayback(target);
@@ -1615,7 +1621,12 @@ public final class MainActivity extends Activity {
                 size.topMargin=dp(this,8);controls.addView(edition,size);
             }
         }
-        body.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+        if(shareHeader){
+            // Four full-size touch targets, three gaps and an optional edition selector.
+            int selector=getResources().getConfiguration().screenWidthDp<600?108:128;
+            int width=4*48+3*8+(linkedFatiha?8+selector:0);
+            header.addView(controls,new LinearLayout.LayoutParams(dp(this,width),-2));
+        }else body.addView(controls,new LinearLayout.LayoutParams(-1,-2));
         updateWordAudioReaderButton(wordAudioReaderButton,wordAudioReaderLabel(readerSurah));
         verifyWordAudioReaderState(readerSurah,wordAudioReaderButton);
     }
@@ -1650,14 +1661,18 @@ public final class MainActivity extends Activity {
             header.addView(focusHeader,new LinearLayout.LayoutParams(0,-2,1));
             header.addView(iconButton("close","Exit focus reading",()->{quietReader=false;show();}));
         }else{
+            // In a short landscape window a separate toolbar can leave less than
+            // one Arabic line between the header and the live microphone.
+            android.content.res.Configuration config=getResources().getConfiguration();
+            boolean shareHeader=config.screenWidthDp>=560&&config.screenHeightDp<=440;
             header.setGravity(Gravity.CENTER_VERTICAL);
-            pad(header,16,8);
+            pad(header,16,shareHeader?4:8);
             View back=iconButton("back","Surah list",()->{reading=false;show();});
             stylePaperIcon(back);
             header.addView(back);
             LinearLayout titles=column(this);pad(titles,8,0);
             if(linkedFatiha){
-                TextView location=text(this,readerSurah==1?"अल-फ़ातिहा":s.name,23,INK);
+                TextView location=text(this,readerSurah==1?"अल-फ़ातिहा":s.name,shareHeader?18:23,INK);
                 location.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
                 location.setSingleLine(true);location.setEllipsize(TextUtils.TruncateAt.END);
                 titles.addView(location);
@@ -1673,7 +1688,7 @@ public final class MainActivity extends Activity {
             View search=iconButton("search","Search Quran",this::searchScreen);
             stylePaperIcon(search);
             header.addView(search);
-            readerControls(linkedFatiha);
+            readerControls(linkedFatiha,shareHeader);
         }
         LinearLayout page=scrollBody();pad(page,16,8);readerScroll=(ScrollView)page.getParent();renderedPage="Q:"+readerSurah+":"+readerStart;
         // Vertical scrolling is how readers reach a long ayah’s translation. Keep its selection.
@@ -3199,7 +3214,11 @@ public final class MainActivity extends Activity {
     private void positionVoiceDock(){
         if(voiceDock==null||root==null||isDestroyed())return;
         if(root.isInLayout()){scheduleVoiceDockPosition();return;}
-        int navigation=!searching&&bottom!=null&&bottom.getVisibility()==View.VISIBLE?bottom.getHeight()+dp(this,12):0;
+        boolean live=readerScroll!=null&&voiceEnabled()&&resumed&&voiceHadithRecord==null;
+        // On very short windows reclaim the extra decorative margins. The dock
+        // still clears the footer by 16 dp and the text clears the dock by 4 dp.
+        boolean tight=live&&readerScroll.getHeight()<dp(this,216);
+        int navigation=!searching&&bottom!=null&&bottom.getVisibility()==View.VISIBLE?bottom.getHeight()+(tight?0:dp(this,12)):0;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)voiceDock.getLayoutParams();
         int right=voiceInsetRight+dp(this,16),bottomEdge=voiceInsetBottom+navigation+dp(this,16);
         if(!searching){
@@ -3211,10 +3230,9 @@ public final class MainActivity extends Activity {
         if(lp.getMarginEnd()!=right||lp.bottomMargin!=bottomEdge){lp.setMarginEnd(right);lp.bottomMargin=bottomEdge;voiceDock.setLayoutParams(lp);}
         if(readerGlide!=null&&readerScroll!=null){
             int[] scrollAt=new int[2],micAt=new int[2];readerScroll.getLocationInWindow(scrollAt);voiceDock.getLocationInWindow(micAt);
-            int obscured=Math.max(dp(this,80),scrollAt[1]+readerScroll.getHeight()-micAt[1]+dp(this,12));
+            int obscured=Math.max(dp(this,tight?60:80),scrollAt[1]+readerScroll.getHeight()-micAt[1]+dp(this,tight?4:12));
             // Keep live speech and scripture in separate visual regions.
             // The glide accounts for overlapping padding and dock height once.
-            boolean live=voiceEnabled()&&resumed&&voiceHadithRecord==null;
             int clearance=live?Math.min(obscured,Math.max(0,readerScroll.getHeight()-dp(this,80))):dp(this,96);
             if(readerScroll.getClipToPadding()!=live)readerScroll.setClipToPadding(live);
             if(readerScroll.getPaddingBottom()!=clearance)readerScroll.setPadding(0,0,0,clearance);
@@ -3663,13 +3681,15 @@ public final class MainActivity extends Activity {
                     if(generation==voiceGeneration.get()&&voiceEnabled()&&voiceFollowMode&&resumed)applyVoiceTarget(target,record);
                 });}
                 // A same-text final can still supply distant fuzzy candidates
-                // after an unresolved local partial. Successful locks deduplicate.
+                // after an unresolved local partial or commit an isolated ending.
                 successful=target!=null||anchored||currentAyah==null||update.isFinal;
                 if(!successful)voiceTracker.deferDiscovery(update);
             }catch(CancellationException|OperationCanceledException ignored){}
             catch(Exception error){android.util.Log.w("AarisVoice","Voice passage lookup could not finish",error);}
-            finally{final boolean completed=successful;ui.post(()->{
-                completeVoiceDispatch(ticket,completed);
+            finally{final boolean completed=successful,awaitingEnding=successful&&voiceTracker.awaitsEndingFinal();ui.post(()->{
+                if(awaitingEnding){
+                    if(voiceDispatchQueue.completeAwaitingEnding(ticket))scheduleVoiceDispatch();
+                }else completeVoiceDispatch(ticket,completed);
                 if(generation!=voiceGeneration.get())return;
                 voiceLookupRunning=false;voiceFollowTask=null;voiceFollowCancellation=null;
                 VoiceTranscript.Update newest=queuedFollowUpdate;queuedFollowUpdate=null;
@@ -3708,8 +3728,8 @@ public final class MainActivity extends Activity {
         if(automaticVoiceNavigation||!voiceEnabled())return;
         resetVoiceFollowPosition();voiceController.startNewPhrase();
     }
-    private static ReadingPosition voicePosition(Ayah ayah,VoiceFollowTracker.Match match){
-        return new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,match.activeStart,0,false);
+    private static ReadingPosition voicePosition(Ayah ayah,int codePoint){
+        return new ReadingPosition("Q:"+ayah.surah+":"+readerPageStart(ayah.number),ayah.id,codePoint,0,false);
     }
     private void applyVoiceTarget(VoiceFollowTracker.Candidate target,HadithStore.Record record){
         if(!voiceEnabled()||!voiceFollowMode||!resumed||isDestroyed())return;
@@ -3755,8 +3775,8 @@ public final class MainActivity extends Activity {
                         nextVerse,nextSource,target.primaryEnding);
             }
             if(!voiceCheckpointId.equals(target.id)){
-                voiceCheckpointId=target.id;String checkpoint=voicePosition(ayah,target.match).encode();
-                app.io.execute(()->learning.setReadingPosition(ayah.id,checkpoint));
+                voiceCheckpointId=target.id;String checkpoint=voicePosition(ayah,target.match.activeStart).encode();
+                app.io.execute(learning.readingCheckpoint(ayah.id,checkpoint));
             }
         }else{
             if(voiceHadithRecord==null||!target.id.equals(voiceHadithRecord.id)){

@@ -52,6 +52,8 @@ public final class LiveReadingChecks {
         rapidCardMotion();
         readingSpace();
         primaryEndings();
+        splitReaderCallbacks();
+        clippedReaderCallbacks();
         bidirectionalReading();
         slowAndAmbiguousReading();
         continuedReading();
@@ -89,6 +91,80 @@ public final class LiveReadingChecks {
         VoiceFollowTracker.Candidate forward = overlap.hear(2,700,false,"ليلة القدر خير");
         check(forward != null && overlap.current == next && forward.match.activeWordIndex == 2,
                 "The next distinctive word advances immediately");
+    }
+
+    private static void splitReaderCallbacks() {
+        Reader fragment = new Reader(SECOND);
+        String ending = "لله رب العالمين";
+        VoiceFollowTracker.Candidate atEnd = fragment.hear(1, 0, false, ending);
+        check(atEnd != null && !atEnd.primaryEnding && fragment.tracker.awaitsEndingFinal(),
+                "An isolated partial locates the last word and retains a pending confirmation");
+        VoiceFollowTracker.Candidate committed = fragment.hear(1, 300, true, ending);
+        check(committed != null && committed.primaryEnding && !fragment.tracker.awaitsEndingFinal(),
+                "An identical committed fragment reveals the next opening once");
+        Reader corrected = new Reader(SECOND);
+        corrected.hear(1, 0, false, ending);
+        VoiceFollowTracker.Candidate shorter = corrected.hear(1, 310, true, "لله رب");
+        check((shorter == null || !shorter.primaryEnding) && !corrected.tracker.awaitsEndingFinal(),
+                "A provider correction cancels the outstanding ending");
+
+        Reader split = new Reader(SECOND);
+        split.hear(1, 0, true, "الحمد");
+        split.hear(2, 410, true, "لله");
+        split.hear(3, 820, true, "رب");
+        VoiceFollowTracker.Candidate last = split.hear(4, 1230, true, "العلمين");
+        check(last != null && last.primaryEnding && last.match.activeWordIndex == 3,
+                "One committed word per callback can finish a verified sentence");
+        Reader burst = new Reader(SECOND);
+        burst.hear(1, 0, false, "الحمد لله");
+        VoiceFollowTracker.Candidate joined = burst.hear(1, 1200, false,
+                SECOND.arabic + " " + THIRD.arabic + " " + FOURTH.arabic);
+        check(joined != null && joined.id.equals(FOURTH.id) && joined.primaryEnding
+                && joined.match.activeText(FOURTH.arabic).equals("ٱلدِّينِ"),
+                "One burst can account for every intervening word and stop on the correct source");
+        Reader omitted = new Reader(SECOND);
+        omitted.hear(1, 0, false, "الحمد لله");
+        VoiceFollowTracker.Candidate skip = omitted.hear(1, 1200, false, SECOND.arabic + " " + FOURTH.arabic);
+        check(skip == null || !skip.primaryEnding, "A missing intervening ayah cannot earn a verified advance");
+
+        Ayah a = new Ayah(97,2,"وما ادراك ما ليلة القدر","fixture",1);
+        Ayah b = new Ayah(97,3,"ليلة القدر خير من ألف شهر","fixture",2);
+        Reader shared = new Reader(a, Arrays.asList(a,b));
+        shared.hear(1, 0, true, a.arabic);
+        check(shared.hear(2, 400, true, "ليلة") == null && shared.hear(3, 800, true, "القدر") == null,
+                "A repeated opening may straddle two separate endpoints");
+        VoiceFollowTracker.Candidate distinct = shared.hear(4, 1200, true, "خير");
+        check(distinct != null && distinct.id.equals(b.id) && distinct.match.activeWordIndex == 2,
+                "The distinguishing word releases an opening held across endpoints");
+        Reader changed = new Reader(a, Arrays.asList(a,b));
+        changed.hear(1, 0, true, a.arabic);
+        changed.hear(2, 400, false, "ليلة");
+        changed.speech.acceptReader(2, List.of("ليلة لا"), true, 650);
+        VoiceFollowTracker.Candidate denied = changed.hear(3, 900, false, "القدر");
+        check(denied == null || !denied.id.equals(b.id), "An intervening negative invalidates the pending prefix");
+    }
+
+    private static void clippedReaderCallbacks() {
+        VoiceTranscript speech = new VoiceTranscript();
+        String first = "الحق ".repeat(48).trim();
+        VoiceTranscript.Update a = speech.acceptReader(1, List.of(first), false, 0);
+        VoiceTranscript.Update b = speech.acceptReader(1, List.of(first + " من"), false, 100);
+        check(b.primaryTextTruncated && List.of("من").equals(b.appendedSince(a.progress)),
+                "A literal addition can cross the display bound");
+        String corrected = first.replaceFirst("الحق", "لا") + " من ربك";
+        VoiceTranscript.Update c = speech.acceptReader(1, List.of(corrected), false, 200);
+        check(c.appendedSince(b.progress) == null, "An edit outside the visible window still breaks continuity");
+        VoiceTranscript.Update d = speech.acceptReader(1, List.of(corrected), true, 300);
+        VoiceTranscript.Update e = speech.acceptReader(2, List.of("فلا"), false, 600);
+        check(List.of("فلا").equals(e.appendedSince(d.progress)), "A committed clipped endpoint continues in order");
+        speech.discardPartial(2);
+        VoiceTranscript.Update f = speech.acceptReader(3, List.of("تكن"), false, 7000);
+        check(f.appendedSince(d.progress) == null, "A silence gap cannot reuse old reader progress");
+        speech.reset();
+        VoiceTranscript.Update longInput = speech.acceptReader(1, List.of("الحق ".repeat(1800)), false, 8000);
+        check(longInput.progress == null, "An input beyond the hard limit cannot prove a hidden prefix");
+        check(new VoiceTranscript().accept(1, List.of(first), false, 0).progress == null,
+                "Search never retains a reader continuity marker");
     }
 
     private static void readingSpace() {

@@ -182,6 +182,10 @@ final class QuranText extends ArabicText {
         invalidate();
     }
 
+    int voiceWordCodePoint() {
+        return voiceStart < 0 ? -1 : source.codePointCount(0, voiceStart);
+    }
+
     /** Local Y for the last matched word's line; NaN means no laid-out voice range yet. */
     float voiceLineCenterY() {
         Layout layout = getLayout();

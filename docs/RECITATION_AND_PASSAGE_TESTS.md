@@ -9,6 +9,14 @@
   word when it fits. A primary ending can reveal the next card or turn a
   page before the next speech callback. The speech cursor stays on the
   last accepted word until the reader recognizes more of the passage.
+* When the first fragment contains only the last few words, the reader
+  highlights them and waits for the provider to confirm the ending. The
+  confirmation keeps its place ahead of the next partial while the reader
+  finishes matching. A correction can cancel it.
+* On short landscape screens the controls share the header with the
+  surah name. When the app goes into the background, the last visible
+  matched word takes priority over an older queued save. A manual scroll
+  still gives the reader control of the saved position.
 * If a speech provider repeats the old ending as a competing transcript,
   the reader can use two new words when they identify a unique adjacent
   opening in the local window. A competing passage or an uncertain negative
@@ -39,9 +47,26 @@ python3 tools/live_preview.py --check-search --check-layout --check-lifecycle --
 The second pass of `--corpus` sends every growing prefix, one word per
 update, with a final at each ayah boundary. It checks every accepted word
 against the original source and rejects an early or missing ending. The
-77,881 updates produced 71,344 matching positions and 6,537 holds, with
+77,881 updates produced 71,460 matching positions and 6,421 holds, with
 all 6,236 endings confirmed. A hold means the marker waits for more words.
 These inputs are clean text. They do not measure microphone accuracy.
+
+Three further passes break each surah into speech segments independently
+of ayah boundaries. The 49-word case crosses the 48-token display window.
+The 10-word case supplies a stale alternative from the previous segment.
+All three passes check every accepted position against the source.
+
+| Words per segment | Words per update | Updates | Holds | Wrong positions | Endings at update boundaries |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 49 | 1 | 77,881 | 6,421 | 0 | 6,236 |
+| 10 | 1 | 77,881 | 7,266 | 0 | 6,236 |
+| 15 | 3 | 25,996 | 15 | 0 | 2,085 |
+
+A three-word update can pass an ayah boundary and land in the next ayah.
+Only updates that end exactly on the last word count in the final column.
+The reader can extend a proven position across a clipped display window
+while the primary transcript grows unchanged. An edit to the earlier
+words breaks that chain, even if those words have left the window.
 
 The challenge sends a final transcript from one ayah followed by a partial
 from the next one. Mode 3 supplies two new words plus the last three words
@@ -51,9 +76,9 @@ against the old and new production classes to compare them.
 | Mode 3 after the previous position was confirmed | Base `374d8245` | Updated |
 | --- | ---: | ---: |
 | Confirmed starting positions | 5,488 | 5,488 |
-| Correct next word position | 316 | 4,864 |
+| Correct next word position | 316 | 4,946 |
 | Wrong position or rewind | 8 | 0 |
-| Held for more evidence | 5,164 | 624 |
+| Held for more evidence | 5,164 | 542 |
 
 In mode 2 the provider drops the last word, then sends three fresh words
 and a stale alternative. Both versions recover 4,716 of 5,111 confirmed
