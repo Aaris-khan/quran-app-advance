@@ -348,7 +348,14 @@ def main():
     assert 'if(!ensureWindowEnvironment()){handler.removeCallbacks(tick);handler.postDelayed(this::prepareCard,1000L);return;}' in ambient_service_text, 'A transiently unavailable display must retry the pending recall card without crashing or consuming the recall interval'
     assert 'layout.setPadding(left,top,right,bottom);overlay.setPadding(left,top,right,bottom);' in main_activity_text, 'Interactive UI must consume system/IME insets without insetting the full-screen themed backdrop'
     assert 'if(observer!=null)observer.onTouchEvent(event);' in main_activity_text and 'return super.dispatchTouchEvent(event);' in main_activity_text, 'Reader swipe observation must continue to dispatch events to ayah children'
-    assert 'readerControls(linkedFatiha);' in main_activity_text and 'body.addView(controls,new LinearLayout.LayoutParams(-1,-2));' in main_activity_text, 'Reader utilities must stay above the verse scroll view, outside page-swipe observation'
+    reader_layout = main_activity_text.split('private void reader(){', 1)[1].split('\n    }', 1)[0]
+    reader_tools = main_activity_text.split('private void readerControls(', 1)[1].split('\n    }', 1)[0]
+    assert (
+        0 <= reader_layout.find('readerControls(linkedFatiha,shareHeader);')
+        < reader_layout.find('LinearLayout page=scrollBody()') < reader_layout.find('enableReaderSwipe();')
+        and 'header.addView(controls,' in reader_tools
+        and 'body.addView(controls,new LinearLayout.LayoutParams(-1,-2));' in reader_tools
+    ), 'Both reader toolbars must stay above the verse scroll view, outside page-swipe observation'
     assert 'if(!quietReader){TextView interaction=text(this,"Tap a word for meaning · Tap a card or ⋯ for ayah tools · Swipe sideways to turn pages"' in main_activity_text, 'Reader affordance hint must explain word taps, ayah tools and sideways paging without appearing in focus reading'
     assert 'String listenTitle=activeAyah?(pausedAyah?"Resume":"Pause"):"Listen";' in main_activity_text and 'String listenIcon=activeAyah&&!pausedAyah?"pause":"play";' in main_activity_text and 'ayahShortcut(listenIcon,listenTitle,' in main_activity_text and 'ayahShortcut(saved?"bookmark-filled":"bookmark",saved?"Saved":"Save",' in main_activity_text and 'ayahShortcut("share","Share",' in main_activity_text and 'primary("Listen from "+a.surah+":"+a.number' in main_activity_text, 'Ayah tools must keep listening language, playback state and the three most common actions consistent and immediately scannable'
     assert 'private void refreshAyahActionPlaybackUi()' in main_activity_text and 'ayahActionDialog=dialog;ayahActionListen=listen;ayahActionListenId=a.id;' in main_activity_text and 'refreshAyahActionPlaybackUi();' in main_activity_text and 'if(ayahActionDialog==dialog){ayahActionDialog=null;ayahActionListen=null;ayahActionListenId=null;}' in main_activity_text, 'Open Ayah tools must stay synchronized with external play, pause and resume state without leaking stale sheet views'
