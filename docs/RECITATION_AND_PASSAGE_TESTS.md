@@ -2,9 +2,9 @@
 
 ## What changed
 
-* On Android 13 and later, **Soft voice boost** can relearn a quieter room
-  during the same listening session. The 16 kHz filter processes one 20 ms
-  frame at a time. It keeps the existing gain ceiling and peak limiter.
+* On compatible Android 13 and later devices, the microphone automatically
+  adapts to a quieter room during a session. The 16 kHz filter processes one
+  20 ms frame at a time. It keeps the existing gain ceiling and peak limiter.
 * Reader movement uses progress across short callbacks. Fast reading can
   reveal more of the next ayah. A pause or manual scroll resets the pace.
   The preview uses the original Arabic above the translation. Only a
@@ -84,10 +84,14 @@ inferred from those words alone.
 
 ## Phone checks
 
-1. On a compatible phone, compare **Soft voice boost** on and off. Try a
-   low voice after a loud phrase and a short pause. Repeat with a fan.
-   Check that the displayed words follow the actual speech and the stop
-   control ends capture. Confirm fallback on a provider without audio input.
+1. Tap the microphone once on Search. Handle the Android permission request
+   if needed. On a phone with local recognition, speech should start without
+   a settings prompt. Open a Surah with the mic running and read aloud.
+   Try a low voice after a loud phrase and a pause. Repeat with a fan.
+   Check the recognized words and tap the same mic to end capture. Repeat
+   with a service that rejects external audio to check automatic fallback.
+   On a fresh install without offline speech, choose **Keep offline** if
+   offered. Check that the phone service stays off, including on the next tap.
 2. Open 2:282 with a translation, read the final lines and continue into
    2:283. Check that both the active word and the opening of 2:283 stay
    above the microphone. Repeat with a larger font and a narrower viewport.

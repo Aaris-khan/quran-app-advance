@@ -2,7 +2,9 @@
 
 The comparison starts at `1a84b07f` (PR #237). All runs use the original local source packs. No scripture, translation, recording or speech model was added to the app.
 
-## Using the microphone
+## Using the microphone in the comparison builds
+
+For current builds, see [One microphone for reading and searching](../README.md#one-microphone-for-reading-and-searching). The steps below refer to the original experiment.
 
 Long-press the microphone to switch between **Search Quran & Hadith** and **Follow Arabic recitation**. Open the reading page first for follow mode. **Soft voice boost** is opt-in on Android 13 and later. A provider must accept external PCM. If it rejects the pipe, the app returns to the standard microphone. In search, choose **Voice search language → Automatic when supported** for mixed speech on Android 14 and later. Actual switching depends on the provider and its installed language models.
 
