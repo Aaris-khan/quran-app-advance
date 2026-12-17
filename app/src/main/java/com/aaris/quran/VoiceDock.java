@@ -134,13 +134,12 @@ final class VoiceDock extends LinearLayout {
         micEnabled=enabled;following=follow;this.state=state;
         if (toggle) refreshButton();
         icon.type=enabled?"stop":"mic";refreshInk();icon.setAlpha(1f);icon.invalidate();
-        String purpose=follow?"voice follow":"voice search";
         String summary=stateLabel(state,follow);
         fullDetail=detail==null||detail.trim().isEmpty()?summary:detail.trim();
-        String action=enabled?"Stop microphone":"Start "+purpose;
+        String action=enabled?"Stop microphone":"Choose microphone language";
         button.setContentDescription(action+(Build.VERSION.SDK_INT<30?". "+summary:"")+". Hold for voice settings");
         if(Build.VERSION.SDK_INT>=30)button.setStateDescription(summary);
-        button.setTooltipText(enabled?"Stop microphone":"Start "+purpose+" · Hold for settings");
+        button.setTooltipText(enabled?action:action+" · Hold for settings");
         button.setSelected(enabled);
         boolean notice=enabled||state==PersistentVoiceController.State.UNAVAILABLE;
         statusPanel.setVisibility(notice?View.VISIBLE:View.GONE);

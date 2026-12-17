@@ -84,16 +84,20 @@ inferred from those words alone.
 
 ## Phone checks
 
-1. Tap the microphone once on Search. Handle the Android permission request
-   if needed. On a phone with local recognition, speech should start without
-   a settings prompt. Open a Surah with the mic running and read aloud.
+1. Tap the microphone on Search. Dismiss the language list and verify
+   the microphone stays off. Reopen the list and select Hindi or Urdu.
+   Handle the Android permission request if needed. Confirm the selected
+   language starts immediately with a supported local model. Stop, reopen
+   the list and tap the checked language to start again. Open a Surah with
+   the mic running and read aloud.
    Try a low voice after a loud phrase and a pause. Repeat with a fan.
    Check the recognized words and tap the same mic to end capture. Repeat
    with a service that rejects external audio to check automatic fallback.
    On a fresh install without offline speech, choose **Keep offline** if
    offered. Check that the phone service stays off, including on the next tap.
-2. Open 2:282 with a translation, read the final lines and continue into
-   2:283. Check that both the active word and the opening of 2:283 stay
+2. Open 2:282 with a translation. Tap the mic and choose Arabic. Read the
+   final lines and continue into 2:283. Check that both the active word and
+   the opening of 2:283 stay
    above the microphone. Repeat with a larger font and a narrower viewport.
 3. Speed up, pause, scroll manually and resume. Watch for a jump on the
    first word after a long translation. At the end of 114 there is no
