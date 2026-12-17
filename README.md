@@ -79,14 +79,19 @@ Try `आयतुल कुर्सी` for 2:255, `surah 112` for a chapter sh
 
 ## One microphone for reading and searching
 
-Tap the mic once to listen. Tap the same button to stop. Android may ask for
-microphone permission the first time. Listening pauses when you leave the app.
-Aaris saves no audio recordings.
+Tap the mic and choose a language to start listening. You can tap the checked
+language again or go back to cancel. Tap the same mic to stop. Android may ask
+for microphone permission on first use. Listening pauses when you leave the
+app. Aaris saves no audio recordings.
 
-- On Search, say a passage, a topic or a reference.
-- In an open Surah or Hadith, read the Arabic. As you approach the end of an
-  ayah, **Next** shows the beginning of the following ayah above a long
-  translation. The preview adapts to the screen, font and reading speed.
+- On Search, choose **Hindi**, **Urdu**, **Arabic**, **English** or
+  **Automatic**. Your last search choice is checked the next time.
+- In a Surah or Hadith, choose **Arabic** to follow the original text.
+  Choosing Hindi, Urdu or English opens voice search in that language.
+  Arabic reading leaves your search preference in place.
+- As you approach the end of an ayah, **Next** shows the beginning of the
+  following ayah above a long translation. The preview adapts to the screen,
+  font and reading speed.
   It never marks a word as read. Drag the page to take control of scrolling.
 - To change the search language or speech privacy, hold the same microphone.
   Opening these settings with the mic off leaves it off.
@@ -108,8 +113,8 @@ For repeatable checks, see [recitation and passage tests](docs/RECITATION_AND_PA
 
 ## Spoken search
 
-Open Search and tap the mic. If the mic is already listening, opening Search
-starts a new query. Try any of these typed or spoken queries.
+Open Search, tap the mic and choose a language. Opening Search with the mic
+already running starts a new query. Try any of these typed or spoken queries.
 
 | Query | Preview |
 | --- | --- |
@@ -142,7 +147,7 @@ five seconds. A number split across callbacks can still continue the same lookup
 For two single digits, use a colon or say the Surah and ayah labels to distinguish
 the reference from the beginning of a spaced Hadith number.
 
-Search asks for automatic language detection on Android 14 and later.
+Choosing **Automatic** requests language detection on Android 14 and later.
 Switching languages depends on the speech service and installed models.
 On Android 13, automatic search can use an available Hindi, Urdu or English
 model when the offline service reports no Arabic model. Reading always uses
@@ -194,7 +199,7 @@ reader can highlight the second word immediately. It waits for more words
 if that pair occurs twice in the open passage. A short repaired pair alone
 cannot switch to a different ayah or narration.
 
-In the Arabic reader, start the microphone and read 1:3, repeat `الحمد لله`
+In the reader, tap the mic, select Arabic and read 1:3, repeat `الحمد لله`
 from 1:2 and continue forward. A distinctive partial can move the highlight
 back immediately. Longer, unique Arabic phrases can also locate another page.
 When the same words occur in several places, the reader favors the current

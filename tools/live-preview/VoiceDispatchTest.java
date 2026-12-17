@@ -104,11 +104,11 @@ public final class VoiceDispatchTest {
             android.media.AudioManager audio=activity.getSystemService(android.media.AudioManager.class);
             audio.setMicrophoneMute(true);
             try {
-                invoke(activity,"voiceSearch");pump(0);
+                VoiceTap.start(activity);pump(0);
                 assertEquals(PersistentVoiceController.State.UNAVAILABLE,field(activity,"voiceState"));
                 assertTrue(((String)field(activity,"voiceDetail")).contains("muted"));
             } finally {audio.setMicrophoneMute(false);}
-            invoke(activity,"voiceSearch");readyProvider();
+            VoiceTap.start(activity);readyProvider();
             assertTrue(((PersistentVoiceController)field(activity,"voiceController")).isEnabled());
         }
     }
@@ -490,7 +490,7 @@ public final class VoiceDispatchTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
             ShadowSpeechRecognizer provider=Shadows.shadowOf(engine);
             EditText query=(EditText)field(activity,"searchField");
@@ -526,7 +526,7 @@ public final class VoiceDispatchTest {
     @Test public void splitSpokenHadithAndNextQuranReferenceKeepTheirOwnSourceAndText() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
             ShadowSpeechRecognizer provider=Shadows.shadowOf(engine);
             EditText query=(EditText)field(activity,"searchField");
@@ -558,7 +558,7 @@ public final class VoiceDispatchTest {
             invoke(activity,"searchScreen");
             VoiceDock dock=(VoiceDock)field(activity,"voiceDock");
             assertEquals(View.GONE,dock.getChildAt(0).getVisibility());
-            assertTrue(dock.getChildAt(1).performClick());readyProvider();
+            VoiceTap.start(activity);readyProvider();
             assertTrue(dock.getChildAt(0).getContentDescription().toString().contains("Automatic"));
             Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
                 .triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED);pump(300);readyProvider();
@@ -574,7 +574,7 @@ public final class VoiceDispatchTest {
     @Test public void permissionLossFlushesVisibleSearchTextBeforeDispatch() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             provider.triggerOnPartialResults(speech("2:255"));pump(0);
             assertEquals("2:255",((EditText)field(activity,"searchField")).getText().toString());
@@ -590,7 +590,7 @@ public final class VoiceDispatchTest {
     @Test public void clearIsImmediatelyUsableDuringTheFirstProvisionalPhrase() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             View clear=findDescription((View)field(activity,"root"),"Clear search");assertNotNull(clear);
             assertEquals("Empty input gives the editor the full width",View.GONE,clear.getVisibility());
             Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnPartialResults(speech("2:255"));pump(0);
@@ -607,7 +607,7 @@ public final class VoiceDispatchTest {
         app.getSharedPreferences("voice_session",0).edit().putString("language","hi-IN").putBoolean("auto_language",true).commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");pump(0);
+            invoke(activity,"searchScreen");VoiceTap.start(activity);pump(0);
             SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
             ShadowSpeechRecognizer provider=Shadows.shadowOf(engine);
             provider.triggerSupportResult(new RecognitionSupport.Builder()
@@ -633,7 +633,7 @@ public final class VoiceDispatchTest {
         try(WorkerBlock preparation=new WorkerBlock(app.searchIndexWorker,120);
                 ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             for(String[] phrase:new String[][]{{"الحمد لله رب العالمين","Q:1:2"},{"اهدنا الصراط المستقيم","Q:1:6"}}){
@@ -727,7 +727,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             invoke(activity,"open",new Class<?>[]{int.class,int.class},1,2);pump(30);
-            invoke(activity,"voiceSearch");readyProvider();
+            VoiceTap.start(activity);readyProvider();
             String source=app.content.ayah("Q:1:2").arabic;
             QuranText verse=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get("Q:1:2");
             String primary="الحمد لله رب العلمين",alternative="الحمد لله رب العالمين";
@@ -772,7 +772,7 @@ public final class VoiceDispatchTest {
             WorkerBlock blocked=new WorkerBlock(app.quranSearchWorker)) {
             host.create().start().resume().visible();pump(30);
             MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)
                     field(field(activity,"voiceController"),"listener");
             VoiceTranscript words=new VoiceTranscript();
@@ -798,7 +798,7 @@ public final class VoiceDispatchTest {
     @Test public void speechBurstKeepsOneSearchAndDeliversNewestFinalWithoutCancelChurn() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController voice=(PersistentVoiceController)field(activity,"voiceController");
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(voice,"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
@@ -832,7 +832,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class);
             WorkerBlock blocked=new WorkerBlock(app.searchDetailsWorker)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"voiceSearch");readyProvider();
+            VoiceTap.start(activity);readyProvider();
             // The user can open a passage while the persistent microphone remains in search mode.
             set(activity,"voiceFollowMode",false);
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
@@ -863,7 +863,7 @@ public final class VoiceDispatchTest {
     @Test public void manualBackClearsPendingSpeechWithoutTurningTheMicrophoneOff() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController voice=(PersistentVoiceController)field(activity,"voiceController");
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(voice,"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
@@ -881,7 +881,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class);
             WorkerBlock blocked=new WorkerBlock(app.searchDetailsWorker)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             try{
@@ -905,7 +905,7 @@ public final class VoiceDispatchTest {
     @Test public void correctedPartialRestoresCompletedResultsAndShareWithoutAnotherLookup() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             VoiceTranscript words=new VoiceTranscript();
@@ -959,7 +959,7 @@ public final class VoiceDispatchTest {
     @Test public void rotationKeepsTheNewestHeardQueryBeforeItsDispatchTimer() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             VoiceTranscript words=new VoiceTranscript();
@@ -980,7 +980,7 @@ public final class VoiceDispatchTest {
     @Test public void foregroundReturnRetrievesTheNewestHeardQueryWithoutNewSpeech() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             VoiceTranscript words=new VoiceTranscript();
@@ -1020,7 +1020,7 @@ public final class VoiceDispatchTest {
             await(()->!((List<?>)field(restored,"hadithHits")).isEmpty(),60);
             CheckBox restoredSelection=(CheckBox)findText(restored.getWindow().getDecorView(),"Select for PDF");
             assertNotNull(restoredSelection);assertTrue(restoredSelection.isChecked());
-            invoke(restored,"voiceSearch");readyProvider();
+            VoiceTap.start(restored);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(restored,"voiceController"),"listener");
             listener.onTranscript(new VoiceTranscript().accept(1,Collections.singletonList("Bukhari 2"),false,0));pump(0);
             assertEquals("The spoken correction is still waiting for dispatch","Bukhari 1",field(restored,"hadithQuery"));
@@ -1085,7 +1085,7 @@ public final class VoiceDispatchTest {
                 Collections.singleton(currentId),field(activity,"selectedHadith"));
             refreshed.performClick();assertTrue(((Set<?>)field(activity,"selectedHadith")).isEmpty());
 
-            invoke(activity,"voiceSearch");readyProvider();
+            VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             VoiceTranscript words=new VoiceTranscript();
@@ -1116,7 +1116,7 @@ public final class VoiceDispatchTest {
         String source=expected.arabic;
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
-            invoke(activity,"searchScreen");invoke(activity,"voiceSearch");readyProvider();
+            invoke(activity,"searchScreen");VoiceTap.start(activity);readyProvider();
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             VoiceTranscript words=new VoiceTranscript();
@@ -1149,7 +1149,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             invoke(activity,"open",new Class<?>[]{int.class,int.class},103,1);pump(30);
-            invoke(activity,"voiceSearch");readyProvider();
+            VoiceTap.start(activity);readyProvider();
             ShadowSpeechRecognizer provider=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             provider.triggerOnPartialResults(speech(phrase));pump(60);
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
@@ -1168,7 +1168,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             invoke(activity,"open",new Class<?>[]{int.class,int.class},92,15);pump(30);
-            invoke(activity,"voiceSearch");readyProvider();assertTrue((Boolean)field(activity,"voiceFollowMode"));
+            VoiceTap.start(activity);readyProvider();assertTrue((Boolean)field(activity,"voiceFollowMode"));
             PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(field(activity,"voiceController"),"listener");
             VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
             Ayah preceding=app.content.ayah("Q:92:15"),following=app.content.ayah("Q:92:16");

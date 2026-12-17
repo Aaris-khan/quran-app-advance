@@ -71,7 +71,7 @@ public final class MainActivity extends Activity {
     private int voiceInsetRight,voiceInsetBottom;
     private final Runnable voiceDockPosition=this::positionVoiceDock;
     private EditText searchField;
-    private AlertDialog speechConsent;
+    private AlertDialog speechConsent,voiceLanguagePicker;
     private List<String> voiceHypotheses=Collections.emptyList();
     private VoiceTranscript.Update queuedFollowUpdate;
     private boolean voiceLookupRunning,automaticVoiceNavigation;
@@ -426,7 +426,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){pausedVoiceAnchorId=visibleVoiceResumeAnchor();resumed=false;if(voiceController!=null)voiceController.setForeground(false);cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();}
     @Override protected void onStop(){if(learning!=null&&readingPosition!=null)learning.setReadingPosition(readingPosition.anchorId,readingPosition.encode());super.onStop();}
-    @Override protected void onDestroy(){if(speechConsent!=null)speechConsent.dismiss();if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null)app.removeRecitationListener(recitationListener);if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null)app.removeHadithListener(hadithListener);if(app!=null)app.removeOperationListener(operationListener);if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
+    @Override protected void onDestroy(){dismissVoiceLanguagePicker();if(speechConsent!=null)speechConsent.dismiss();if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null)app.removeRecitationListener(recitationListener);if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null)app.removeHadithListener(hadithListener);if(app!=null)app.removeOperationListener(operationListener);if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
     private boolean openRecitationIntent(Intent intent){
         if(intent==null||content==null||!intent.getBooleanExtra(RecitationService.OPEN_READER,false))return false;
         int surah=intent.getIntExtra(RecitationService.OPEN_SURAH,app==null?1:app.recitationSurah);
@@ -1114,10 +1114,8 @@ public final class MainActivity extends Activity {
             FrameLayout dialogLayer=new FrameLayout(MainActivity.this);dialogLayer.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             screen.setLayoutDirection(getResources().getConfiguration().getLayoutDirection());
             dialogLayer.addView(screen,new FrameLayout.LayoutParams(-1,-1));
-            VoiceDock dock=new VoiceDock(MainActivity.this,()->{
-                if(!voiceEnabled()&&voiceHadithRecord==null){dialog.dismiss();voiceFollowMode=false;beginVoiceSetup();}
-                else voiceSearch();
-            },MainActivity.this::voiceOptions);hadithVoiceDock=dock;
+            VoiceDock dock=new VoiceDock(MainActivity.this,MainActivity.this::voiceSearch,MainActivity.this::voiceOptions);
+            hadithVoiceDock=dock;
             dock.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->positionHadithVoiceDock());
             FrameLayout.LayoutParams dockSize=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.BOTTOM);
             dockSize.setMarginEnd(dp(MainActivity.this,16));dockSize.bottomMargin=dp(MainActivity.this,80);dialogLayer.addView(dock,dockSize);
@@ -3287,8 +3285,7 @@ public final class MainActivity extends Activity {
     private void voiceSearch(){
         if(voiceController==null||pendingVoiceStart)return;
         if(voiceEnabled()){stopVoice();return;}
-        voiceFollowMode=voiceReaderVisible();
-        beginVoiceSetup();
+        chooseVoiceLanguage(true);
     }
     // Never arm capture on navigation. Only an already-live session can
     // change purpose. A page rebuild or automatic ayah advance keeps the
@@ -3323,7 +3320,7 @@ public final class MainActivity extends Activity {
     // Only a long press opens preferences. Merely changing a preference
     // cannot start an idle microphone.
     private void voiceOptions(){
-        if(pendingVoiceStart||speechConsent!=null)return;
+        if(pendingVoiceStart||speechConsent!=null||voiceLanguagePicker!=null)return;
         LinearLayout header=column(this);pad(header,24,18);
         header.addView(text(this,"Voice settings",20,INK));
         TextView detail=text(this,voiceDetail,14,MUTED);detail.setPadding(0,dp(this,8),0,0);
@@ -3335,25 +3332,69 @@ public final class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this).setCustomTitle(header)
             .setItems(new String[]{"Search language","Speech privacy"},(dialog,index)->{
-                if(index==0)chooseVoiceLanguage();else chooseVoiceProvider();
+                if(index==0)chooseVoiceLanguage(false);else chooseVoiceProvider();
             }).show();
     }
-    private void chooseVoiceLanguage(){
+    private enum MicLanguage {
+        AUTO("Automatic","ar"), ARABIC("Arabic · العربية","ar"),
+        HINDI("Hindi · हिन्दी","hi-IN"), URDU("Urdu · اردو","ur-PK"), ENGLISH("English","en-IN");
+        final String label,tag;
+        MicLanguage(String label,String tag){this.label=label;this.tag=tag;}
+    }
+    private void dismissVoiceLanguagePicker(){
+        AlertDialog picker=voiceLanguagePicker;
+        voiceLanguagePicker=null;
+        if(picker!=null)picker.dismiss();
+    }
+    private void chooseVoiceLanguage(boolean start){
+        if(!resumed||isFinishing()||isDestroyed()||pendingVoiceStart||speechConsent!=null||voiceLanguagePicker!=null)return;
         SharedPreferences settings=getSharedPreferences("voice_session",0);
-        String[] labels={"Automatic","Arabic · العربية","Hindi · हिन्दी","Urdu · اردو","English"};
-        String[] tags={"ar","ar","hi-IN","ur-PK","en-IN"};
-        int selected=automaticSearch(settings)?0:Arrays.asList(tags).lastIndexOf(searchVoiceLanguage(settings));
-        new AlertDialog.Builder(this).setTitle("Search language")
-            .setSingleChoiceItems(labels,selected,(dialog,index)->{
-                dialog.dismiss();
-                if(index==selected)return;
-                settings.edit().putString("language",tags[index]).putBoolean("auto_language",index==0).apply();
-                if(voiceEnabled()&&!voiceFollowMode){
+        Dialog hadithPage=hadithVoiceDock==null?null:activeDialog;
+        boolean reader=start&&(hadithPage!=null?voiceHadithRecord!=null:voiceReaderVisible());
+        // Only Arabic can follow source words. A reader's Arabic choice must
+        // leave the user's preferred search language intact.
+        MicLanguage[] choices=reader
+            ?new MicLanguage[]{MicLanguage.ARABIC,MicLanguage.HINDI,MicLanguage.URDU,MicLanguage.ENGLISH}
+            :MicLanguage.values();
+        String[] labels=new String[choices.length];
+        int checked=0;
+        for(int i=0;i<choices.length;i++){
+            labels[i]=choices[i].label;
+            if(!reader&&!automaticSearch(settings)&&choices[i]!=MicLanguage.AUTO
+                    &&choices[i].tag.equals(searchVoiceLanguage(settings)))checked=i;
+        }
+        final int previous=checked;
+        voiceLanguagePicker=new AlertDialog.Builder(this)
+            .setTitle(reader?"Read in Arabic or search by voice":start?"Choose language":"Search language")
+            .setSingleChoiceItems(labels,checked,(dialog,index)->{
+                // Only a live choice owns the pending start. Back, playback,
+                // rotation and duplicate taps must never arm a new recording.
+                if(dialog!=voiceLanguagePicker||!voiceLanguagePicker.isShowing())return;
+                dismissVoiceLanguagePicker();
+                if(!resumed||isFinishing()||isDestroyed()||pendingVoiceStart)return;
+                if(start&&(voiceEnabled()||hadithPage!=null&&hadithPage!=activeDialog))return;
+                MicLanguage language=choices[index];
+                boolean follow=reader&&language==MicLanguage.ARABIC;
+                if(!follow&&(reader||index!=previous)){
+                    settings.edit().putString("language",language.tag)
+                        .putBoolean("auto_language",language==MicLanguage.AUTO).apply();
+                }
+                if(start){
+                    if(!follow&&hadithPage!=null){
+                        // Detach this page before dismissal so its delayed
+                        // listener cannot clear the new search's first words.
+                        activeDialog=null;disposeHadithVoice();hadithPage.dismiss();refreshVoiceUi();
+                    }
+                    voiceFollowMode=follow;
+                    beginVoiceSetup();
+                }else if(index!=previous&&voiceEnabled()&&!voiceFollowMode){
                     voiceController.startNewPhrase();
                     resumePendingSearch();
                     beginVoiceSetup();
                 }
-            }).show();
+            })
+            .setOnDismissListener(dialog->{if(dialog==voiceLanguagePicker)voiceLanguagePicker=null;})
+            .show();
     }
     private void chooseVoiceProvider(){
         SharedPreferences settings=getSharedPreferences("voice_session",0);
@@ -3482,6 +3523,7 @@ public final class MainActivity extends Activity {
     }
     private void stopVoice(){stopVoice(true);}
     private void stopVoice(boolean refreshSearch){
+        dismissVoiceLanguagePicker();
         pendingVoiceStart=false;voiceResumeIntent=null;cancelVoiceFollow();
         if(voiceController!=null)voiceController.stop();
         refreshVoiceUi();if(refreshSearch&&searching&&activeSearchRefresh!=null)activeSearchRefresh.run();

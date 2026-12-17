@@ -104,7 +104,7 @@ public final class VoiceLifecycleTest {
         return ((VoiceDock)field(activity,"voiceDock")).getChildAt(1);
     }
 
-    @Test public void oneTapSearchAndReaderDoNotNeedAnySavedChoices() throws Exception {
+    @Test public void languageTapStartsSearchAndReadingWithoutASecondConfirmation() throws Exception {
         android.content.SharedPreferences settings=app.getSharedPreferences("voice_session",0);
         settings.edit().clear().commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
@@ -112,11 +112,17 @@ public final class VoiceLifecycleTest {
             MainActivity activity=host.get();
             invoke(activity,"searchScreen");pump(30);
             View button=mic(activity);
-            assertTrue(button.performClick());pump(0);
+            AlertDialog search=VoiceTap.open(button);pump(0);
+            assertEquals(5,search.getListView().getCount());
+            assertEquals(0,search.getListView().getCheckedItemPosition());
+            assertFalse(voice(activity).isEnabled());
+            assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertTrue(button.performClick());assertSame(search,ShadowAlertDialog.getLatestAlertDialog());
+            VoiceTap.choose(search,0);pump(0);
             assertTrue(voice(activity).isEnabled());
             assertTrue(voice(activity).isOnDevice());
             assertFalse(voice(activity).usingSoftVoice());
-            assertNull("No configuration or provider choice on the normal path",ShadowAlertDialog.getLatestAlertDialog());
+            assertSame("No additional setup on the normal path",search,ShadowAlertDialog.getLatestAlertDialog());
             readyProvider("ar","hi-IN");
             Intent query=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).getLastRecognizerIntent();
             assertTrue(query.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE));
@@ -128,15 +134,83 @@ public final class VoiceLifecycleTest {
             assertFalse(settings.contains("language"));
             settings.edit().putBoolean("soft_voice",false).commit(); // old unchecked first-use box
             invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pump(30);
-            assertSame(button,mic(activity));assertTrue(button.performClick());pump(0);
+            assertSame(button,mic(activity));
+            AlertDialog reader=VoiceTap.open(button);
+            assertEquals(4,reader.getListView().getCount());
+            assertTrue(reader.getListView().getItemAtPosition(0).toString().contains("العربية"));
+            assertFalse(voice(activity).isEnabled());VoiceTap.choose(reader,0);pump(0);
             assertTrue((Boolean)field(activity,"voiceFollowMode"));
             readyProvider("ar-SA","hi-IN");
             Intent follow=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).getLastRecognizerIntent();
             assertEquals("ar-SA",follow.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
             assertFalse(follow.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION));
             assertTrue(follow.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE));
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            assertSame(reader,ShadowAlertDialog.getLatestAlertDialog());
             assertTrue(button.performClick());assertFalse(voice(activity).isEnabled());
+            assertFalse(reader.isShowing());assertSame(reader,ShadowAlertDialog.getLatestAlertDialog());
+        }
+    }
+
+    @Test public void explicitLanguagesReachTheRecognizerIncludingARepeatedChoice() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(40);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");pump(30);
+            int previous=1;
+            String[] labels={"Automatic","العربية","हिन्दी","اردو","English"};
+            String[] models={"ar-SA","ar-SA","hi-IN","ur-IN","en-GB"};
+            for(int index:new int[]{2,2,3,4,1,0}){
+                AlertDialog picker=VoiceTap.open(mic(activity));pump(0);
+                assertFalse(voice(activity).isEnabled());
+                assertEquals(previous,picker.getListView().getCheckedItemPosition());
+                assertTrue(picker.getListView().getItemAtPosition(index).toString().contains(labels[index]));
+                VoiceTap.choose(picker,index);pump(0);
+                assertTrue(voice(activity).isEnabled());
+                readyProvider("ar-SA","hi-IN","ur-IN","en-GB");
+                Intent request=Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).getLastRecognizerIntent();
+                assertEquals(models[index],request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+                assertEquals(index==0,request.getBooleanExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION,false));
+                assertEquals(index==0,request.hasExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH));
+                assertSame(picker,ShadowAlertDialog.getLatestAlertDialog());
+                assertTrue(mic(activity).performClick());pump(20);
+                assertFalse(voice(activity).isEnabled());assertFalse(picker.isShowing());
+                previous=index;
+            }
+        }
+    }
+
+    @Test public void cancelPlaybackAndRotationCannotStartCaptureFromAnOldList() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(40);
+            MainActivity activity=host.get();
+            AlertDialog cancelled=VoiceTap.open(mic(activity));cancelled.cancel();pump(0);
+            assertFalse(voice(activity).isEnabled());assertFalse((Boolean)field(activity,"searching"));
+            AlertDialog next=VoiceTap.open(mic(activity));
+            cancelled.getListView().performItemClick(null,2,2);pump(0);
+            assertTrue(next.isShowing());assertFalse(voice(activity).isEnabled());
+            invoke(activity,"prepareForExplicitRecitationPlayback");pump(0);
+            assertFalse(next.isShowing());next.getListView().performItemClick(null,3,3);
+            assertFalse(voice(activity).isEnabled());
+            AlertDialog old=VoiceTap.open(mic(activity));host.recreate();pump(60);
+            assertFalse(old.isShowing());old.getListView().performItemClick(null,2,2);pump(0);
+            assertFalse(voice(host.get()).isEnabled());assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertEquals("ar",app.getSharedPreferences("voice_session",0).getString("language",""));
+        }
+    }
+
+    @Test public void nonArabicFromASurahSearchesInThatLanguageAndReadingKeepsThePreference() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(40);MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},2,282);pump(30);
+            AlertDialog picker=VoiceTap.open(mic(activity));
+            assertTrue(picker.getListView().getItemAtPosition(2).toString().contains("اردو"));
+            VoiceTap.choose(picker,2);pump(0);readyProvider("ar","ur-PK");
+            assertTrue((Boolean)field(activity,"searching"));assertFalse((Boolean)field(activity,"voiceFollowMode"));
+            assertEquals("ur-PK",voice(activity).activeLanguage());
+            mic(activity).performClick();pump(10);
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},2,282);pump(30);
+            VoiceTap.start(activity);pump(0);readyProvider("ar","ur-PK");
+            assertTrue((Boolean)field(activity,"voiceFollowMode"));assertEquals("ar",voice(activity).activeLanguage());
+            assertEquals("ur-PK",app.getSharedPreferences("voice_session",0).getString("language",""));
         }
     }
 
@@ -152,21 +226,21 @@ public final class VoiceLifecycleTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(80);MainActivity activity=host.get();
             invoke(activity,"searchScreen");pump(30);
-            mic(activity).performClick();pump(0);
+            VoiceTap.start(activity);pump(0);
             assertFalse(voice(activity).isEnabled());assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             AlertDialog consent=ShadowAlertDialog.getLatestAlertDialog();assertTrue(consent.isShowing());
             consent.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();pump(50);
             assertEquals(1,settings.getInt("provider_policy",0));assertFalse(voice(activity).isEnabled());
-            mic(activity).performClick();pump(20);
+            AlertDialog offline=VoiceTap.start(activity);pump(20);
             assertFalse(voice(activity).isEnabled());assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
-            assertFalse(consent.isShowing());assertSame(consent,ShadowAlertDialog.getLatestAlertDialog());
-            settings.edit().clear().commit();mic(activity).performClick();pump(20);
+            assertFalse(consent.isShowing());assertSame(offline,ShadowAlertDialog.getLatestAlertDialog());
+            settings.edit().clear().commit();VoiceTap.start(activity);pump(20);
             AlertDialog next=ShadowAlertDialog.getLatestAlertDialog();assertNotSame(consent,next);
             next.getButton(AlertDialog.BUTTON_POSITIVE).performClick();pump(20);
             assertTrue(voice(activity).isEnabled());assertFalse(voice(activity).isOnDevice());
             assertEquals(2,settings.getInt("provider_policy",0));assertNotNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
-            mic(activity).performClick();mic(activity).performClick();pump(10);
-            assertTrue(voice(activity).isEnabled());assertSame(next,ShadowAlertDialog.getLatestAlertDialog());
+            mic(activity).performClick();AlertDialog allowed=VoiceTap.start(activity);pump(10);
+            assertTrue(voice(activity).isEnabled());assertSame(allowed,ShadowAlertDialog.getLatestAlertDialog());
         }
     }
 
@@ -181,7 +255,7 @@ public final class VoiceLifecycleTest {
             AlertDialog language=ShadowAlertDialog.getLatestAlertDialog();
             language.getListView().performItemClick(null,2,2);pump(10);
             assertFalse(voice(activity).isEnabled());assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
-            mic(activity).performClick();pump(0);readyProvider("ar","hi-IN");
+            VoiceTap.start(activity);pump(0);readyProvider("ar","hi-IN");
             assertEquals("hi-IN",voice(activity).activeLanguage());assertFalse(voice(activity).automaticLanguageRequested());
         }
     }
@@ -190,7 +264,7 @@ public final class VoiceLifecycleTest {
         app.getSharedPreferences("voice_session",0).edit().putBoolean("auto_language",true).commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);
-            MainActivity activity=host.get();invoke(activity,"searchScreen");invoke(activity,"voiceSearch");pump(0);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");VoiceTap.start(activity);pump(0);
             readyProvider("hi-IN","ur-PK");awaitVoiceWorker(activity);
             assertEquals("hi-IN",voice(activity).activeLanguage());
             invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pump(350);
@@ -263,9 +337,11 @@ public final class VoiceLifecycleTest {
             host.create().start().resume().visible();pump(30);
             invoke(host.get(),"searchScreen");pump(30);
             Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO);
-            assertTrue(mic(host.get()).performClick());pump(0);
+            AlertDialog picker=VoiceTap.open(mic(host.get()));pump(0);
+            assertNull(Shadows.shadowOf(host.get()).getLastRequestedPermission());
+            VoiceTap.choose(picker,2);pump(0);
             assertNotNull(Shadows.shadowOf(host.get()).getLastRequestedPermission());
-            assertFalse(voice(host.get()).isEnabled());assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            assertFalse(voice(host.get()).isEnabled());assertFalse(picker.isShowing());
             host.recreate();pump(30);
             MainActivity current=host.get();
             assertFalse(voice(current).isEnabled());assertTrue((Boolean)field(current,"pendingVoiceStart"));
@@ -273,7 +349,8 @@ public final class VoiceLifecycleTest {
             Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
             permissionResult(current,android.content.pm.PackageManager.PERMISSION_GRANTED);pump(0);
             assertTrue(voice(current).isEnabled());assertFalse((Boolean)field(current,"pendingVoiceStart"));
-            assertTrue((Boolean)field(current,"searching"));readyProvider();
+            assertTrue((Boolean)field(current,"searching"));readyProvider("hi-IN","ar");
+            assertEquals("hi-IN",voice(current).activeLanguage());
         }
     }
 
@@ -362,7 +439,7 @@ public final class VoiceLifecycleTest {
             .putBoolean("auto_language",true).commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);
-            MainActivity activity=host.get();invoke(activity,"searchScreen");invoke(activity,"voiceSearch");pump(0);
+            MainActivity activity=host.get();invoke(activity,"searchScreen");VoiceTap.start(activity);pump(0);
             PersistentVoiceController controller=voice(activity);assertTrue(controller.isEnabled());
             readyProvider("ar","hi-IN");awaitVoiceWorker(activity);
             SpeechRecognizer autoSearch=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
@@ -512,7 +589,7 @@ public final class VoiceLifecycleTest {
             host.create().start().resume().visible();pump(40);
             MainActivity activity=host.get();invoke(activity,"searchScreen");pump(30);
             VoiceDock main=(VoiceDock)field(activity,"voiceDock");
-            assertTrue(mic(activity).performClick());pump(0);readyProvider("hi-IN","ar");
+            VoiceTap.start(activity);pump(0);readyProvider("hi-IN","ar");
             assertEquals("hi-IN",voice(activity).activeLanguage());
             RecognitionListener search=recognitionListener(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
             invoke(activity,"hadithRecord",new Class<?>[]{String.class},record.id);
@@ -531,6 +608,31 @@ public final class VoiceLifecycleTest {
             assertFalse((Boolean)field(activity,"voiceFollowMode"));assertTrue(main.isShown());
             assertNull(field(activity,"hadithVoiceDock"));
             assertTrue(mic(activity).performClick());assertFalse(voice(activity).isEnabled());
+        }
+    }
+
+    @Test public void hadithLanguageListLeavesPageOnCancelAndOpensSearchOnlyAfterChoice() throws Exception {
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        while(app.hadithLoading&&System.nanoTime()<until){pump(30);Thread.sleep(10);}
+        assertNotNull(app.hadithLoadError,app.hadith);
+        HadithStore.Record record=app.hadith.searchPage("bukhari 1",8,0).hits.get(0).record;
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(40);MainActivity activity=host.get();
+            invoke(activity,"hadithRecord",new Class<?>[]{String.class},record.id);
+            until=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+            while(field(activity,"voiceHadithRecord")==null&&System.nanoTime()<until){pump(15);Thread.sleep(8);}
+            assertNotNull(field(activity,"voiceHadithRecord"));pump(30);
+            View button=((VoiceDock)field(activity,"hadithVoiceDock")).getChildAt(1);
+            VoiceTap.open(button).cancel();pump(30);
+            assertTrue(button.isShown());assertFalse(voice(activity).isEnabled());
+            AlertDialog languages=VoiceTap.open(button);
+            assertTrue(languages.getListView().getItemAtPosition(1).toString().contains("हिन्दी"));
+            VoiceTap.choose(languages,1);pump(30);readyProvider("ar","hi-IN");
+            assertTrue((Boolean)field(activity,"searching"));assertTrue(mic(activity).isShown());
+            assertNull(field(activity,"activeDialog"));assertNull(field(activity,"hadithVoiceDock"));
+            assertEquals("hi-IN",voice(activity).activeLanguage());
+            Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnPartialResults(recognizedWords("सूरह बकरह"));
+            pump(0);assertEquals("सूरह बकरह",field(activity,"voiceHeardText"));
         }
     }
 
@@ -596,7 +698,7 @@ public final class VoiceLifecycleTest {
             VoiceDock dock=(VoiceDock)field(activity,"hadithVoiceDock");
             assertEquals(View.GONE,((VoiceDock)field(activity,"voiceDock")).getVisibility());
             assertTrue(dock.getChildAt(1).performClick());assertFalse(voice(activity).isEnabled());
-            assertTrue(dock.getChildAt(1).performClick());
+            VoiceTap.start(activity);
             assertTrue(((AtomicInteger)field(activity,"voiceGeneration")).get()>postedGeneration);
             assertTrue(voice(activity).isEnabled());assertTrue((Boolean)field(activity,"voiceFollowMode"));
             assertSame(sameSource,field(activity,"hadithVoiceText"));assertTrue(sameSource.isAttachedToWindow());
@@ -614,7 +716,7 @@ public final class VoiceLifecycleTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO);
-            invoke(activity,"voiceSearch");assertTrue((Boolean)field(activity,"pendingVoiceStart"));
+            VoiceTap.start(activity);assertTrue((Boolean)field(activity,"pendingVoiceStart"));
             invoke(activity,"stopVoice");assertFalse((Boolean)field(activity,"pendingVoiceStart"));
             ShadowToast.reset();Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
             permissionResult(activity,android.content.pm.PackageManager.PERMISSION_GRANTED);pump(30);
@@ -627,12 +729,12 @@ public final class VoiceLifecycleTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO);
-            invoke(activity,"voiceSearch");assertTrue((Boolean)field(activity,"pendingVoiceStart"));
+            VoiceTap.start(activity);assertTrue((Boolean)field(activity,"pendingVoiceStart"));
             ShadowToast.reset();
             permissionResult(activity,android.content.pm.PackageManager.PERMISSION_DENIED);pump(0);
             assertFalse(voice(activity).isEnabled());assertFalse((Boolean)field(activity,"pendingVoiceStart"));
             assertTrue(ShadowToast.getTextOfLatestToast().contains("permission was not granted"));
-            invoke(activity,"voiceSearch");assertTrue((Boolean)field(activity,"pendingVoiceStart"));Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
+            VoiceTap.start(activity);assertTrue((Boolean)field(activity,"pendingVoiceStart"));Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
             assertEquals("The permission provider reports the new grant",android.content.pm.PackageManager.PERMISSION_GRANTED,activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO));
             permissionResult(activity,android.content.pm.PackageManager.PERMISSION_GRANTED);pump(0);
             assertTrue("A current granted request still enables the microphone",voice(activity).isEnabled());
@@ -651,7 +753,7 @@ public final class VoiceLifecycleTest {
     }
 
     private static void startMicrophone(MainActivity activity)throws Exception{
-        invoke(activity,"voiceSearch");pump(0);assertTrue(voice(activity).isEnabled());readyProvider();awaitVoiceWorker(activity);
+        VoiceTap.start(activity);pump(0);assertTrue(voice(activity).isEnabled());readyProvider();awaitVoiceWorker(activity);
     }
     private static void readyProvider(String... languages){
         SpeechRecognizer recognizer=ShadowSpeechRecognizer.getLatestSpeechRecognizer();assertNotNull(recognizer);

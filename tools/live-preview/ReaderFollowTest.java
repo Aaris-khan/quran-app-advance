@@ -362,7 +362,7 @@ public final class ReaderFollowTest {
     @Test public void nextRequestUsesTheMarkedWordInsideALongAyah() throws Exception {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             MainActivity activity=openFocusReader(host,2,282);
-            invoke(activity,"voiceSearch");pump(30);
+            VoiceTap.start(activity);pump(30);
             SpeechRecognizer recognizer=(SpeechRecognizer)field(voice(activity),"recognizer");
             ShadowSpeechRecognizer provider=Shadows.shadowOf(recognizer);
             provider.triggerSupportResult(new RecognitionSupport.Builder()
@@ -776,7 +776,7 @@ public final class ReaderFollowTest {
         next.create(saved).start().resume().visible();pump(500);return next;
     }
     private static void startMicrophone(MainActivity activity) throws Exception {
-        invoke(activity,"voiceSearch");readyProvider();worker(activity);
+        VoiceTap.start(activity);readyProvider();worker(activity);
         assertTrue(voice(activity).isEnabled());
         assertEquals(PersistentVoiceController.State.LISTENING,voice(activity).state());
     }

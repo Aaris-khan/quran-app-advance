@@ -301,7 +301,7 @@ public final class VoiceSoakTest {
     private void beginReader()throws Exception {
         assertFalse(voice().isEnabled());
         invoke(activity,"open",new Class<?>[]{int.class,int.class},92,15);advance(30);
-        invoke(activity,"voiceSearch");readyCapture();awaitVoiceWorker();
+        VoiceTap.start(activity);readyCapture();awaitVoiceWorker();
         assertTrue(voice().isEnabled());assertTrue((Boolean)field(activity,"voiceFollowMode"));
         assertFalse((Boolean)field(activity,"searching"));
         obsoleteRequest=providerListener(currentRecognizer());
@@ -497,7 +497,7 @@ public final class VoiceSoakTest {
             assertFalse("Neither unmute nor stale speech starts a new session",voice().isEnabled());
             assertEquals("",field(activity,"voiceHeardText"));
             assertFalse(queue().hasPending());
-            invoke(activity,"voiceSearch");readyCapture();
+            VoiceTap.start(activity);readyCapture();
             assertNotSame("Only the explicit microphone tap creates fresh capture",muted,currentRecognizer());
             assertEquals(1,muteMonitorCount());
         } finally {audio.setMicrophoneMute(false);}
