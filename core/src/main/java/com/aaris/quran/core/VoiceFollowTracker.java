@@ -398,6 +398,16 @@ public final class VoiceFollowTracker {
                 if (whole != null && (best == null || compareEvidence(whole, best) < 0)) best = whole;
             }
             Candidate candidate = null;
+            // Letter names belong only to the selected opening. They cannot
+            // prove an exact quotation, complete a source or select a Surah.
+            if (current && ordinal >= 0 && !update.primaryTextTruncated
+                    && (ayah.number == 1 || ayah.surah == 42 && ayah.number == 2)) {
+                int at = OpeningLetters.heardAt(ayah, Arabic.tolerant(primary));
+                if (at >= 0 && at < prepared.keys.length && preferred <= prepared.source.tokens.get(at).end) {
+                    Match letters = new Match(prepared.source, at, at, 1, 0, 1, 1, true, TextMatch.tokens(primary).size());
+                    candidate = new Candidate(ayah.id, ayah.ordinal, letters, false, Collections.emptyList(), null, true);
+                }
+            }
             // An untruncated primary may have lost its spaces or used ordinary
             // alif. A partial span with fewer than two literal words is useful
             // only inside the current source. A move needs the entire next ayah.
@@ -911,6 +921,12 @@ public final class VoiceFollowTracker {
         if (source == null) return Collections.emptyList();
         List<String> primary = TextMatch.tokens(update.utteranceHypotheses.get(0));
         int end = tokenAfter(source, accepted.match.activeEnd);
+        // A confirmed pronunciation can delimit the next local partial.
+        // Retain only the actual words supplied by the primary. They do
+        // not count toward an exact whole-ayah or distant-location match.
+        if (accepted.localStep && accepted.match.exact == 0 && accepted.match.matched == 1
+                && (end == 1 || end == 5) && source.source.tokens.get(end - 1).key.equals(
+                        OpeningLetters.readerKey(String.join(" ", primary), end == 5))) return primary;
         if (update.previousUtteranceId < 0 && (primary.size() >= 2 || accepted.match.sourceTokens == 1)
                 && agreesAt(source, end - primary.size(), primary)) return primary;
         // Reacquire after a dropped update once both neighboring endpoints

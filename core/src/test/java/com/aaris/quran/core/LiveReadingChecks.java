@@ -48,6 +48,7 @@ public final class LiveReadingChecks {
         repeatedEnding();
         joinedBoundary();
         longVowelSpelling();
+        spokenOpeningLetters();
         rapidCardMotion();
         readingSpace();
         bidirectionalReading();
@@ -158,6 +159,28 @@ public final class LiveReadingChecks {
                 "An ambiguous restart at a shared opening cannot rewind the reader");
         check(repeated.hear(2,950,false,"هو الله الذي لا اله الا هو الملك") != null && repeated.current == b,
                 "The first distinguishing word releases a held position");
+    }
+
+    private static void spokenOpeningLetters() {
+        Ayah opening=new Ayah(2,1,OPENING.arabic+" الٓمٓ","fixture",7);
+        Ayah following=new Ayah(2,2,"ذلك الكتاب لا ريب فيه","fixture",8);
+        List<Ayah> page=Arrays.asList(opening,following);
+        for(String spoken:Arrays.asList("ألف لام ميم","ألف لاميم","بسم الله الرحمن الرحيم ألف لام ميم")){
+            Reader reader=new Reader(opening,page);
+            VoiceFollowTracker.Candidate hit=reader.hear(1,100,true,spoken);
+            check(hit!=null&&hit.id.equals(opening.id)&&hit.match.activeText(opening.arabic).equals("الٓمٓ")
+                    &&hit.match.exact==0,"Spoken letters retain their actual source token");
+            check(reader.hear(2,450,false,"ذلك الكتاب لا ريب")!=null&&reader.current==following,
+                    "A following ayah needs no second recognition request");
+        }
+        for(String unsafe:Arrays.asList("ألف لا ميم","ألف لام","ألف لام ميم صاد","ألف لام ميم لا")){
+            Reader reader=new Reader(opening,page);
+            check(reader.hear(1,100,false,unsafe)==null,"Opening letters require all names "+unsafe);
+        }
+        check(new Reader(following,page).hear(1,100,true,"ألف لام ميم")==null,
+                "Letter names alone cannot move the reader to another ayah");
+        check(OpeningLetters.heardAt(new Ayah(94,1,OPENING.arabic+" أَلَمْ نَشْرَحْ","fixture",0),"الف لام ميم")==-1,
+                "Never match an interrogative hamza as a letter name");
     }
 
     private static void shortBoundary() {

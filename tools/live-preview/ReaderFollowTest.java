@@ -689,6 +689,25 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test public void dictatedLetterNamesStayAtTheSelectedOpeningAndContinueNormally() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,1);
+            QuranText opening=verse(activity,"Q:2:1");
+            String before=opening.getText().toString();
+            assertTrue(opening.hearsRecitation("الف لاميم"));
+            assertFalse(opening.hearsRecitation("الف لا ميم"));
+            startMicrophone(activity);
+            VoiceTranscript transcript=new VoiceTranscript();
+            hearLocal(activity,transcript.acceptReader(1,List.of("ألف لاميم"),true,100));
+            assertEquals("Q:2:1",field(activity,"voiceAnchorId"));
+            assertEquals(before,opening.getText().toString());
+            assertEquals("الٓمٓ",before.substring((int)field(opening,"voiceStart"),(int)field(opening,"voiceEnd")));
+            hearLocal(activity,transcript.acceptReader(2,List.of("ذلك الكتاب لا ريب"),false,420));
+            assertEquals("Q:2:2",field(activity,"voiceAnchorId"));
+            assertEquals(-1,field(opening,"voiceStart"));
+        }
+    }
+
     @Test public void firstAyahBodyHighlightsItsOriginalWordAfterTheStoredBismillah() throws Exception {
         for(List<String> alternatives:java.util.Arrays.asList(Collections.singletonList("الرحمن"),java.util.Arrays.asList("noise الرحمن","الرحمن"))){
           try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){

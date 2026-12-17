@@ -510,6 +510,34 @@ public final class SearchEngine {
                 &&originals.get(0).origin==Origin.USER&&raw.length()<=LongQuery.SHORT_CHARS
                 &&Arabic.hasArabic(raw)&&arabicOnly(raw);
         List<String> spoken=ordered?Arabic.tokens(Arabic.tolerant(raw)):Collections.emptyList();
+        if(ordered&&spoken.size()<=5){
+            String key=OpeningLetters.key(String.join(" ",spoken));
+            if(key!=null){
+                // A translation can spell out the names as an exact phrase
+                // even at the start of a longer group (7:1 vs 2:1).
+                // Only suggest whole groups verified in the original Arabic.
+                List<Result> openings=new ArrayList<>();
+                BitSet hits=wordDocuments(arabic,key);
+                TextMatch sound=TextMatch.pronunciation(spoken.size(),spoken.size(),.95,1,1);
+                for(int d=hits.nextSetBit(0);d>=0;d=hits.nextSetBit(d+1)){
+                    cancelled();
+                    Ayah row=docs.get(d).ayah;
+                    if(OpeningLetters.position(row,key)<0)continue;
+                    openings.add(new Result(row,Strength.RELATED,Collections.singletonList("Opening letters by pronunciation"),
+                            sound.score,Collections.singletonList(0),.10,sound));
+                }
+                if(!openings.isEmpty()){
+                    trace.put("opening_letters",openings.size());
+                    if(mode==Mode.ARABIC_PREVIEW)trace.put("arabic_preview",1);
+                    trace.put("variants",1);
+                    trace.put("candidates",hits.cardinality());
+                    trace.put("accepted",openings.size());
+                    trace.put("rejected",hits.cardinality()-openings.size());
+                    int count=Math.min(Math.max(1,limit),openings.size());
+                    return new Response(raw,"TEXT",new ArrayList<>(openings.subList(0,count)),originals,trace,started,null,null);
+                }
+            }
+        }
         QuranPassage passage=ordered?passages.find(spoken,word->wordDocuments(arabic,word),false):null;
         if(mode==Mode.ARABIC_PREVIEW&&passage!=null&&!passage.approximate){
             List<Result> parts=new ArrayList<>();

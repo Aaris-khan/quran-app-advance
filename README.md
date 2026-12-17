@@ -243,6 +243,11 @@ can still move the reader into the next ayah. A joined pair with one more
 clear word can also establish the new location. The reader waits when
 nearby Arabic repeats or when the missing word could change a negation.
 
+When Arabic dictation spells out opening letters such as `ألف لام ميم`,
+the reader can highlight the printed letters in the current ayah. Search
+shows the matching openings as pronunciation results. Choose the Surah
+you want when several share the same opening.
+
 A single recognition result can contain the end of one ayah and the beginning
 of the next. For instance, `الحمد لله رب العالمين الرحمن الرحيم` can take the
 reader directly to the final word of 1:3. If the same result continues with
