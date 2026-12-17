@@ -20,12 +20,13 @@ final class PassageChecks {
         SearchEngine.Document c = new SearchEngine.Document(row(112,3,3,"لم يلد ولم يولد").ayah, "", "lam yalid walam yulad");
         SearchEngine search = new SearchEngine(Arrays.asList(c,b,a));
         String pair = "qul huwallahu ahad allahus samad";
-        for (String input : Arrays.asList(pair, "कुल हुवल्लाह अहद अल्लाहुस समद", "قل هو الله احد allahus samad",
+        for (String input : Arrays.asList(pair, "qul huwallahu ahadallahus samad",
+                "qulhuwallahuahadallahussamad", "कुल हुवल्लाह अहद अल्लाहुस समद", "قل هو الله احد allahus samad",
                 pair+" lam yalid walam yulad", pair+" lam yalid wa lam yulad")) {
             SearchEngine.Response r = search.searchText(input,5);
             SearchEngine.Response early = search.previewPassage(input);
             check(early != null && early.passage.pronunciation && early.trace.containsKey("passage_preview")
-                    && early.passage.reference().equals(r.passage.reference()),"Same possible passage before and after ranking");
+                    && early.passage.reference().equals(r.passage.reference()),"Same possible passage before and after ranking " + input);
             check(r.passage != null && r.passage.pronunciation && r.passage.approximate
                     && r.passage.first == 1 && r.passage.last == (input.endsWith("yulad") ? 3 : 2),
                     "Connected speech across complete ayahs " + input);
@@ -37,7 +38,9 @@ final class PassageChecks {
                     "Sound matches cannot move a reader or certify a speech alternative");
         }
         for (String input : Arrays.asList(pair+" yalid walam yulad", pair+" lam yalid lam yulad",
-                pair+" lam yalid", pair+" not", pair+" a", pair+" lam yalid wala yulad",
+                pair+" lam yalid", pair+" not",
+                "qulhuwallahuahadallahussam", "qulhuwallahuahadallahussamadlamyalid",
+                "qulhuwallahuahadallahussamad2", "allahussamadqulhuwallahuahad", pair+" a", pair+" lam yalid wala yulad",
                 "allahus samad qul huwallahu ahad", "qul huwallahu ahad", "qul huwallahu ahad allahus")) {
             check(search.searchText(input,5).passage == null,"Reject incomplete or contradictory reading " + input);
             check(search.previewPassage(input) == null,"No provisional card for " + input);
@@ -46,6 +49,8 @@ final class PassageChecks {
         SearchEngine.Document duplicate = new SearchEngine.Document(row(113,2,4,b.ayah.arabic).ayah,"",b.transliteration);
         check(new SearchEngine(Arrays.asList(a,b,other,duplicate)).searchText(pair,5).passage == null,
                 "Two locations cannot establish a unique passage");
+        check(new SearchEngine(Arrays.asList(a,b,other,duplicate)).previewPassage("qulhuwallahuahadallahussamad")==null,
+                "Unspaced readings also require one unique location");
         check(new SearchEngine(Arrays.asList(a,duplicate)).searchText(pair,5).passage == null,
                 "Pronunciation never crosses a missing source or surah");
         check(new SearchEngine(Arrays.asList(a,new SearchEngine.Document(b.ayah,"","samad")))

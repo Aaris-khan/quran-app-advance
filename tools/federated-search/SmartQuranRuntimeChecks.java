@@ -19,6 +19,10 @@ public final class SmartQuranRuntimeChecks {
     private static void passagePreviews(SearchEngine engine) {
         String[][] cases = {
                 {"qul huwallahu ahad allahus samad", "112:1–2"},
+                {"qul huwallahu ahadallahus samad", "112:1–2"},
+                {"qulhuwallah uahadallahussamad", "112:1–2"},
+                {"qulhuwallahuahadallahussamad", "112:1–2"},
+                {"alhamdulillahi rabbil alameenarrahmanir raheem", "1:2–3"},
                 {"कुल हुवल्लाहु अहद अल्लाहुस समद लम यलिद वलम यूलद", "112:1–3"},
                 {"قل هو الله احد allahus samad", "112:1–2"},
                 {"qul huwa allahu ahad allahus samad lam yalid wa lam yulad", "112:1–3"},
@@ -146,6 +150,24 @@ public final class SmartQuranRuntimeChecks {
                         "No gap at Surah or cache boundaries");
             }
             String ikhlas="قل هو الله احد الله الصمد لم يلد ولم يولد";
+            for(String[] sample:new String[][]{
+                    {"هل لم يجعل كيدهم في تضليل","Q:105:2"},
+                    {"هَلْ لَمْ يَجْعَلْ كَيْدَهُمْ فِي تَضْلِيلٍ","Q:105:2"},
+                    {"هل لم ترى كيف فعل ربك بأصحاب الفيل","Q:105:1"},
+                    {"أ لم نشرح لك صدرك","Q:94:1"}}) {
+                List<String> request=Collections.singletonList(sample[0]);
+                FederatedSearch.QuranLane voice=FederatedSearch.quran(engine,request,UnifiedQuery.QURAN,true,null);
+                FederatedSearch.Entry top=FederatedSearch.merge(voice,null).get(0);
+                check(top.id.equals(sample[1]) && top.response.trace.containsKey("spoken_question")
+                        && !top.match().phrase && top.match().exact==0 && top.query.equals(sample[0]),
+                        "Qualified voice suggestion for "+sample[0]+" got "+top.id);
+                check(FederatedSearch.quran(engine,request,UnifiedQuery.QURAN,false,null).responses.stream()
+                        .noneMatch(r->r.trace.containsKey("spoken_question")), "Speech suggestion leaked into typed retrieval");
+            }
+            for(String invalid:Arrays.asList("هل يجعل كيدهم في تضليل","هل لن يجعل كيدهم في تضليل",
+                    "هل لم يجعل كيدهم لا تضليل","هل لم يجعل كيدهم في","هل لم يجعل كيدهم في تضليل 4",
+                    "أ لم نشرح صدرك لك","هل لم نشرح لك صدرك شيئا"))
+                check(engine.spokenQuestion(invalid)==null,"No dropped or reordered words in "+invalid);
             for(String[] heard:new String[][]{
                     {"فاليعبد رب هذا البيت","106:3"},{"وإلى ربك فرغم","94:8"},
                     {"فذلك الذي يدعوا اليتي","107:2"},{"فإن مع العسي يسترى","94:5"}}){
@@ -248,6 +270,15 @@ public final class SmartQuranRuntimeChecks {
                     {"patience prayer","prayer patience"}}){
                 check(ids(engine.search(reordered[0],6236)).equals(ids(engine.search(reordered[1],6236))),
                     "Reordering the same remembered words changed full-corpus recall: "+Arrays.toString(reordered));
+            }
+            String shifted = "قُلْهُ وَاللَّهُ أَحْدَ";
+            for (SearchEngine.Response response : Arrays.asList(engine.searchText(shifted, 10),
+                    engine.searchArabicPreview(shifted, 10))) {
+                check(rank(response,"Q:112:1")==1, "Contiguous letters should outrank scattered spelling repairs");
+                SearchEngine.Result top=response.results.get(0);
+                check(top.match.verifiedSpacing && top.match.exact==0 && !top.match.phrase
+                                && top.evidenceQuery.equals("قل هو الله احد") && response.query.equals(shifted),
+                        "Shifted spaces retain the heard wording and separate source highlights");
             }
             for(String[] sample:new String[][]{
                     {"المستقيم اهدناالصراط","Q:1:6"},{"اهدناالصراطالمستقيم","Q:1:6"},

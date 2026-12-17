@@ -145,6 +145,27 @@ public final class SmartSearchUiTest {
         }
     }
 
+    @Test public void repeatedArabicOffersDistinctLocationsAndRejectsOldSelections() throws Exception {
+        try(ActivityController<MainActivity> host=activity()){
+            MainActivity activity=host.get();EditText field=search(activity);View root=(View)field(activity,"root");
+            assertTrue(findDescription(root,"Quran").performClick());
+            field.setText(app.content.ayah("Q:55:13").arabic);pump(200);
+            await(()->findDescription(root,"Open ayah 55:77")!=null,60);
+            assertNotNull(findText(root,"Same wording in multiple ayahs"));
+            View stale=findDescription(root,"Open ayah 55:13");
+            assertNotNull(stale);
+            assertNull(findDescription(root,"Open ayah 55:14"));
+            field.setText("ولا يحض على طعام المسكين");
+            assertTrue(stale.performClick());
+            assertTrue((Boolean)field(activity,"searching"));
+            await(()->findDescription(root,"Open ayah 107:3")!=null,60);
+            assertNotNull(findDescription(root,"Open ayah 69:34"));
+            VoiceDockLayoutTest.snapshot(activity,"repeated-ayah-locations.png");
+            assertTrue(findDescription(root,"Open ayah 107:3").performClick());pump(100);
+            assertEquals("Q:107:3",((com.aaris.quran.core.ReadingPosition)field(activity,"readingPosition")).anchorId);
+        }
+    }
+
     @Test public void hindiDictationShowsPossiblePassageAndKeepsTheOriginalInput() throws Exception {
         try(ActivityController<MainActivity> host=activity()){
             MainActivity activity=host.get();EditText field=search(activity);View root=(View)field(activity,"root");

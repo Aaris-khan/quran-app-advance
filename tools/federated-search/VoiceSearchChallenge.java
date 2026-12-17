@@ -15,7 +15,7 @@ public final class VoiceSearchChallenge {
         try (ContentStore content = new ContentStore(context);
              TranslationStore translations = new TranslationStore(context);
              BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
-            if (!recordings) for (int mode = 0; mode < 4; mode++) drop(content, mode);
+            if (!recordings) for (int mode = 0; mode < 5; mode++) drop(content, mode);
             SearchEngine engine = content.buildSearch(translations);
             Map<String,int[]> scores = new LinkedHashMap<>();
             for (String line; (line = input.readLine()) != null;) {
@@ -73,7 +73,8 @@ public final class VoiceSearchChallenge {
                 if (left.size() < 4 || right.size() < 3) continue;
                 // Mode 3 finishes the previous ayah. Only two new words are
                 // available and a stale alternative repeats its last three.
-                boolean complete = mode == 3;
+                // Mode 4 also loses the space between the two new words.
+                boolean complete = mode >= 3;
                 int end = complete ? left.size() : left.size()-1;
                 if (!complete && (VoiceTranscript.preserveBoundaryWord(left.get(end))
                         || VoiceTranscript.preserveBoundaryWord(left.get(end-1)))) continue;
@@ -84,7 +85,7 @@ public final class VoiceSearchChallenge {
                 if (lock == null || !lock.id.equals(a.id) || lock.match.activeWordIndex != end-1) continue;
                 locked++;
                 int fresh = complete ? 2 : 3;
-                String next = String.join(" ", right.subList(0,fresh));
+                String next = String.join(mode == 4 ? "" : " ", right.subList(0,fresh));
                 List<String> heard = mode == 0 ? List.of(next) : mode == 1 ? List.of("ضجيج "+next)
                         : List.of(next, String.join(" ",left.subList(left.size()-3,left.size())));
                 VoiceFollowTracker.Candidate target = reader.accept(2, heard, false, 430);

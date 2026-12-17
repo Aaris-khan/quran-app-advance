@@ -45,6 +45,7 @@ public final class LiveReadingChecks {
         longNoisyPrimary();
         droppedBoundary();
         repeatedEnding();
+        joinedBoundary();
         rapidCardMotion();
         readingSpace();
         bidirectionalReading();
@@ -71,6 +72,20 @@ public final class LiveReadingChecks {
         check(motion.leadLines() == 3 && motion.readingAnchor(600, 54, 120) < normal,
                 "Fast accepted batches reserve more space below the marked word");
         check(motion.readingAnchor(600, 54, 440) + 440 <= 600, "Show the next line above the dock");
+        check(motion.revealLine(400, 368, 88) == 24 && motion.revealLine(400, 32, 88) == -24,
+                "Rescue a clipped baseline or vowel marks even when the center is still visible");
+        check(motion.revealLine(400, 350, 88) == 0 && motion.revealLine(110, 55, 144) == 0,
+                "Fully visible and oversized centered lines must not jitter");
+        motion.rebaseLine(380, 4200);
+        check(motion.leadLines()==3,"Real word speed survives a skipped translation");
+        VoiceGlideMotion slow = new VoiceGlideMotion(1);
+        slow.onLine(0,100,false);
+        slow.rebaseLine(300,2800);
+        slow.onLine(1300,2850,false);
+        check(slow.leadLines()==2,"Translation height is not evidence of faster recitation");
+        slow.onLine(1500,3150,false);
+        slow.onTarget(1520,true);
+        check(slow.leadLines()==2,"A deliberate reposition clears the previous line velocity");
         for (int height : new int[]{180, 240, 320, 500, 810}) {
             double room = motion.readingRoom(height, 90);
             double center = motion.readingAnchor(height, 90, room);
@@ -163,6 +178,38 @@ public final class LiveReadingChecks {
         qualifier.hear(1, 0, true, "كلمة طويلة هنا");
         check(qualifier.hear(2, 180, false, "الحمد لله رب", "طويلة هنا لا") == null,
                 "A missing qualifier cannot be dismissed as a stale ending");
+    }
+
+    private static void joinedBoundary() {
+        for (boolean continuous : new boolean[]{false, true}) {
+            Reader reader = new Reader(OPENING);
+            reader.hear(1, 0, !continuous, OPENING.arabic);
+            VoiceFollowTracker.Candidate step = continuous
+                    ? reader.hear(1, 200, false, OPENING.arabic + " الحمدلله")
+                    : reader.hear(2, 200, false, "الحمدلله", "الله الرحمن الرحيم");
+            check(step != null && reader.current == SECOND && step.match.activeWordIndex == 1
+                    && step.match.exact == 0, "Joined opening uses actual printed bounds without claiming literal words");
+            VoiceFollowTracker.Candidate more = reader.hear(continuous ? 1 : 2, 400, false,
+                    (continuous ? OPENING.arabic + " " : "") + "الحمد لله رب");
+            check(more != null && more.match.activeWordIndex == 2, "A restored space continues the same source");
+        }
+        for (Ayah competitor : Arrays.asList(first(3, "الحمد لله السلام"), first(3, "شيء الحمدلله غيره"),
+                first(3, "شيء الحمد لله غيره"))) {
+            Reader tied = new Reader(OPENING, Arrays.asList(OPENING, SECOND, competitor));
+            tied.hear(1, 0, true, OPENING.arabic);
+            check(tied.hear(2, 210, false, "الحمدلله", "الله الرحمن الرحيم") == null,
+                    "A competing word or joined pair holds the marker");
+        }
+        for (String fragment : Arrays.asList("الحمدلل", "الحمدبله", "الحمدالله", "الحمدللهربب")) {
+            Reader reader = new Reader(OPENING);
+            reader.hear(1, 0, true, OPENING.arabic);
+            reader.hear(2, 180, false, fragment);
+            check(reader.current == OPENING, "Changed or truncated letters cannot bridge a boundary " + fragment);
+        }
+        Reader incomplete = new Reader(OPENING);
+        incomplete.hear(1, 0, true, "بسم الله الرحمن");
+        incomplete.hear(2, 200, false, "الحمدلله");
+        check(incomplete.current == OPENING, "Joined first words cannot excuse an omitted ending");
     }
 
     private static void rapidCardMotion() {

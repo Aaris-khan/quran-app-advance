@@ -19,6 +19,8 @@ final class TranslationStore implements AutoCloseable {
             this.id=id;this.language=language;this.title=title;this.description=description;this.version=version;this.source=source;
         }
         String attribution(){
+            // The in-house edition already names the publisher in its title.
+            if(EasyHindiStore.ID.equals(id))return title+" · v"+version;
             String lower=source==null?"":source.toLowerCase(Locale.ROOT);
             String publisher=lower.contains("quranenc")?"QuranEnc.com":lower.contains("tanzil")?"Tanzil Project":source;
             return title+" · v"+version+(publisher==null||publisher.trim().isEmpty()?"":" · "+publisher);

@@ -33,6 +33,7 @@ final class QuranText extends ArabicText {
     private final RectF touchBounds = new RectF();
     private StaticLayout flipText;
     private int flipBackground;
+    final Ayah ayah;
     private final String source;
     private String plainWords, expandedWords;
     final boolean useHindiWordTouches;
@@ -51,7 +52,7 @@ final class QuranText extends ArabicText {
     };
     @SuppressLint("WrongConstant") // SDK 35 annotates this API with LineBreaker constants that are unavailable below API 29.
     QuranText(Context c,Typeface font,Ayah ayah,List<ContentStore.Word> words,float size,Listener listener) {
-        super(c);highlight=new RoundedTextHighlight(c);wordListener=listener;source=ayah.arabic;touchSlop=ViewConfiguration.get(c).getScaledTouchSlop();setTypeface(font);setTextSize(size);
+        super(c);this.ayah=ayah;highlight=new RoundedTextHighlight(c);wordListener=listener;source=ayah.arabic;touchSlop=ViewConfiguration.get(c).getScaledTouchSlop();setTypeface(font);setTextSize(size);
         // Every Quran passage uses the same glyph-bound Hindi hit testing. The old
         // cursor-based route could select a neighboring span at a short word edge.
         useHindiWordTouches = ayah.surah >= 1 && ayah.surah <= 114;

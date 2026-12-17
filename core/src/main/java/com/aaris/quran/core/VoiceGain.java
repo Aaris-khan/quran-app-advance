@@ -7,16 +7,27 @@ public final class VoiceGain {
     private static final double MAX_GAIN = 22, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
-    private int voiceHold, quietFrames;
+    private int voiceHold, quietFrames, softBlocks;
     private boolean recalibrateAfterPause;
-    // Stop the extra pre-calibration boost at the first vowel or after
-    // 160 ms of non-silent input. A long pause before speaking is free.
-    private int openingFrames = 8;
+    // Opening window for a consonant before the first vowel. A long
+    // pause before speaking is free.
+    private int openingFrames = 8, extendedFrames;
     private final SpeechNoiseReducer noiseReducer = new SpeechNoiseReducer();
 
     /** Remove low-frequency rumble, lift soft speech smoothly and limit peaks before conversion. */
     public void process(short[] frame) {
         if (frame.length != FRAME_SAMPLES) throw new IllegalArgumentException("Expected one 20 ms frame");
+        // An isolated ADC spike can set both the high-pass state and the
+        // limiter for a whole quiet syllable. Repair only a single outlier
+        // surrounded by four much smaller samples. Preserve wider plosives.
+        for (int i = 2; i < frame.length - 2; i++) {
+            int magnitude = Math.abs((int) frame[i]);
+            if (magnitude >= 4096 && Math.abs((int) frame[i - 1]) * 16 < magnitude
+                    && Math.abs((int) frame[i + 1]) * 16 < magnitude
+                    && Math.abs((int) frame[i - 2]) * 16 < magnitude
+                    && Math.abs((int) frame[i + 2]) * 16 < magnitude)
+                frame[i] = (short) ((frame[i - 1] + frame[i + 1]) / 2);
+        }
         double energy = 0, peak = 0, difference = 0;
         for (int i = 0; i < frame.length; i++) {
             double input = frame[i];
@@ -42,6 +53,7 @@ public final class VoiceGain {
                 recalibrateAfterPause = false;
                 noiseReducer.reset();
                 openingFrames = 8;
+                extendedFrames = 0;
                 floor = 6;
             }
         } else quietFrames = 0;
@@ -81,8 +93,16 @@ public final class VoiceGain {
         if (peak < 6000 && rms <= 600) {
             boolean learn = !voiced && voiceHold == 0 && contrast < 1.35;
             boolean checkOnset = !voiced && rms < 120 && peak < rms * 5.5 && flux > .018;
+            // A hoarse onset can outlast 160 ms without a periodic vowel
+            // or eight stable noise frames. Keep testing its spectrum
+            // through the syllable instead of dropping to unity mid-word.
             double onset = noiseReducer.process(frame, learn, rms, checkOnset && openingFrames > 0);
             if (checkOnset && onset > 0) {
+                if (openingFrames == 1 && extendedFrames < 8 && voiceHold > 0
+                        && speechBand && !noiseReducer.established()) {
+                    openingFrames++;
+                    extendedFrames++;
+                }
                 // Limit unpitched evidence to a fraction of voiced gain. A
                 // quiet fricative can precede the first vowel of the request.
                 target = Math.max(target, 1 + 11 * onset);
@@ -97,7 +117,15 @@ public final class VoiceGain {
         }
         if (openingFrames > 0 && quietFrames == 0) openingFrames--;
         double ceiling = PEAK_LIMIT / Math.max(1, peak);
+        // A loud onset after a whisper must not start at the old 22x gain.
+        // Keep its first few milliseconds within the same range as the
+        // steady vowel, even if the peak limiter alone would permit more.
         double start = Math.min(gain, ceiling);
+        if (softBlocks >= 5 && rms > 600 && peak < 4 * rms && target < start) {
+            start = Math.min(start, 1.6 * TARGET_RMS / rms);
+            gain = start;
+        }
+        softBlocks = rms < 100 && voiceHold > 0 && rms >= 3 ? Math.min(5, softBlocks + 1) : 0;
         double response = target < gain ? .75 : voiced ? .82 : .35;
         gain = Math.min(ceiling, gain + (target - gain) * response);
         double step = (gain - start) / RAMP_SAMPLES;

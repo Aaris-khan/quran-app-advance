@@ -109,7 +109,16 @@ final class ReaderLookAhead {
         int leadLines = motion.leadLines();
         // Retain an already visible opening when a quick reader slows down
         // on the same line. A real rewind still clears it.
-        if (opening != null && opening.getVisibility() == View.VISIBLE) leadLines = Math.max(leadLines, 3);
+        boolean retained = opening != null && opening.getVisibility() == View.VISIBLE;
+        if (retained) leadLines = Math.max(leadLines, 3);
+        // A rapid batch can consume a whole line. On tall screens prepare
+        // the opening one line earlier if one complete line will fit.
+        if (leadLines == 3 && last - line == 3) {
+            int top = layout.getLineTop(line), bottom = layout.getLineBottom(line);
+            double center = current.getTotalPaddingTop() - current.getScrollY() + (top + bottom) / 2.;
+            if (current.getHeight() + bottom - top <= center + motion.readingRoom(height, bottom - top))
+                leadLines++;
+        }
         if (last - line >= leadLines) {
             if (opening != null) opening.setVisibility(View.GONE);
             return;
@@ -172,8 +181,17 @@ final class ReaderLookAhead {
         boolean preview = opening != null && opening.getVisibility() == View.VISIBLE;
         if (preview || last - line < motion.leadLines()) {
             TextView following = preview ? excerpt : next;
-            if (following != null && following.getLayout() != null && following.getHeight() > 0)
-                ahead = Math.max(ahead, openingBottom(following));
+            if (following != null && following.getLayout() != null && following.getHeight() > 0) {
+                int bottom = openingBottom(following);
+                // A natural next card needs no duplicate preview. Allow its
+                // second line into the clear area for quick readers too.
+                if (!preview && motion.leadLines() == 3 && following.getLayout().getLineCount() > 1) {
+                    Layout lines = following.getLayout();
+                    int second = bottom + lines.getLineBottom(1) - lines.getLineBottom(0);
+                    if (second <= (start + end) / 2. + motion.readingRoom(height, end - start)) bottom = second;
+                }
+                ahead = Math.max(ahead, bottom);
+            }
         }
         neededBelow = ahead - (start + end) / 2.;
         return motion.readingAnchor(height, end - start, neededBelow);

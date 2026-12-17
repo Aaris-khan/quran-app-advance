@@ -701,9 +701,56 @@ public final class DownloadUiTest {
     }
 
 
+    @Test public void toolbarStartsAtChosenAyahAndFollowsOnlyPreparedAudioAcrossPages()throws Exception{
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true)
+                .putString("reciter",RecitationDownloads.IDS[0]).putBoolean("continuous",true).putInt("repeat",1).commit();
+        installSurahFixtures(2,255,256,257,258);
+        MainActivity activity=activity();
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pumpFrames(400);
+        View play=(View)field(activity,"readerListenButton");
+        assertEquals("Listen from ayah 255",play.getContentDescription());
+        assertTrue(play.performClick());
+        Intent start=Shadows.shadowOf(app).getNextStartedService();
+        assertEquals(2,start.getIntExtra("surah",0));
+        assertEquals("The page starts at 249, the selected ayah is 255",255,start.getIntExtra("ayah",0));
+        ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=serviceHost.get();
+            service.onStartCommand(start,0,1);
+            for(int ayah=255;ayah<=258;ayah++){
+                pumpFrames(60);app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
+                assertTrue(app.recitationBuffering);
+                if(ayah==257)assertEquals("A pending download cannot flip the page",249,field(activity,"readerStart"));
+                MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
+                Shadows.shadowOf(player).invokePreparedListener();pumpFrames(350);
+                assertTrue(player.isPlaying());assertEquals(ayah,app.recitationAyah);
+                if(ayah==258){
+                    assertEquals("Browsing elsewhere detaches follow",112,field(activity,"readerSurah"));
+                    // A notification posted before the last advance must resolve at tap time.
+                    Intent old=new Intent().putExtra(RecitationService.OPEN_READER,true)
+                            .putExtra(RecitationService.OPEN_SURAH,2).putExtra(RecitationService.OPEN_AYAH,255);
+                    invoke(activity,"onNewIntent",new Class<?>[]{Intent.class},old);pumpFrames(350);
+                }
+                assertEquals(ayah<257?249:257,field(activity,"readerStart"));
+                QuranText verse=(QuranText)((Map<?,?>)field(activity,"readerVerses")).get("Q:2:"+ayah);
+                assertNotNull(verse);
+                int first=rect(verse).top+verse.getTotalPaddingTop();
+                assertTrue("Opening line must be visible for "+ayah,first>=rect((View)field(activity,"readerScroll")).top
+                        &&first+verse.getLayout().getLineBottom(0)<=rect((View)field(activity,"voiceDock")).top);
+                assertEquals("Pause ayah "+ayah,((View)field(activity,"readerListenButton")).getContentDescription());
+                if(ayah==257){invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pumpFrames(250);}
+                if(ayah<258)Shadows.shadowOf(player).invokeCompletionListener();
+            }
+        }finally{serviceHost.destroy();}
+    }
+
     private void installRecitationFixtures(int... ayahs)throws Exception{
+        installSurahFixtures(1,ayahs);
+    }
+    private void installSurahFixtures(int surah,int... ayahs)throws Exception{
         ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
+        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/"+surah);
         assertTrue(folder.isDirectory()||folder.mkdirs());
         for(int ayah:ayahs){
             File audio=new File(folder,ayah+".mp3");Files.write(audio.toPath(),new byte[1024]);

@@ -96,6 +96,9 @@ public final class MainActivity extends Activity {
     private float arabicSize=32;
     private String language="hi",selectedWordId="";
     private ScrollView activeScroll,readerScroll,restoringReader;
+    private boolean followPlayback, awaitingPlaybackCommand;
+    private String displayedPlaybackId="";
+    private final Runnable revealPlayback=this::revealPlayingAyah;
     private String renderedPage="";
     private ReadingPosition readingPosition;
     private final Map<String,QuranText> readerVerses=new LinkedHashMap<>();
@@ -344,6 +347,7 @@ public final class MainActivity extends Activity {
                 readerSurah=Math.max(1,Math.min(114,readerSurah));
                 readerStart=readerPageStart(Math.max(1,Math.min(content.surah(readerSurah).count,readerStart)));
             }
+            followPlayback=state!=null&&state.getBoolean("follow_playback",false)&&app.recitationActive;
             pendingStartupState=null;
             if(openRecitationIntent(getIntent())){voiceUiReady=true;resumeVoiceAfterConfiguration();return;}
             if(getIntent().getBooleanExtra("open_ambient",false)){tab=3;ambientSheetRequested=true;getIntent().removeExtra("open_ambient");}
@@ -363,7 +367,7 @@ public final class MainActivity extends Activity {
         // permission/export results must not be overwritten by a previous Activity.
         for(String key:new String[]{"tab","surah","start","search_scope"})
             if(source.containsKey(key))saved.putInt(key,source.getInt(key));
-        for(String key:new String[]{"reading","quiet_reader","search_open"})
+        for(String key:new String[]{"reading","quiet_reader","search_open","follow_playback"})
             if(source.containsKey(key))saved.putBoolean(key,source.getBoolean(key));
         for(String key:new String[]{"reader_anchor","query","hadith_query","selection_trace"})
             if(source.containsKey(key))saved.putString(key,source.getString(key));
@@ -379,6 +383,7 @@ public final class MainActivity extends Activity {
         else{
             state.putInt("tab",tab);state.putBoolean("reading",reading);state.putBoolean("quiet_reader",quietReader);
             state.putInt("surah",readerSurah);state.putInt("start",readerStart);
+            state.putBoolean("follow_playback",followPlayback);
             if(readingPosition!=null)state.putString("reader_anchor",readingPosition.encode());
             state.putString("query",displayedSearchQuery());state.putBoolean("search_open",searching);state.putInt("search_scope",searchScope);
             state.putString("hadith_query",hadithQuery);state.putStringArrayList("hadith_evidence",new ArrayList<>(selectedHadith));
@@ -397,7 +402,11 @@ public final class MainActivity extends Activity {
             voiceController==null?null:voiceController.retryState(),pendingVoiceStart);
         return null;
     }
-    @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();if(voiceController!=null){if(voiceController.isEnabled())prepareAudioForVoiceCapture();voiceController.setForeground(true);}resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
+    @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();if(voiceController!=null){if(voiceController.isEnabled())prepareAudioForVoiceCapture();voiceController.setForeground(true);}resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();schedulePlaybackReveal();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(hasFocus&&followPlayback)schedulePlaybackReveal();
+    }
     private String displayedSearchQuery(){
         return searching&&searchField!=null?searchField.getText().toString():searchQuery;
     }
@@ -414,6 +423,8 @@ public final class MainActivity extends Activity {
         if(intent==null||content==null||!intent.getBooleanExtra(RecitationService.OPEN_READER,false))return false;
         int surah=intent.getIntExtra(RecitationService.OPEN_SURAH,app==null?1:app.recitationSurah);
         int ayah=intent.getIntExtra(RecitationService.OPEN_AYAH,app==null?1:app.recitationAyah);
+        // A tap can arrive after the decoder has advanced past the notification snapshot.
+        if(app!=null&&app.recitationActive){surah=app.recitationSurah;ayah=app.recitationAyah;}
         intent.removeExtra(RecitationService.OPEN_READER);intent.removeExtra(RecitationService.OPEN_SURAH);intent.removeExtra(RecitationService.OPEN_AYAH);
         Dialog previous=activeDialog;activeDialog=null;if(previous!=null)previous.dismiss();
         open(surah,ayah);return true;
@@ -445,6 +456,7 @@ public final class MainActivity extends Activity {
     }
     private void show(){
         if(content==null||isDestroyed()||isFinishing())return;
+        if(tab!=1||!reading)detachPlaybackFollow();
         markManualVoiceNavigation();disposeReaderGlide();searchField=null;searchStatus=null;renderedSearchQuery=null;
         wordAudioPromptGeneration++;
         applyWindowAppearance();
@@ -1481,6 +1493,8 @@ public final class MainActivity extends Activity {
     }
     private static int readerPageStart(int ayah){return ((Math.max(1,ayah)-1)/8)*8+1;}
     private void open(int surah,int ayah){
+        detachPlaybackFollow();
+        followPlayback=app.recitationActive&&app.recitationSurah==surah&&app.recitationAyah==ayah;
         startManualVoicePassage();
         readerScroll=null;readerVerses.clear();readerSurah=Math.max(1,Math.min(114,surah));
         int target=Math.max(1,Math.min(content.surah(readerSurah).count,ayah));readerStart=readerPageStart(target);
@@ -1757,6 +1771,14 @@ public final class MainActivity extends Activity {
         }
         if(quietReader)bottom.setVisibility(View.GONE);
         attachReaderGlide(page);restoreReaderPosition();prefetchReaderNeighbors();
+        readerScroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
+            if(v==readerScroll)refreshReaderListenUi();
+        });
+        readerScroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(v==readerScroll&&followPlayback)schedulePlaybackReveal();
+        });
+        readerScroll.post(this::refreshReaderListenUi);
+        schedulePlaybackReveal();
     }
 
     private LinearLayout recitationMiniPlayer(){
@@ -1840,21 +1862,73 @@ public final class MainActivity extends Activity {
         refreshAyahActionPlaybackUi();
         refreshRecitationControlsUi();
         scheduleVoiceDockPosition();
+        if(!app.recitationActive&&!awaitingPlaybackCommand)detachPlaybackFollow();
+        else schedulePlaybackReveal();
+    }
+    private void detachPlaybackFollow(){
+        ui.removeCallbacks(revealPlayback);
+        followPlayback=awaitingPlaybackCommand=false;
+        displayedPlaybackId="";
+    }
+    private void schedulePlaybackReveal(){
+        ui.removeCallbacks(revealPlayback);
+        if(followPlayback&&readerScroll!=null&&resumed)ui.post(revealPlayback);
+    }
+    private void revealPlayingAyah(){
+        // Only the reader that opted into this playback follows it. Re-read the service
+        // state after every wait, so a skipped or superseded download cannot move the page.
+        if(!followPlayback||awaitingPlaybackCommand||!resumed||isDestroyed()||isFinishing()||readerScroll==null
+                ||voiceEnabled()||activeDialog!=null||!app.recitationActive||app.recitationPaused)return;
+        int surah=app.recitationSurah, ayah=app.recitationAyah;
+        String id="Q:"+surah+":"+ayah;
+        if(app.recitationBuffering||id.equals(displayedPlaybackId))return;
+        // Layout and position restoration schedule their own callbacks.
+        if(readerScroll==restoringReader||!readerScroll.isLaidOut()||!readerScroll.isAttachedToWindow())return;
+        long wait=readerGlide==null?0:readerGlide.remainingUserYieldMs();
+        if(wait>0){
+            ui.postDelayed(revealPlayback,Math.min(wait,500));
+            return;
+        }
+        QuranText verse=readerVerses.get(id);
+        if(verse==null){
+            open(surah,ayah);
+            return;
+        }
+        if(verse.getLayout()==null)return;
+        displayedPlaybackId=id;
+        int top=readerScroll.getScrollY(),height=readerScroll.getHeight()-readerScroll.getPaddingBottom();
+        int first=((View)verse.getParent()).getTop()+verse.getTop()+verse.getTotalPaddingTop();
+        int end=first+Math.min(verse.getLayout().getHeight(),Math.max(1,height-dp(this,16)));
+        if(first>=top&&end<=top+height)return;
+        // Skip intervening translations in one move. The source has per-ayah audio only,
+        // so never synthesize a spoken word from elapsed time.
+        int margin=Math.min(dp(this,64),Math.max(0,height-(end-first)-dp(this,8)));
+        readerScroll.scrollTo(0,Math.max(0,first-margin));
     }
     private void commandRecitation(String action,int surah,int ayah){
         if(voiceEnabled())stopVoice(false);
+        if(readerScroll!=null&&!searching&&tab==1&&reading
+                &&(followPlayback||readerVerses.containsKey("Q:"+surah+":"+ayah))){
+            followPlayback=true;
+            awaitingPlaybackCommand=RecitationService.PLAY.equals(action);
+            if(awaitingPlaybackCommand||app.recitationPaused)displayedPlaybackId="";
+        }
         if(translationSpeech!=null)translationSpeech.stop();
         if(app!=null&&app.audio!=null)app.audio.stop();
         RecitationService.command(this,action,surah,ayah);
     }
     private void prepareForExplicitRecitationPlayback(){
         if(isDestroyed())return;
+        // Runs synchronously on service acceptance, even behind a dialog.
+        // The next published decoder state may already be a later ayah.
+        awaitingPlaybackCommand=false;
         // stopVoice also cancels a permission/configuration restart that has not captured yet.
         stopVoice(false);
         if(translationSpeech!=null)translationSpeech.stop();
         if(app!=null&&app.audio!=null)app.audio.stop();
     }
     private void prepareDeviceVoice(){
+        detachPlaybackFollow();
         if(voiceEnabled())stopVoice(false);
         app.cancelPendingRecitationPlayback();
         stopService(new Intent(this,RecitationService.class));
@@ -1873,18 +1947,35 @@ public final class MainActivity extends Activity {
         if(content==null)return null;
         int last=Math.min(content.surah(readerSurah).count,readerStart+7);
         if(app!=null&&app.recitationActive&&app.recitationSurah==readerSurah&&app.recitationAyah>=readerStart&&app.recitationAyah<=last){
-            Ayah current=content.ayah("Q:"+readerSurah+":"+app.recitationAyah);
-            if(current!=null)return current;
+            QuranText current=readerVerses.get("Q:"+readerSurah+":"+app.recitationAyah);
+            if(current!=null&&(followPlayback||isReaderVerseVisible(current)))return current.ayah;
+        }
+        QuranText anchor=readingPosition==null?null:readerVerses.get(readingPosition.anchorId);
+        if(anchor!=null&&(readerScroll==restoringReader||!anchor.isLaidOut()||isReaderVerseVisible(anchor)))
+            return anchor.ayah;
+        if(readerScroll!=null){
+            for(QuranText verse:readerVerses.values())if(isReaderVerseVisible(verse))return verse.ayah;
+            // With a screenful of translation, its owning card is still the reader's location.
+            for(QuranText verse:readerVerses.values())
+                if(((View)verse.getParent()).getBottom()>readerScroll.getScrollY())return verse.ayah;
         }
         return content.ayah("Q:"+readerSurah+":"+readerStart);
+    }
+    private boolean isReaderVerseVisible(QuranText verse){
+        if(readerScroll==null||verse.getHeight()==0)return false;
+        int y=((View)verse.getParent()).getTop()+verse.getTop()-readerScroll.getScrollY();
+        int visible=Math.min(y+verse.getHeight(),readerScroll.getHeight()-readerScroll.getPaddingBottom())-Math.max(y,0);
+        return visible>=Math.min(verse.getHeight(),Math.max(1,verse.getLineHeight()/2));
     }
     private void refreshReaderListenUi(){
         FrameLayout button=readerListenButton;
         if(button==null||!button.isAttachedToWindow()||app==null||content==null)return;
-        int last=Math.min(content.surah(readerSurah).count,readerStart+7);
-        boolean currentPage=app.recitationActive&&app.recitationSurah==readerSurah&&app.recitationAyah>=readerStart&&app.recitationAyah<=last;
+        Ayah target=readerListenTarget();
+        if(target==null)return;
+        boolean currentPage=app.recitationActive&&app.recitationSurah==target.surah&&app.recitationAyah==target.number;
         boolean paused=currentPage&&app.recitationPaused;
-        String description=currentPage?(paused?"Resume ayah "+app.recitationAyah:"Pause ayah "+app.recitationAyah):"Listen from ayah "+readerStart;
+        String description=currentPage?(paused?"Resume ayah "+app.recitationAyah:"Pause ayah "+app.recitationAyah):"Listen from ayah "+target.number;
+        if(TextUtils.equals(button.getContentDescription(),description))return;
         button.setContentDescription(description);
         button.setTooltipText(description);
         button.setSelected(currentPage&&!paused);
@@ -1919,8 +2010,10 @@ public final class MainActivity extends Activity {
         int ayah=Math.max(1,Math.min(content.surah(surah).count,app.recitationAyah));
         Glass.PlaybackState state=recitationState(active);
         boolean paused=state==Glass.PlaybackState.PAUSED;
-        String location=surah+":"+ayah+" · "+content.surah(surah).name;
-        status.setText(state.label+" · "+location);status.setContentDescription(state.label+". "+location);
+        String coordinate=surah+":"+ayah+" · "+content.surah(surah).name;
+        String location=coordinate+"  ·  Open ayah ›";
+        status.setText(state.label+" · "+location);
+        status.setContentDescription(state.label+". "+coordinate+". Open current ayah");
         boolean canPrevious=surah>1||ayah>1,canNext=surah<114||ayah<content.surah(surah).count;
         if(recitationControlsPrevious!=null){
             String description=canPrevious?"Previous ayah":"Start of Quran";
@@ -2310,6 +2403,14 @@ public final class MainActivity extends Activity {
             if(activeDialog==dialog){activeDialog=null;if(tab==1&&reading&&!isFinishing()&&!isDestroyed())show();}
         });
         recitationControlsStatus=text(this,"",13,INK);
+        recitationControlsStatus.setMinimumHeight(dp(this,48));
+        recitationControlsStatus.setGravity(Gravity.CENTER);
+        recitationControlsStatus.setBackground(Glass.touch(this,Surface.Kind.BUTTON,highContrast));
+        recitationControlsStatus.setFocusable(true);
+        recitationControlsStatus.setOnClickListener(v->{
+            if(!app.recitationActive||recitationControlsDialog!=dialog)return;
+            activeDialog=null;dialog.dismiss();open(app.recitationSurah,app.recitationAyah);
+        });
         recitationControlsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(recitationControlsStatus);
         LinearLayout transport=row(this);pad(transport,0,6);
@@ -2597,7 +2698,7 @@ public final class MainActivity extends Activity {
                     int line=view.getLayout().getLineForOffset(value.offsetByCodePoints(0,cp));int[] v=new int[2],s=new int[2];view.getLocationInWindow(v);scroll.getLocationInWindow(s);
                     int y=scroll.getScrollY()+v[1]-s[1]+view.getTotalPaddingTop()+view.getLayout().getLineTop(line)-Math.round(position.lineOffsetDp*getResources().getDisplayMetrics().density);
                     scroll.scrollTo(0,Math.max(0,y));return true;
-                }finally{if(restoringReader==scroll)restoringReader=null;}
+                }finally{if(restoringReader==scroll){restoringReader=null;schedulePlaybackReveal();}}
             }
         });
     }
@@ -3373,6 +3474,7 @@ public final class MainActivity extends Activity {
     }
     private void startVoiceSession(){startVoiceSession(true);}
     private void prepareAudioForVoiceCapture(){
+        detachPlaybackFollow();
         if(translationSpeech!=null)translationSpeech.stop();
         if(app==null)return;
         if(app.audio!=null)app.audio.stop();
@@ -3720,6 +3822,7 @@ public final class MainActivity extends Activity {
         Ayah ayah=result.ayah;
         LinearLayout card=card(list,Surface.Kind.PANEL);
         searchResultHeading(card,"book",content.surah(ayah.surah).name+" · "+ayah.surah+":"+ayah.number);
+        if(response.trace.containsKey("spoken_question"))caption(card,"Possible voice match. Check the Arabic wording.");
         ArabicText original=arabic(ayah.arabic,25);
         // A sound-only group can include Arabic anchors from a different
         // ayah. Never paint the entire query on each individual source.
@@ -4017,20 +4120,35 @@ public final class MainActivity extends Activity {
         else caption(panel,"Consecutive ayahs in reading order. Choose where to start.");
         if(top.hypothesis>0)caption(panel,"Found using another voice transcription.");
         gap(panel,10);
+        List<Ayah> locations=new ArrayList<>();
+        for(SearchEngine.Result result:top.response.results)
+            if(result.passage==passage)locations.add(result.ayah);
+        showAyahLinks(panel,round,locations);
+    }
+    private void showRepeatedAyahs(LinearLayout parent,SearchRound round,List<Ayah> locations){
+        LinearLayout panel=card(parent,Surface.Kind.HERO);
+        pad(panel,16,12);
+        TextView heading=text(this,"Same wording in multiple ayahs",15,INK);
+        heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        panel.addView(heading);gap(panel,8);
+        showAyahLinks(panel,round,locations);
+    }
+    private void showAyahLinks(LinearLayout panel,SearchRound round,List<Ayah> locations){
         HorizontalScrollView scroll=new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setHorizontalScrollBarEnabled(locations.size()>3);
         scroll.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         LinearLayout links=row(this);scroll.addView(links);
-        for(int i=passage.first;i<=passage.last;i++){
-            int number=i;
-            TextView jump=button(passage.surah+":"+number,()->{
+        for(Ayah location:locations){
+            String reference=location.surah+":"+location.number;
+            TextView jump=button(reference,()->{
                 if(!ownsSearchSelection(round.generation,round.query)||!panel.isAttachedToWindow())return;
-                open(passage.surah,number);
+                open(location.surah,location.number);
             });
-            jump.setContentDescription("Open ayah "+passage.surah+":"+number);
+            jump.setContentDescription("Open ayah "+reference);
             jump.setMinimumHeight(dp(this,48));pad(jump,14,8);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
-            if(i>passage.first)lp.setMarginStart(dp(this,8));
+            if(links.getChildCount()>0)lp.setMarginStart(dp(this,8));
             links.addView(jump,lp);
         }
         panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
@@ -4065,6 +4183,7 @@ public final class MainActivity extends Activity {
     }
 
     private void searchScreen(){
+        detachPlaybackFollow();
         boolean newVoicePhrase=voiceEnabled()&&voiceFollowMode&&dispatchingVoiceTicket==0;
         // Opening search for this same speech ticket must keep its backpressure owner alive.
         cancelVoiceFollow(dispatchingVoiceTicket==0);voiceFollowMode=false;disposeReaderGlide();searchField=null;searchStatus=null;renderedSearchQuery=null;
@@ -4460,6 +4579,8 @@ public final class MainActivity extends Activity {
         final int pageStart=Math.min(requestedStart,lastStart),pageEnd=Math.min(pageStart+SEARCH_PAGE_SIZE,round.ranked.size());
         final int version=++round.renderVersion;
         final List<FederatedSearch.Entry> visible=new ArrayList<>(round.ranked.subList(pageStart,pageEnd));
+        // Every merge replaces the list. Capture this version before leaving the UI thread.
+        final List<FederatedSearch.Entry> ranked=pageStart==0?round.ranked:Collections.emptyList();
         final String edition=translationId;
         final int highlightColor=voiceHighlightColor();
         setSearchBusy(true);
@@ -4498,6 +4619,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 final Map<String,TranslationStore.Entry> translations=preparedTranslations;
+                final List<Ayah> locations=FederatedSearch.repeatedAyahs(ranked,round.query,round.signal);
                 final String metadataError=detailsError;
                 ui.post(()->{
                     if(!liveSearchRound(round)||round.renderVersion!=version)return;
@@ -4509,6 +4631,7 @@ public final class MainActivity extends Activity {
                     boolean passage=pageStart==0&&!visible.isEmpty()&&round.quran!=null&&round.quran.orderedResponse!=null
                         &&visible.get(0).response==round.quran.orderedResponse&&visible.get(0).quran.passage!=null;
                     if(passage)showPassagePreview(replacement,round,visible.get(0));
+                    else if(!locations.isEmpty())showRepeatedAyahs(replacement,round,locations);
                     showOtherSearchSource(round,replacement,visible);
                     if(round.scope!=UnifiedQuery.HADITH)showSearchShortcut(replacement,false,round.query);
                     if(round.scope!=UnifiedQuery.QURAN&&app.hadith!=null)showSearchShortcut(replacement,true,round.query);

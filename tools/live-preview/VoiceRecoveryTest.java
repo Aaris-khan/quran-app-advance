@@ -1460,6 +1460,48 @@ public final class VoiceRecoveryTest {
         assertEquals("सूरह बकरा آیت ۲۵۵",updates.get(0).displayText);
     }
 
+    @Test public void fixedLanguageStartsPromptlyWithoutACapabilityReply() {
+        voice.start("ar",false,false);pump(0);
+        SpeechRecognizer engine=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        assertNull(Shadows.shadowOf(engine).getLastRecognizerIntent());
+        pump(200);
+        assertEquals("ar",Shadows.shadowOf(engine).getLastRecognizerIntent().getStringExtra(RecognizerIntent.EXTRA_LANGUAGE));
+        assertTrue(voice.isOnDevice());
+    }
+
+    @Test public void frozenFirstReaderPartialCannotHoldTheMicForTenMinutes() throws Exception {
+        reader=true;
+        SpeechRecognizer engine=start(true);
+        RecognitionListener events=listener(engine);
+        AtomicInteger stops=countStopListening(engine);
+        events.onBeginningOfSpeech();pump(1500);
+        events.onPartialResults(words("الرحمن"));pump(9000);
+        events.onPartialResults(words("الرَّحْمَنُ","الرحيم"));pump(8999);
+        assertEquals(0,stops.get());
+        pump(1);assertEquals(1,stops.get());
+        events.onResults(words("الرحمن الرحيم"));
+        assertTrue(updates.get(updates.size()-1).isFinal);
+        pump(300);assertTrue(voice.isEnabled());
+        assertNotSame(events,listener(engine));
+    }
+
+    @Test public void frozenStreamingReaderRestartsAndStillAcceptsAQueuedFinal() throws Exception {
+        reader=true;
+        SpeechRecognizer engine=start(true);
+        RecognitionListener events=listener(engine);
+        AtomicInteger stops=countStopListening(engine);
+        events.onPartialResults(words("الحمد"));pump(150);
+        events.onPartialResults(words("الحمد لله"));pump(7900);
+        assertEquals(0,stops.get());
+        events.onPartialResults(words("الحمد لله رب"));pump(7999);
+        assertEquals(0,stops.get());
+        pump(1);assertEquals(1,stops.get());
+        events.onSegmentResults(words("الحمد لله رب العالمين"));pump(3500);
+        assertTrue(updates.get(updates.size()-1).isFinal);
+        assertTrue(Shadows.shadowOf(engine).isDestroyed());
+        assertTrue(voice.isEnabled());
+    }
+
     @Test public void changingAlternativesDoNotKeepAFrozenPrimaryAlive() throws Exception {
         SpeechRecognizer engine = start(true);
         RecognitionListener events = listener(engine);

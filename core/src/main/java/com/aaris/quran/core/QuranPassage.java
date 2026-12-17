@@ -135,13 +135,17 @@ public final class QuranPassage {
                         && words.get(d).size() > 4 && words.get(d).subList(0, 4).equals(PREFACE);
                 for (int start = 0; start <= (preface ? 4 : 0); start += 4) {
                     int consumed = plan.consumeAyah(0, start, words.get(d), alif.get(d), sounds.get(d));
+                    BitSet ends = plan.connectedEnds(null, start, words.get(d), sounds.get(d));
                     // A complete reading at one location also makes a
                     // similarly sounding multi-ayah location ambiguous.
-                    if (consumed == query.size()) return null;
-                    for (int last = d + 1; consumed > 0 && consumed < query.size()
-                            && last < d + 5 && consecutive(last - 1); last++) {
-                        consumed = plan.consumeAyah(consumed, 0, words.get(last), alif.get(last), sounds.get(last));
-                        if (consumed != query.size()) continue;
+                    if (consumed == query.size() || plan.complete(ends)) return null;
+                    for (int last = d + 1; (consumed > 0 && consumed < query.size()) || ends != null; last++) {
+                        if (last >= d + 5 || !consecutive(last - 1)) break;
+                        if (consumed > 0 && consumed < query.size())
+                            consumed = plan.consumeAyah(consumed, 0, words.get(last), alif.get(last), sounds.get(last));
+                        else consumed = -1;
+                        if (ends != null) ends = plan.connectedEnds(ends, 0, words.get(last), sounds.get(last));
+                        if (consumed != query.size() && !plan.complete(ends)) continue;
                         if (found != null) return null;
                         found = new QuranPassage(this, starts[d] + start, starts[last + 1], -1, false, 0, true, -1);
                     }
