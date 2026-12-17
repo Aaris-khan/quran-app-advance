@@ -714,8 +714,9 @@ public final class SearchEngine {
         int edits=span.spacingChanges+span.wordChanges;
         if(span.pronunciation)trace.put("passage_pronunciation",1);
         trace.put("passage_edits",edits);
-        if(span.spacingRepaired)trace.put("passage_spacing",edits);
+        if(span.spacingRepaired)trace.put("passage_spacing",span.spacingChanges);
         List<String> reasons=Collections.singletonList((span.pronunciation?"Pronunciation across consecutive ayahs · ":
+            span.spacingRepaired && span.wordChanges>0?"Possible passage, spacing and spelling differ · ":
             span.spacingRepaired?"Word spacing repaired · ":
             span.wordChanges==2?"Possible passage, two spellings differ · ":
             span.approximate?"Possible passage, one word differs · ":

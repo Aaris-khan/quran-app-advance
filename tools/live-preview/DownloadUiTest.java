@@ -739,10 +739,52 @@ public final class DownloadUiTest {
                 assertTrue("Opening line must be visible for "+ayah,first>=rect((View)field(activity,"readerScroll")).top
                         &&first+verse.getLayout().getLineBottom(0)<=rect((View)field(activity,"voiceDock")).top);
                 assertEquals("Pause ayah "+ayah,((View)field(activity,"readerListenButton")).getContentDescription());
+                Map<?,?> buttons=(Map<?,?>)field(activity,"readerPlayButtons");
+                for(Map.Entry<?,?> entry:buttons.entrySet())
+                    assertEquals("Only the playing ayah has a pause button",entry.getKey().equals("Q:2:"+ayah),
+                            ((View)entry.getValue()).isSelected());
                 if(ayah==257){invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pumpFrames(250);}
                 if(ayah<258)Shadows.shadowOf(player).invokeCompletionListener();
             }
         }finally{serviceHost.destroy();}
+    }
+
+    @Test public void aReaderPlayTapIsNotAManualScrollAndDoesNotDelayAudioFollow() throws Exception {
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true)
+                .putString("reciter",RecitationDownloads.IDS[0]).commit();
+        installSurahFixtures(2,255);
+        MainActivity activity=activity();
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);
+        pumpFrames(400);
+        View verse=(View)((Map<?,?>)field(activity,"readerVerses")).get("Q:2:255");
+        android.widget.ScrollView scroll=(android.widget.ScrollView)field(activity,"readerScroll");
+        scroll.scrollBy(0,rect(verse).top-rect(scroll).bottom+100);
+        View play=(View)((Map<?,?>)field(activity,"readerPlayButtons")).get("Q:2:255");
+        Rect location=rect(play),viewport=rect(scroll);
+        assertTrue("The real button must be on screen",viewport.contains(location.centerX(),location.centerY()));
+        long now=android.os.SystemClock.uptimeMillis();
+        for(int action:new int[]{android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP}){
+            android.view.MotionEvent event=android.view.MotionEvent.obtain(now,now+action*55,action,
+                    location.centerX()-viewport.left,location.centerY()-viewport.top,0);
+            try{scroll.dispatchTouchEvent(event);}finally{event.recycle();}
+        }
+        pumpFrames(100);
+        Intent start=Shadows.shadowOf(app).getNextStartedService();
+        assertNotNull(start);assertEquals(255,start.getIntExtra("ayah",0));
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            service.onStartCommand(start,0,1);
+            app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
+            MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
+            Shadows.shadowOf(player).invokePreparedListener();pumpFrames(180);
+            assertTrue(player.isPlaying());
+            assertTrue("First Arabic line clears dock directly after a tap",
+                    rect(verse).top+verse.getPaddingTop()+((QuranText)verse).getLayout().getLineBottom(0)
+                            <=rect((View)field(activity,"voiceDock")).top);
+            assertTrue(play.isSelected());
+        }finally{host.destroy();}
     }
 
     private void installRecitationFixtures(int... ayahs)throws Exception{

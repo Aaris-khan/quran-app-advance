@@ -44,7 +44,13 @@ public final class Arabic {
         StringBuilder spelling = new StringBuilder(original.length());
         for (int i = 0; i < original.length(); i++) {
             char c = original.charAt(i);
-            if (c == 'ى' && i + 1 < original.length() && original.charAt(i + 1) == '\u0670') {
+            // In the printed ـوٰة ending the waw carries the long vowel
+            // (الصَّلَوٰة → الصلاة). Replacing just the mark adds a spurious
+            // consonant. Never apply this fold to an unmarked waw.
+            if (c == 'و' && original.startsWith("وٰة", i)) {
+                c = 'ا';
+                i++;
+            } else if (c == 'ى' && i + 1 < original.length() && original.charAt(i + 1) == '\u0670') {
                 i++;
                 int next = i + 1;
                 while (next < original.length() && searchMark(original.charAt(next))) next++;

@@ -132,6 +132,7 @@ public final class VoiceGainChecks {
         immediateSpeech();
         afterPause();
         steadyQuietReading();
+        breathAfterSoftSpeech();
         abruptChanges();
         sustainedBreath();
         return checks;
@@ -168,7 +169,42 @@ public final class VoiceGainChecks {
         }
     }
 
+    private static void breathAfterSoftSpeech() {
+        for (int kind = 0; kind < 3; kind++) {
+            java.util.Random random = new java.util.Random(234);
+            int lifted = 0;
+            for (int trial = 0; trial < 180; trial++) {
+                VoiceGain filter = new VoiceGain();
+                short[] frame = new short[VoiceGain.FRAME_SAMPLES];
+                for (int i = 0; i < 3; i++) filter.process(tone(23, i * frame.length));
+                for (int i = 0; i < 5 + trial % 20; i++) filter.process(new short[frame.length]);
+                double envelope = 0;
+                for (int i = 0; i < frame.length; i++) {
+                    double t = i * 2 * Math.PI / VoiceGain.SAMPLE_RATE;
+                    envelope = .962 * envelope + 2 * random.nextGaussian();
+                    double value = 3 * random.nextGaussian();
+                    if (kind == 0) value += envelope * Math.sin((840 + 14 * trial) * t);
+                    if (kind == 1) value += 6 * random.nextGaussian();
+                    if (kind == 2) value += 9 * Math.cos(60 * t);
+                    frame[i] = (short)Math.round(value);
+                }
+                double before = rms(frame);
+                filter.process(frame);
+                if (rms(frame) > 3 * before) lifted++;
+            }
+            check(kind == 0 ? lifted >= 90 : lifted <= 2,
+                    "Reacquire a soft fricative after a vowel without mistaking room noise for speech: " + kind + " " + lifted);
+        }
+    }
+
     private static void abruptChanges() {
+        for (int n = 1; n < 5; n++) {
+            VoiceGain filter = new VoiceGain();
+            for (int i = 0; i < n; i++) filter.process(tone(20, i * VoiceGain.FRAME_SAMPLES));
+            short[] loud = tone(8000, n * VoiceGain.FRAME_SAMPLES);
+            filter.process(loud);
+            check(peak(loud) < 7000 && rms(loud) > 1000, "Rapid change after " + n + " quiet frames");
+        }
         // The limiter should follow a loud vowel after a faint one without
         // blasting its first samples, then recover on the next soft word.
         for (int level : new int[]{2400, 7000, 21000, 31000}) {

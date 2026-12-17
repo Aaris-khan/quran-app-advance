@@ -7,7 +7,8 @@ public final class VoiceGain {
     private static final double MAX_GAIN = 22, TARGET_RMS = 2400, PEAK_LIMIT = 30_000;
     private static final int RAMP_SAMPLES = SAMPLE_RATE / 200; // 5 ms, no look-ahead
     private double lastInput, highPass, gain = 1, floor = 16;
-    private int voiceHold, quietFrames, softBlocks;
+    private int voiceHold, quietFrames;
+    private boolean boostedSyllable;
     private boolean recalibrateAfterPause;
     // Opening window for a consonant before the first vowel. A long
     // pause before speaking is free.
@@ -49,7 +50,16 @@ public final class VoiceGain {
         // Restarting the onset boost on every short breath pumps its level.
         if (rms >= 120 || noiseReducer.established()) recalibrateAfterPause = true;
         if (rms < 4 && peak <= 16) {
-            if (quietFrames < 8 && ++quietFrames == 8 && recalibrateAfterPause) {
+            if (quietFrames < 8) quietFrames++;
+            // A quiet vowel ends the initial spectral check. After 80 ms
+            // of near-silence let the next breathy consonant earn its own
+            // gain, even in a long segmented session with no loud frames.
+            // Keep the learned floor and the gain ramp through the breath.
+            if (quietFrames == 4 && !noiseReducer.established()) {
+                openingFrames = 8;
+                extendedFrames = 0;
+            }
+            if (quietFrames == 8 && recalibrateAfterPause) {
                 recalibrateAfterPause = false;
                 noiseReducer.reset();
                 openingFrames = 8;
@@ -121,11 +131,13 @@ public final class VoiceGain {
         // Keep its first few milliseconds within the same range as the
         // steady vowel, even if the peak limiter alone would permit more.
         double start = Math.min(gain, ceiling);
-        if (softBlocks >= 5 && rms > 600 && peak < 4 * rms && target < start) {
+        // One boosted 20 ms frame is enough to reach high gain. A fast
+        // speaker can change level well before a full syllable has passed.
+        if (boostedSyllable && rms > 600 && peak < 4 * rms && target < start) {
             start = Math.min(start, 1.6 * TARGET_RMS / rms);
             gain = start;
         }
-        softBlocks = rms < 100 && voiceHold > 0 && rms >= 3 ? Math.min(5, softBlocks + 1) : 0;
+        boostedSyllable = rms < 600 && voiceHold > 0 && rms >= 3;
         double response = target < gain ? .75 : voiced ? .82 : .35;
         gain = Math.min(ceiling, gain + (target - gain) * response);
         double step = (gain - start) / RAMP_SAMPLES;

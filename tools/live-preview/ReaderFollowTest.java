@@ -203,6 +203,12 @@ public final class ReaderFollowTest {
         assertEquals(app.content.ayah(nextId).arabic,excerpt.getText().toString());
         assertEquals(View.VISIBLE,opening.getVisibility());
         View mic=(View)field(activity,"voiceDock");
+        TextView heard=(TextView)field(mic,"heard");
+        if(ayah==282){
+            int total=source.tokens.size();
+            assertTrue("The counter uses source position even after a six-word partial",
+                    heard.getLayout().getText().toString().contains(total+"/"+total));
+        }
         ScrollView scroll=(ScrollView)field(activity,"readerScroll");
         assertTrue("Live Arabic cannot paint behind the microphone",scroll.getClipToPadding());
         assertTrue(windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom()<=windowY(mic));
@@ -233,6 +239,8 @@ public final class ReaderFollowTest {
                     windowY(arrived) + arrived.voiceLineCenterY() < windowY(mic));
             pump(440);
             assertEquals(nextId,field(activity,"voiceAnchorId"));
+            assertTrue("The word counter switches with the actual highlight",
+                    heard.getLayout().getText().toString().contains("5/"+next.tokens.size()));
             assertEquals(count,card.getChildCount());
             QuranText confirmed=verse(activity,nextId);
             float y=windowY(confirmed)+confirmed.voiceLineCenterY();
@@ -241,9 +249,37 @@ public final class ReaderFollowTest {
         invoke(activity,"stopVoice");pump(100);
         assertEquals(count,card.getChildCount());
         assertSame(translation,card.getChildAt(index+1));
+        assertEquals("Stopped reading clears the counter",0,field(mic,"word"));
         assertFalse("Normal scrolling returns after capture",scroll.getClipToPadding());
         hints.clear();glide(activity).addOpeningHints(hints);
         assertTrue(hints.isEmpty());
+    }
+
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void finalWordImmediatelyRevealsACompleteNextLine() throws Exception {
+        try (ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            VoiceFollowGlide live=glide(activity);
+            Layout layout=active.getLayout();
+            int last=layout.getLineCount()-1;
+            live.followQuran(active,layout.getLineStart(last-3),false,4,3,next,next.ayah);
+            pump(900);
+            int bottom=windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom();
+            scroll.scrollBy(0,windowY(active)+active.getTotalPaddingTop()+layout.getLineBottom(last)-bottom);
+            // The final line is readable but its successor has no space yet.
+            live.followQuran(active,layout.getLineStart(last),false,16,5,next,next.ayah);
+            pump(90);
+            ViewGroup card=(ViewGroup)active.getParent();
+            ViewGroup band=(ViewGroup)card.getChildAt(card.indexOfChild(active)+1);
+            TextView preview=(TextView)band.getChildAt(1);
+            assertTrue("Show the first line without waiting for the full glide",
+                    windowY(preview)+preview.getTotalPaddingTop()+preview.getLayout().getLineBottom(0)<=bottom);
+            assertTrue(windowY(active)+active.getTotalPaddingTop()+layout.getLineTop(last)>=windowY(scroll));
+            assertEquals("No advance on preview",-1,field(next,"voiceStart"));
+        }
     }
 
     @Test public void microphoneStartsFromVisibleLinesInsideALongAyah() throws Exception {
@@ -634,6 +670,22 @@ public final class ReaderFollowTest {
                 assertFalse(glide.isYieldingToUser());
                 assertEquals(source.arabic,verse(activity,source.id).getText().toString());
             }
+        }
+    }
+
+    @Test @Config(qualifiers="w320dp-h580dp-mdpi") public void firstMicPhraseUsesTheVisibleOccurrenceOfARepeatedAyah() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,55,16);
+            QuranText visible=verse(activity,"Q:55:13"),previous=verse(activity,"Q:55:16");
+            assertEquals(visible.ayah.arabic,previous.ayah.arabic);
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            scroll.scrollBy(0,windowY(visible)-windowY(scroll)-12);pump(300);
+            assertTrue("Hidden earlier selection "+windowY(previous)+" vs "+(windowY(scroll)+scroll.getHeight()),windowY(previous)>windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom());
+            startMicrophone(activity);
+            hearLocal(activity,new VoiceTranscript().acceptReader(1,Collections.singletonList(visible.ayah.arabic),false,100));
+            pump(300);
+            assertEquals("The hidden occurrence must not pull the reader back","Q:55:13",field(activity,"voiceAnchorId"));
+            assertEquals(-1,field(previous,"voiceStart"));
         }
     }
 

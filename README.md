@@ -231,6 +231,18 @@ service phrases from the visible lines to help it get started. The highlight
 and saved position stay on the words you actually read. The preview goes
 away when the next ayah takes over or you turn off the microphone.
 
+If you scroll from 55:16 to 55:13 before starting the microphone, the
+reader uses the visible occurrence of the repeated verse. On longer ayahs
+the thin line below the recognized words tracks the highlighted position
+from right to left. When there is room, the counter also shows the word
+number in the displayed Arabic. The counter can move back if you repeat
+a line. It does not grade your recitation.
+
+If the speech service misses the last word, a distinctive two-word opening
+can still move the reader into the next ayah. A joined pair with one more
+clear word can also establish the new location. The reader waits when
+nearby Arabic repeats or when the missing word could change a negation.
+
 A single recognition result can contain the end of one ayah and the beginning
 of the next. For instance, `الحمد لله رب العالمين الرحمن الرحيم` can take the
 reader directly to the final word of 1:3. If the same result continues with
@@ -257,6 +269,11 @@ and the partial results supplied by the Android speech service.
 In Quran search, try `الحمد لله rabbil alameen`, `कुल हुवल्लाह अहद` or
 `قل اعوذ birabbil falaq`. The app compares sound and context while keeping
 the original text and the spoken or typed query available for review.
+
+A search that spans consecutive ayahs can recover a missing space and
+a single spelling error together. Both ends and at least six words must
+match. Check the original Arabic in the suggested passage. This kind of
+approximate result cannot move the live reader.
 
 See the [recitation and search audit](docs/RECITATION_SEARCH_2026_12_16.md)
 for the benchmark, test inputs, audio replay and phone checks.

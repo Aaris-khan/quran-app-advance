@@ -51,7 +51,7 @@ public final class QuranPassage {
 
     TextMatch match(Index index, List<String> spoken) {
         if (pronunciation) return TextMatch.pronunciation(spoken.size(), spoken.size(), .95, 1, 1);
-        if (spacingRepaired) return TextMatch.orderedPassage(end - start, end - start, 0).withSpacingRepair();
+        if (spacingRepaired) return TextMatch.orderedPassage(end - start - wordChanges, end - start, 0).withSpacingRepair();
         int q = 0, exact = 0, matched = 0;
         for (int d = firstDoc; d <= lastDoc; d++) {
             int from = Math.max(start, index.starts[d]), to = Math.min(end, index.starts[d + 1]);
@@ -258,20 +258,33 @@ public final class QuranPassage {
             if (best != null || n < 8) return best;
             int anchor = counts[0] <= counts[n - 1] ? 0 : n - 1;
             candidates.clear();
-            addStarts(candidates, query, anchor, hits[anchor], 0);
-            return twoSpellings(query, candidates);
+            // The last anchor may be one source word farther along if
+            // two words were joined. The first anchor never shifts.
+            addStarts(candidates, query, anchor, hits[anchor], anchor == 0 ? 0 : 1);
+            return twoRepairs(query, candidates);
         }
 
-        // Only after stronger alignments have failed. Keep both endpoints,
-        // require six unchanged words and allow a single letter in each of
-        // two different ayahs. This path never feeds live reader positions.
-        private QuranPassage twoSpellings(List<String> query, BitSet candidates) {
+        // Only after stronger alignments have failed. Keep both endpoints
+        // and at least six intact words. A second spelling or a missing
+        // space must be separated from the first error by a literal run.
+        // Never feed these results into live reader positions.
+        private QuranPassage twoRepairs(List<String> query, BitSet candidates) {
             if (candidates.cardinality() > MAX_STARTS) return null;
             QuranPassage found = null;
             int n = query.size();
             locations:
             for (int s = candidates.nextSetBit(0); s >= 0; s = candidates.nextSetBit(s + 1)) {
                 cancelled();
+                int prefix = literal(query, 0, s);
+                if (prefix == 0 || prefix >= n - 3) continue;
+                if (s + n < starts[docs.size()]) {
+                    for (int order = 0; order < 2; order++) {
+                        QuranPassage mixed = mixedRepair(query, s, prefix, order == 0);
+                        if (mixed == null) continue;
+                        if (found != null) return null;
+                        found = mixed;
+                    }
+                }
                 int d = document(s), firstChange = -1, firstDoc = -1, secondChange = -1;
                 for (int i = 0; i < n; i++) {
                     int pos = s + i;
@@ -283,10 +296,7 @@ public final class QuranPassage {
                     String heard = query.get(i), word = words.get(d).get(offset);
                     if (matches(d, offset, heard)) continue;
                     if (i == 0 || i == n - 1 || secondChange >= 0 || firstDoc == d || firstChange == pos - 1
-                            || words.get(d).size() == 1 || heard.length() < 4 || word.length() < 4
-                            || ArabicPassage.protectedWord(heard) || ArabicPassage.protectedWord(word)
-                            || WordSpacing.possibleJoinedNegative(heard) || WordSpacing.possibleJoinedNegative(word)
-                            || TextMatch.distance(heard, word, 1) != 1) continue locations;
+                            || words.get(d).size() == 1 || !spellingSlip(heard, word)) continue locations;
                     if (firstChange < 0) { firstChange = pos; firstDoc = d; }
                     else secondChange = pos;
                 }
@@ -294,7 +304,35 @@ public final class QuranPassage {
                 if (found != null) return null;
                 found = new QuranPassage(this, s, s + n, firstChange, false, 0, false, secondChange);
             }
-            return found;
+            return found != null && found.first == found.last ? null : found;
+        }
+
+        private static boolean spellingSlip(String heard, String word) {
+            return heard.length() >= 4 && word.length() >= 4
+                    && !ArabicPassage.protectedWord(heard) && !ArabicPassage.protectedWord(word)
+                    && !WordSpacing.possibleJoinedNegative(heard) && !WordSpacing.possibleJoinedNegative(word)
+                    && TextMatch.distance(heard, word, 1) == 1;
+        }
+
+        /** Exactly one joined pair and one single-letter error. Both
+         * sites are internal, and crossing a source gap is disallowed
+         * even when the spelling error falls right on the boundary. */
+        private QuranPassage mixedRepair(List<String> query, int start, int first, boolean joinFirst) {
+            int n = query.size();
+            int second = literal(query, first + 1, start + first + (joinFirst ? 2 : 1));
+            if (second <= first + 1 || second >= n - 1) return null;
+            int join = joinFirst ? first : second;
+            int typo = joinFirst ? second : first;
+            if (seam(query, start, join, start + join, 1) != Spacing.VERIFIED
+                    || WordSpacing.possibleJoinedNegative(query.get(join))) return null;
+            int change = start + typo + (joinFirst ? 1 : 0);
+            int d = document(change);
+            if (words.get(d).size() < 2 || starts[d] == change && !consecutive(d - 1)
+                    || starts[d + 1] == change + 1 && !consecutive(d)) return null;
+            String typed = query.get(typo), word = words.get(d).get(change - starts[d]);
+            if (matches(d, change - starts[d], typed) || !spellingSlip(typed, word)
+                    || literal(query, second + 1, start + second + 2) != n) return null;
+            return new QuranPassage(this, start, start + n + 1, change, false, 1);
         }
 
         /** Minimum total posting count for a separated triple, in linear time. */

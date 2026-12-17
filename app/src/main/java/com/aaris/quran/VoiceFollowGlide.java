@@ -84,6 +84,12 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     long remainingUserYieldMs() { return userYield.remainingDelay(SystemClock.uptimeMillis()); }
 
+    // The click that requests Play finishes in the ScrollView too. It is
+    // explicit navigation, so it must not start a four-second scroll hold.
+    void onPlaybackRequested() {
+        if (!userYield.isTouching()) userYield.reset();
+    }
+
     void addOpeningHints(List<String> hints) {
         if (readingQuran && usable() && !isYieldingToUser()) lookAhead.addVisibleHints(hints);
     }
@@ -302,6 +308,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         // The center may be in view while the baseline or vowel marks
         // are still behind the mic. Use actual shaped line bounds.
         int minimum = lineReveal();
+        if (readingQuran && offset >= 0 && distance > 0 && minimum >= 0)
+            minimum = Math.max(minimum, lookAhead.revealOpening(sourceY - scroll.getPaddingTop(), readableHeight()));
         if (Math.abs(minimum) > Math.abs(delta) && Math.signum(minimum) == Math.signum(distance))
             delta = (int) Math.copySign(Math.min(Math.abs(distance), Math.abs(minimum)), distance);
         if (delta != 0) {

@@ -57,8 +57,44 @@ final class PassageChecks {
                 .searchText(pair,5).passage == null,"Misaligned hints must not support a passage");
     }
 
+    private static void joinedAndMisspelled() {
+        SearchEngine.Document a = row(2, 4, 3, "مدينة جميلة قرب شجرة خضراء");
+        SearchEngine.Document b = row(2, 5, 4, "طريق طويل بين بيوت صغيرة");
+        SearchEngine index = new SearchEngine(Arrays.asList(a, b));
+        String joined = "مدينة جميلة قرب شجرةخضراء طريق طوبل بين بيوت صغيرة";
+        String typo = "مدينة جمبلة قرب شجرة خضراء طريق طويلبين بيوت صغيرة";
+        for (String input : Arrays.asList(joined, typo)) {
+            SearchEngine.Response answer = index.searchText(input, 4);
+            check(answer.passage != null && answer.passage.approximate
+                    && answer.passage.reference().equals("2:4–5") && answer.passage.wordChanges == 1
+                    && answer.passage.spacingChanges == 1, "Recover separate spacing and spelling errors " + input);
+            check(answer.results.size() >= 2 && answer.results.get(0).match.exact == 0
+                    && answer.results.get(0).match.matched == 9 && answer.trace.get("passage_edits") == 2
+                    && answer.trace.get("passage_spacing") == 1
+                    && !answer.results.get(input.equals(joined) ? 1 : 0).evidenceQuery.contains(
+                            input.equals(joined) ? "طويل" : "جميلة"),
+                    "Neither an inferred spelling nor an exact quotation can be displayed");
+            check(index.exactSpeechPassage(input) == null && index.previewPassage(input) == null
+                    && index.searchRecitation(input, 2).passage == null, "Repairs are search-only");
+        }
+        for (String bad : Arrays.asList(joined.replace("طوبل", "قصير"), joined.replace("طريق طوبل", "طربق طويل"),
+                joined.replace("شجرةخضراء", "شجرةلاخضراء"), typo.replace("بيوت صغيرة", "بيوت صغبـرة")))
+            check(index.searchText(bad, 5).passage == null, "Do not broaden the repair budget " + bad);
+        for (SearchEngine.Document gap : Arrays.asList(row(3, 1, 4, b.ayah.arabic), row(2, 5, 8, b.ayah.arabic),
+                row(2, 6, 4, b.ayah.arabic)))
+            check(new SearchEngine(Arrays.asList(a,gap)).searchText(joined,5).passage == null, "Never bridge a source gap");
+        SearchEngine repeated = new SearchEngine(Arrays.asList(a,b,row(3,1,5,a.ayah.arabic),row(3,2,6,b.ayah.arabic)));
+        check(repeated.searchText(joined, 5).passage == null, "A tie cannot become a single repaired passage");
+        for (String protectedWord : Arrays.asList("لا", "لم", "لن", "ما", "وما")) {
+            SearchEngine.Document guarded = row(2,4,3,a.ayah.arabic.replace("خضراء",protectedWord));
+            check(new SearchEngine(Arrays.asList(guarded,b)).searchText(joined.replace("خضراء",protectedWord), 4).passage == null,
+                    "Do not hide a protected particle " + protectedWord);
+        }
+    }
+
     static int run() {
         checks = 0;
+        joinedAndMisspelled();
         spokenPassages();
         SearchEngine.Document first = row(1, 1, 1, "بداية كلمة زرقاء");
         SearchEngine.Document middle = row(1, 2, 2, "شمس صغيرة");

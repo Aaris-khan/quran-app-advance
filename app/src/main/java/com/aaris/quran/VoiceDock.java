@@ -27,6 +27,8 @@ final class VoiceDock extends LinearLayout {
     private final FrameLayout button;
     private final Glass.Icon icon;
     private final InputLevel level;
+    private final Paint positionPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int word,wordCount,trackInk,positionInk;
     private boolean highContrast,micEnabled,following,finalTranscript;
     private int backgroundVersion=Glass.appearanceVersion();
     private String transcript="",anchor="",fullDetail="";
@@ -52,7 +54,9 @@ final class VoiceDock extends LinearLayout {
             }
         });
         statusPanel.addView(status,new LinearLayout.LayoutParams(-1,-2));
-        heard=Glass.text(context,"",12,MUTED);heard.setMaxLines(2);
+        positionPaint.setStrokeWidth(dp(context,2));
+        positionPaint.setStrokeCap(Paint.Cap.ROUND);
+        heard=Glass.text(context,"",13,INK);heard.setMaxLines(2);
         heard.setEllipsize(TextUtils.TruncateAt.END);
         heard.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         heard.setPadding(0,dp(context,2),0,0);
@@ -120,6 +124,10 @@ final class VoiceDock extends LinearLayout {
             if(width<=0||TextUtils.isEmpty(source))return source;
             String label=finalTranscript?"Heard":state==PersistentVoiceController.State.PROCESSING?"Checking":"Hearing";
             if(!anchor.isEmpty())label=anchor+" · "+label;
+            if(word>0){
+                String full=label+" · "+word+"/"+wordCount;
+                if(heard.getPaint().measureText(full)<=width)label=full;
+            }
             CharSequence title=TextUtils.ellipsize(label,heard.getPaint(),width,TextUtils.TruncateAt.END);
             CharSequence recent=TextUtils.ellipsize(transcript,heard.getPaint(),width,TextUtils.TruncateAt.START);
             return title+"\n"+recent;
@@ -149,16 +157,40 @@ final class VoiceDock extends LinearLayout {
         status.setTooltipText(fullDetail);
         button.setAlpha(1f);
         level.setActive(enabled&&(state==PersistentVoiceController.State.LISTENING||state==PersistentVoiceController.State.HEARING));
-        if(!enabled){transcript="";anchor="";}
+        if(!enabled){transcript="";anchor="";word=wordCount=0;}
         renderTranscript();
     }
 
     /** Recognition text is a separately labelled preview, never inserted in scripture. */
     void transcript(String value,boolean isFinal,String sourceAnchor){
+        transcript(value,isFinal,sourceAnchor,0,0);
+    }
+
+    void transcript(String value,boolean isFinal,String sourceAnchor,int current,int count){
         String text=value==null?"":value,source=sourceAnchor==null?"":sourceAnchor;
-        if(finalTranscript==isFinal&&transcript.equals(text)&&anchor.equals(source))return;
+        // This is the highlighted word's position in the original Arabic,
+        // independent of how many words the provider returned or omitted.
+        if(!micEnabled||!following||source.isEmpty()||text.isEmpty()||count<12||current<1||current>count)
+            current=count=0;
+        if(finalTranscript==isFinal&&transcript.equals(text)&&anchor.equals(source)
+                &&current==word&&count==wordCount)return;
         transcript=text;finalTranscript=isFinal;anchor=source;
+        word=current;wordCount=count;
         renderTranscript();
+        invalidate();
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas){
+        super.dispatchDraw(canvas);
+        if(word<=0||heard.getVisibility()!=VISIBLE||status.getVisibility()!=GONE)return;
+        float left=statusPanel.getLeft()+statusPanel.getPaddingLeft();
+        float right=statusPanel.getRight()-statusPanel.getPaddingRight();
+        float y=statusPanel.getBottom()-dp(getContext(),6);
+        if(right<=left)return;
+        positionPaint.setColor(trackInk);
+        canvas.drawLine(left,y,right,y,positionPaint);
+        positionPaint.setColor(positionInk);
+        canvas.drawLine(right-(right-left)*word/wordCount,y,right,y,positionPaint);
     }
 
     private void renderTranscript(){
@@ -171,7 +203,7 @@ final class VoiceDock extends LinearLayout {
             ||state==PersistentVoiceController.State.LISTENING||checking);
         status.setVisibility(compact?View.GONE:View.VISIBLE);
         String caption=show?(finalTranscript?"Heard: ":checking?"Checking: ":"Hearing: ")+transcript:"";
-        if(show&&!anchor.isEmpty())caption="Reader "+anchor+" · "+caption;
+        if(show&&!anchor.isEmpty())caption="Reader "+anchor+(word>0?" · "+word+"/"+wordCount:"")+" · "+caption;
         if(!TextUtils.equals(heard.getText(),caption))heard.setText(caption);
         heard.setVisibility(show?View.VISIBLE:View.GONE);
         // Keep the focusable options control stable during partials as well: changing
@@ -197,7 +229,10 @@ final class VoiceDock extends LinearLayout {
 
     private void refreshInk(){
         status.setTextColor(highContrast?INK:MUTED);
-        heard.setTextColor(highContrast?INK:MUTED);
+        heard.setTextColor(INK);
+        int surface=Glass.appearance.effectiveSurface();
+        positionInk=highContrast?INK:Appearance.readable(Glass.appearance.accent,surface);
+        trackInk=Appearance.mix(surface,positionInk,.18f);
         int fill=micEnabled?Glass.appearance.accent:Appearance.mix(Glass.appearance.buttonSurface(),Glass.appearance.accent,.15f);
         icon.color=micEnabled?Appearance.readable(0xffffffff,fill):Glass.appearance.buttonInk();
         if(highContrast)icon.color=Appearance.readable(icon.color,fill);
