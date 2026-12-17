@@ -66,6 +66,7 @@ import org.robolectric.shadows.ShadowMediaPlayer;
 public final class VoiceDispatchTest {
     private QuranApp app;
     @Before public void ready() throws Exception {
+        PacedMicrophone.install();
         app=(QuranApp)RuntimeEnvironment.getApplication();AtomicBoolean ready=new AtomicBoolean();app.ready(()->ready.set(true));
         await(()->ready.get()&&!app.hadithLoading,90);assertNull(app.loadError);assertNotNull(app.hadithLoadError,app.hadith);
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
@@ -550,23 +551,23 @@ public final class VoiceDispatchTest {
         }
     }
 
-    @Test public void languageControlDistinguishesAutomaticChoiceFromProviderFallback() throws Exception {
+    @Test public void singleMicReportsAutomaticLanguageFallbackWithoutASecondControl() throws Exception {
         app.getSharedPreferences("voice_session",0).edit().putBoolean("auto_language",true).commit();
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             invoke(activity,"searchScreen");
-            TextView language=(TextView)field(activity,"voiceSearchLanguage");
-            assertTrue(language.getText().toString().contains("Auto"));
-            assertTrue(language.getContentDescription().toString().contains("Automatic"));
-            invoke(activity,"voiceSearch");readyProvider();
-            assertTrue(language.getText().toString().contains("Auto"));
+            VoiceDock dock=(VoiceDock)field(activity,"voiceDock");
+            assertEquals(View.GONE,dock.getChildAt(0).getVisibility());
+            assertTrue(dock.getChildAt(1).performClick());readyProvider();
+            assertTrue(dock.getChildAt(0).getContentDescription().toString().contains("Automatic"));
             Shadows.shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
                 .triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED);pump(300);readyProvider();
             String fallback=java.util.Locale.forLanguageTag("ar").getDisplayLanguage();
-            assertTrue("The active fallback is visible",language.getText().toString().contains(fallback));
-            assertTrue(language.getContentDescription().toString().contains(fallback));
-            invoke(activity,"stopVoice");
-            assertTrue("A provider fallback must not change the saved choice",language.getText().toString().contains("Auto"));
+            assertTrue(dock.getChildAt(0).getContentDescription().toString().contains(fallback));
+            assertFalse(dock.getChildAt(0).getContentDescription().toString().contains("Automatic"));
+            assertTrue(dock.getChildAt(1).performClick());
+            assertEquals(View.GONE,dock.getChildAt(0).getVisibility());
+            assertTrue("Fallback must not change the saved choice",app.getSharedPreferences("voice_session",0).getBoolean("auto_language",false));
         }
     }
 

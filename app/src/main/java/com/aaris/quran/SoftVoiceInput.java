@@ -18,7 +18,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.DoubleConsumer;
 
-/** One opt-in microphone pipe. Only the selected Android recognizer receives the live PCM. */
+/** One adaptive microphone pipe. Only the selected Android recognizer receives the live PCM. */
 final class SoftVoiceInput implements PersistentVoiceController.AudioInput {
     private static final int BYTES_PER_FRAME = 2 * VoiceGain.FRAME_SAMPLES;
     private final ParcelFileDescriptor reader, writer;

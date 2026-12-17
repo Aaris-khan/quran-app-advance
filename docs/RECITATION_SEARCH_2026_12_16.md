@@ -144,6 +144,6 @@ The first run resamples to 16 kHz, adjusts tempo and amplitude, processes comple
 ### Physical phone acceptance still open
 
 1. Open Al-Fatiha in Arabic focus mode. Keep the same device, speech service, Arabic language setting and mouth-to-phone distance for all trials.
-2. Recite 1:2–7 continuously at normal and fast pace, then repeat quietly. On Android 13 or later, long-press the mic and choose **Soft voice boost** then **Enable boost**. Repeat each condition three times with standard and boosted input. Note any fallback.
+2. Tap the microphone once. Recite 1:2–7 continuously at normal and fast pace, then repeat quietly. Repeat each condition three times. Current builds adjust gain automatically on compatible Android 13 and later devices. Record which input the service accepts and any fallback.
 3. Compare the heard text with the highlighted word and visible line. Note the first usable partial and any incorrect jump, missed ayah, clipped ending or catch-up delay. Repeat with a skipped word, repeated ayah, steady fan noise, manual scroll, mute and app pause.
 4. Use Android Studio system tracing and memory profiling for sustained reading, including a cold start and a warm repeat. Measure speech-to-callback delay separately from callback-to-visible-highlight time, dropped frames, peak memory and battery use. No phone measurements are claimed here.

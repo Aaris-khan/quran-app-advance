@@ -48,6 +48,8 @@ public final class PersistentVoiceController implements AutoCloseable {
         default boolean readerContext() { return followingReader(); }
         /** Supply current, visible source text via setBiasingPhrases once per supported request. */
         default void onPrepareHints() { }
+        /** No audio is sent to a phone service until it is explicitly allowed. */
+        default void onPhoneServiceNeeded() { }
         /** A bounded visual input level, 0..1; no audio samples are exposed. */
         default void onLevel(float level) { }
     }
@@ -79,6 +81,11 @@ public final class PersistentVoiceController implements AutoCloseable {
     private final InputFactory inputFactory;
     private AudioInput input;
     private boolean softVoice, inputUnsupported;
+    // Don't retry a rejected pipe on every quick tap. The two speech
+    // services can have different input support. No audio or decision
+    // survives this controller, and a new session can probe again later.
+    private static final long INPUT_RECHECK_MS = 60_000;
+    private long offlineRetryAfter, phoneRetryAfter;
     // The descriptor closes at end-of-speech, before the provider reports the
     // outcome. Keep the capture mode until this particular request finishes.
     private boolean requestUsedBoost, requestSegmented, segmentationDisabled;
@@ -168,7 +175,9 @@ public final class PersistentVoiceController implements AutoCloseable {
     private void retryStandardInput(long epoch, long request) {
         if (!accepts(epoch, request) || !requestUsedBoost) return;
         inputUnsupported = true;
-        switchBackend(epoch, request, "Soft voice boost unavailable. Using the standard microphone…");
+        if (onDevice) offlineRetryAfter = now() + INPUT_RECHECK_MS;
+        else phoneRetryAfter = now() + INPUT_RECHECK_MS;
+        switchBackend(epoch, request, "Reconnecting microphone…");
     }
 
     /** Optional source-derived hints, applied only to the next request; never interrupt capture. */
@@ -364,10 +373,12 @@ public final class PersistentVoiceController implements AutoCloseable {
                 detectedLanguage = "";
                 basicRequest = automaticDisabled = segmentationDisabled = false;
                 onDeviceServiceFailures = 0;
+                inputUnsupported = false;
             }
             onDevice = nextOnDevice;
+            if (now() < (onDevice ? offlineRetryAfter : phoneRetryAfter)) inputUnsupported = true;
             if (!onDevice && !allowSystemProvider) {
-                unavailable(epoch, request, "Offline speech unavailable. Tap for speech service.");
+                offlineUnavailable(epoch, request);
                 return;
             }
             if (!onDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -473,7 +484,9 @@ public final class PersistentVoiceController implements AutoCloseable {
                         // Auto search can start with another installed language
                         // if the preferred Arabic model is missing. A reader or
                         // a fixed-language search must honor its chosen language.
-                        if (model == null && automaticLanguageRequested() && !readerRequest) {
+                        // Android 13 can report installed models even though
+                        // it cannot switch languages within a live request.
+                        if (model == null && requestedAutoSwitch && !automaticDisabled && !readerRequest) {
                             for (String fallback : new String[]{"hi-IN", "ur-PK", "en-IN"}) {
                                 model = installedLanguage(installedLanguages, fallback);
                                 if (model != null) break;
@@ -658,14 +671,27 @@ public final class PersistentVoiceController implements AutoCloseable {
             capabilityChecked = false;
             installedLanguages = Collections.emptyList();
             switchBackend(epoch, request, "Offline speech is unavailable for this language. Connecting to your selected phone service…");
+        } else if (onDevice && !allowSystemProvider) {
+            offlineUnavailable(epoch, request);
         } else {
-            unavailable(epoch, request, "No " + languageName() + " model. Tap for language or speech service.");
+            unavailable(epoch, request, "No " + languageName() + " model. Hold the mic for settings.");
         }
+    }
+
+    private void offlineUnavailable(long epoch, long request) {
+        if (!accepts(epoch, request)) return;
+        boolean available = false;
+        try { available = SpeechRecognizer.isRecognitionAvailable(context); }
+        catch (RuntimeException ignored) { /* Discovery must never grant consent. */ }
+        unavailable(epoch, request, "Offline " + languageName() + " unavailable. Hold the mic for settings.");
+        if (available && state == State.UNAVAILABLE && !allowSystemProvider) listener.onPhoneServiceNeeded();
     }
 
     private void switchBackend(long epoch, long request, String message) {
         if (!policy.retryWithNewBackend(epoch, request, now())) return;
-        if (forceSystemProvider || !automaticLanguageRequested()) requestLanguage = languageTag;
+        // A change of audio input alone preserves the installed model,
+        // including a regional fallback on Android 13.
+        if (forceSystemProvider || !capabilityChecked) requestLanguage = languageTag;
         transcript.discardPartial(currentUtterance);
         removeScheduledWork();
         releaseRecognizer();
@@ -995,8 +1021,7 @@ public final class PersistentVoiceController implements AutoCloseable {
     private String providerLabel() {
         String language = automaticLanguageRequested() ? "Auto · "
                 + Locale.forLanguageTag(requestLanguage).getDisplayLanguage(Locale.getDefault()) + " fallback" : languageName();
-        return language + (onDevice ? " · on device" : " · phone speech service")
-                + (usingSoftVoice() ? " · soft voice boost" : softVoiceUnavailable() ? " · standard mic" : "");
+        return language + (onDevice ? " · on device" : " · phone speech service");
     }
 
     private void changeState(State next, String message) {

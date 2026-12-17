@@ -45,14 +45,8 @@ final class VoiceDock extends LinearLayout {
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         status.setGravity(Gravity.CENTER_VERTICAL);
-        statusPanel.setFocusable(true);statusPanel.setOnClickListener(v->options.run());
-        statusPanel.setContentDescription("Voice options");
+        // Keep feedback as a label. Only the mic itself toggles capture.
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        statusPanel.setAccessibilityDelegate(new View.AccessibilityDelegate(){
-            @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
-                super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());
-            }
-        });
         statusPanel.addView(status,new LinearLayout.LayoutParams(-1,-2));
         positionPaint.setStrokeWidth(dp(context,2));
         positionPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -61,7 +55,7 @@ final class VoiceDock extends LinearLayout {
         heard.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         heard.setPadding(0,dp(context,2),0,0);
         // Repeated partials must not make TalkBack speak over the user's recitation.
-        // The current heard text is available on demand in Voice options instead.
+        // The user can review it by holding the same microphone.
         heard.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
         heard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         statusPanel.addView(heard,new LinearLayout.LayoutParams(-1,-2));
@@ -70,7 +64,7 @@ final class VoiceDock extends LinearLayout {
             @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
             @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info){
                 super.onInitializeAccessibilityNodeInfo(info);
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,"Voice options"));
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,"Voice settings"));
             }
         };
         button.setBackground(Glass.touch(context,Surface.Kind.PRIMARY,false));
@@ -115,7 +109,7 @@ final class VoiceDock extends LinearLayout {
         super.onMeasure(widthMeasureSpec,heightMeasureSpec);
     }
 
-    /** Preserve the full labelled value for Voice options. On a small screen,
+    /** Preserve the full labelled value for Voice settings. On a small screen,
      * end ellipsis otherwise hides every new word as the utterance grows. */
     private final class HeardPreview implements TransformationMethod {
         private final int width;
@@ -144,9 +138,9 @@ final class VoiceDock extends LinearLayout {
         String summary=stateLabel(state,follow);
         fullDetail=detail==null||detail.trim().isEmpty()?summary:detail.trim();
         String action=enabled?"Stop microphone":"Start "+purpose;
-        button.setContentDescription(action+(Build.VERSION.SDK_INT<30?". "+summary:"")+". Hold for language and voice options");
+        button.setContentDescription(action+(Build.VERSION.SDK_INT<30?". "+summary:"")+". Hold for voice settings");
         if(Build.VERSION.SDK_INT>=30)button.setStateDescription(summary);
-        button.setTooltipText(enabled?"Stop microphone":"Start "+purpose+" · Hold for options");
+        button.setTooltipText(enabled?"Stop microphone":"Start "+purpose+" · Hold for settings");
         button.setSelected(enabled);
         boolean notice=enabled||state==PersistentVoiceController.State.UNAVAILABLE;
         statusPanel.setVisibility(notice?View.VISIBLE:View.GONE);
@@ -206,11 +200,9 @@ final class VoiceDock extends LinearLayout {
         if(show&&!anchor.isEmpty())caption="Reader "+anchor+(word>0?" · "+word+"/"+wordCount:"")+" · "+caption;
         if(!TextUtils.equals(heard.getText(),caption))heard.setText(caption);
         heard.setVisibility(show?View.VISIBLE:View.GONE);
-        // Keep the focusable options control stable during partials as well: changing
-        // its description can otherwise speak over recitation even without a live region.
-        String description=fullDetail+". Open voice options for details and recognized words.";
-        if(!TextUtils.equals(statusPanel.getContentDescription(),description))statusPanel.setContentDescription(description);
-        statusPanel.setTooltipText(description);
+        // A changing accessibility description can speak over recitation.
+        // Expose the stable status, never a second actionable mic control.
+        if(!TextUtils.equals(statusPanel.getContentDescription(),fullDetail))statusPanel.setContentDescription(fullDetail);
     }
 
     private void refreshButton() {
@@ -248,7 +240,7 @@ final class VoiceDock extends LinearLayout {
             case PROCESSING:return "Recognizing your phrase…";
             case RETRYING:return "Preparing to listen again…";
             case SUSPENDED:return "Microphone paused";
-            case UNAVAILABLE:return "Microphone unavailable · Tap for details";
+            case UNAVAILABLE:return "Microphone unavailable · Hold for settings";
             default:return "Microphone off";
         }
     }

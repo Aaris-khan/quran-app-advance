@@ -1140,6 +1140,36 @@ public final class VoiceRecoveryTest {
         assertEquals(1,input.starts);assertEquals("رب العالمين",updates.get(0).displayText);
     }
 
+    @Test public void quickRetapDoesNotKeepOpeningAnUnsupportedInput() throws Exception {
+        List<TestInput> pipes=new ArrayList<>();
+        withInput(()->{TestInput input=new TestInput();pipes.add(input);return input;});
+        SpeechRecognizer original=start(true);
+        listener(original).onError(SpeechRecognizer.ERROR_AUDIO);pump(300);
+        assertEquals(1,pipes.size());assertEquals(1,pipes.get(0).closes);
+        assertFalse(voice.usingSoftVoice());
+        voice.stop();SpeechRecognizer next=start(true);
+        assertFalse(Shadows.shadowOf(next).getLastRecognizerIntent().hasExtra("test.input"));
+        assertTrue(voice.isOnDevice());assertEquals(1,pipes.size());
+        voice.stop();pump(61_000);
+        start(true);assertTrue(voice.usingSoftVoice());assertEquals(2,pipes.size());
+    }
+
+    @Test public void rejectingOnePipeDoesNotDisableAnotherService() throws Exception {
+        installPhoneService();
+        List<TestInput> pipes=new ArrayList<>();
+        withInput(()->{TestInput input=new TestInput();pipes.add(input);return input;});
+        SpeechRecognizer original=start(true,true);
+        listener(original).onError(SpeechRecognizer.ERROR_AUDIO);pump(300);
+        assertFalse(voice.usingSoftVoice());
+        listener(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).onError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE);
+        pump(300);
+        SpeechRecognizer fallback=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+        Shadows.shadowOf(fallback).triggerSupportResult(new RecognitionSupport.Builder().build());pump(0);
+        assertFalse(voice.isOnDevice());assertTrue(voice.usingSoftVoice());assertEquals(2,pipes.size());
+        pipes.get(0).unavailable.run();pump(0);
+        assertTrue(voice.usingSoftVoice());assertEquals(0,pipes.get(1).closes);
+    }
+
     @Test public void stalledPipeAndPermissionDenialHaveDifferentOutcomes() {
         TestInput first=new TestInput();withInput(()->first);start(true);
         first.unavailable.run();pump(0);pump(300);

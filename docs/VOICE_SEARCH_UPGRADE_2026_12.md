@@ -28,7 +28,7 @@ the successful logic tests are not a substitute for those checks.
 The microphone dock respects system insets, the bottom navigation area and the reader's usable
 viewport. The foreground screen is kept awake while listening is enabled. Starting voice capture
 stops word/translation playback and pauses active recitation to avoid searching the app's own audio.
-Voice options expose search/follow modes, language, provider policy and Stop. Manually editing the
+The original Voice options menu has since been replaced by [one microphone](../README.md#one-microphone-for-reading-and-searching). Manually editing the
 search field ends the active voice session so incoming recognition does not overwrite the edit.
 
 Implementation: [MainActivity](../app/src/main/java/com/aaris/quran/MainActivity.java),
