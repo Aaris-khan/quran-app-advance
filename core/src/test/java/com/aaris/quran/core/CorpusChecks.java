@@ -18,7 +18,12 @@ public final class CorpusChecks {
             Ayah ayah=document.ayah;
             if(ayah.number==1){words.clear();expanded.clear();origins.clear();}
             List<String> plain=Arabic.tokens(Arabic.tolerant(ayah.arabic));
-            List<String> full=Arabic.tokens(Arabic.tolerant(ayah.arabic.replace('\u0670','ا')));
+            // Generate the reference spelling independently of the production loop.
+            // A final maqsura already spells the vowel. Only a medial one
+            // before a suffix is replaced by an alif in ordinary spelling.
+            String ordinary=ayah.arabic.replace("إِۦ","إِي").replaceAll("ىٰ(?=\\p{L})","ا")
+                    .replace("ىٰ","ى").replace('\u0670','ا');
+            List<String> full=Arabic.tokens(Arabic.tolerant(ordinary));
             for(int i=0;i<plain.size();i++){
                 words.add(plain.get(i));origins.add(ayah);
                 expanded.add(full.size()==plain.size()?full.get(i):plain.get(i));
@@ -52,6 +57,10 @@ public final class CorpusChecks {
             if(hit!=null)unique++;
         }
         if(unique==0||unique==positions.size())throw new AssertionError("Missing unique or repeated source spans");
+        Ayah correct=engine.uniqueRecitation(Arabic.tokens(Arabic.tolerant("إذا يتلى عليهم يخرون")));
+        if(correct==null||!"Q:17:107".equals(correct.id)
+                ||engine.uniqueRecitation(Arabic.tokens("اذا يتليا عليهم يخرون"))!=null)
+            throw new AssertionError("An extra alif after a final maqsura cannot establish a unique reading position");
         System.out.println("Four-word Arabic phrases verified: "+unique+" unique, "+(positions.size()-unique)+" repeated");
     }
 

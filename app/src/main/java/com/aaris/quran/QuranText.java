@@ -120,7 +120,7 @@ final class QuranText extends ArabicText {
         if (plainWords == null) {
             plainWords = " " + Arabic.tolerant(source) + " ";
             expandedWords = source.indexOf('\u0670') < 0 ? plainWords
-                    : " " + Arabic.tolerant(source.replace('\u0670', 'ا')) + " ";
+                    : " " + Arabic.expandedAlif(source) + " ";
         }
         return heardIn(plainWords, words) || expandedWords != plainWords && heardIn(expandedWords, words);
     }

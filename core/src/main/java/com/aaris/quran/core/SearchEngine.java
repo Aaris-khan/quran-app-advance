@@ -322,7 +322,7 @@ public final class SearchEngine {
         String[] alternatives = null;
         if (source.indexOf('\u0670') >= 0) {
             List<String> keys = arabic.tokens.get(doc);
-            List<String> expanded = Arabic.tokens(Arabic.tolerant(source.replace('\u0670', 'ا')));
+            List<String> expanded = Arabic.tokens(Arabic.expandedAlif(source));
             if (keys.size() == expanded.size()) for (int i = 0; i < keys.size(); i++) {
                 String form = expanded.get(i);
                 if (keys.get(i).equals(form) || TextMatch.negative(keys.get(i)) || TextMatch.negative(form)) continue;

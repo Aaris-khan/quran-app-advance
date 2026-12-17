@@ -33,6 +33,31 @@ public final class Arabic {
             .replace('ى','ي').replace('ی','ي').replace('ک','ك');
         // Deliberately do not collapse ta marbuta to ha or delete negation.
     }
+
+    /** Ordinary spelling of source-attested long vowels, for matching only.
+     * A dagger alif over a maqsura marks one long vowel. With a suffix it
+     * can be written as alif (أَلْهَىٰكُمُ → ألهاكم), while a final maqsura
+     * stays in place (عَلَىٰ → على). Never add a second letter in either case.
+     * Return a separate normalized key, never an offset into the source. */
+    public static String expandedAlif(String original) {
+        if (original.indexOf('\u0670') < 0) return tolerant(original);
+        StringBuilder spelling = new StringBuilder(original.length());
+        for (int i = 0; i < original.length(); i++) {
+            char c = original.charAt(i);
+            if (c == 'ى' && i + 1 < original.length() && original.charAt(i + 1) == '\u0670') {
+                i++;
+                int next = i + 1;
+                while (next < original.length() && searchMark(original.charAt(next))) next++;
+                if (next < original.length() && Character.isLetter(original.charAt(next))) c = 'ا';
+            } else if (c == '\u0670') c = 'ا';
+            // A small ya after kasra on initial hamza is pronounced in
+            // إِۦلَٰفِهِمْ. Never expand marks on a possessive suffix.
+            else if (c == '\u06e6' && i >= 2 && original.charAt(i-2) == 'إ'
+                    && original.charAt(i-1) == '\u0650') c = 'ي';
+            spelling.append(c);
+        }
+        return tolerant(spelling.toString());
+    }
     public static List<String> tokens(String text) {
         String s = safe(text);
         return s.isEmpty() ? Collections.emptyList() : Arrays.asList(s.split(" "));

@@ -46,6 +46,7 @@ public final class LiveReadingChecks {
         droppedBoundary();
         repeatedEnding();
         joinedBoundary();
+        longVowelSpelling();
         rapidCardMotion();
         readingSpace();
         bidirectionalReading();
@@ -178,6 +179,21 @@ public final class LiveReadingChecks {
         qualifier.hear(1, 0, true, "كلمة طويلة هنا");
         check(qualifier.hear(2, 180, false, "الحمد لله رب", "طويلة هنا لا") == null,
                 "A missing qualifier cannot be dismissed as a stale ending");
+    }
+
+    private static void longVowelSpelling() {
+        check(Arabic.expandedAlif("عَلَىٰ إِلَىٰ هَدَىٰكُمْ هُدَىٰهُمْ مَوْلَىٰنَا").equals(
+                Arabic.tolerant("على إلى هداكم هداهم مولانا")), "A long vowel cannot be counted twice");
+        check(Arabic.expandedAlif("إِۦلَٰفِهِمْ").equals(Arabic.tolerant("إيلافهم")),
+                "Keep the initial long vowel alongside the source alif");
+        Ayah start = new Ayah(102, 1, OPENING.arabic + " أَلْهَىٰكُمُ ٱلتَّكَاثُرُ", "fixture", 0);
+        Reader reader = new Reader(start, Collections.singletonList(start));
+        VoiceFollowTracker.Candidate lock = reader.hear(1, 0, false, "ألهاكم التكاثر");
+        check(lock != null && lock.match.activeWordIndex == 5 && lock.match.exact == 1
+                        && lock.match.activeText(start.arabic).equals("ٱلتَّكَاثُرُ"),
+                "Ordinary spelling may locate a body but never change its printed offset or certify every word");
+        Reader denied = new Reader(start, Collections.singletonList(start));
+        check(denied.hear(1, 0, false, "لا ألهاكم التكاثر") == null, "Keep a spoken negative intact");
     }
 
     private static void joinedBoundary() {

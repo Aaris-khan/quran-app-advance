@@ -331,7 +331,7 @@ final class FederatedSearch {
 
     private static int recitationRank(String spoken,String original) {
         String plain=Arabic.tolerant(original);
-        String expanded=original.indexOf('\u0670')<0?plain:Arabic.tolerant(original.replace('\u0670','ا'));
+        String expanded=original.indexOf('\u0670')<0?plain:Arabic.expandedAlif(original);
         if(spoken.equals(plain)||spoken.equals(expanded))return 0;
         String phrase=" "+spoken+" ";
         return (" "+plain+" ").contains(phrase)||(" "+expanded+" ").contains(phrase)?1:2;

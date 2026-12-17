@@ -271,6 +271,12 @@ public final class SmartQuranRuntimeChecks {
                 check(ids(engine.search(reordered[0],6236)).equals(ids(engine.search(reordered[1],6236))),
                     "Reordering the same remembered words changed full-corpus recall: "+Arrays.toString(reordered));
             }
+            for (String[] sample : new String[][] {
+                    {"ألهاكم التكاثر", "Q:102:1"}, {"إيلافهم رحلة الشتاء والصيف", "Q:106:2"},
+                    {"كما هداكم وإن كنتم", "Q:2:198"}}) {
+                check(rank(engine.searchText(sample[0], 10), sample[1]) == 1,
+                        "Ordinary spelling of a printed long vowel lost its source " + sample[0]);
+            }
             String shifted = "قُلْهُ وَاللَّهُ أَحْدَ";
             for (SearchEngine.Response response : Arrays.asList(engine.searchText(shifted, 10),
                     engine.searchArabicPreview(shifted, 10))) {
