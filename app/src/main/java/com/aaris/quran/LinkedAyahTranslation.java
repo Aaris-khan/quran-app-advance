@@ -365,7 +365,7 @@ final class LinkedAyahTranslation extends LinearLayout {
         }
         @Override public void updateDrawState(TextPaint paint) {
             boolean active = isActive();
-            paint.setColor(active ? wordColor : translationColor);
+            paint.setColor(active ? wordColor : translation.getCurrentTextColor());
             paint.setUnderlineText(active);
         }
     }
@@ -554,6 +554,7 @@ final class LinkedAyahTranslation extends LinearLayout {
         return result.toString();
     }
 
+    TextView readingText() { return translation; }
     boolean hasSelection() { return selected != null; }
 
     DetailsSelection detailsSelection() {
