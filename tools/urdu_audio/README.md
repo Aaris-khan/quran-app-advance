@@ -36,3 +36,37 @@ The 65 start-time overrides in [review.json](review.json) reflect closer inspect
 speech labels and energy around the cuts. They include 2:144, 2:268, 42:2 and 112:2.
 The recording sometimes paraphrases the reference. Joined phrases can still sound
 abrupt. The full corpus has not been independently reviewed by ear.
+
+## Follow-up listening review
+
+The 2026-12-18 audit reproduced the index from the saved MMS outputs, decoded
+the app's Java-rewrapped ranges independently and compared the phonetic labels
+on each side with the reference. Listening included the original and adjusted
+cuts below. Times are actual shared frame boundaries in milliseconds.
+
+| Next ayah | Previous | Updated | What changed |
+| --- | ---: | ---: | --- |
+| 2:272 | 4800911 | 4799959 | Keep the address to the Prophet with the blessing. |
+| 4:130 | 2286608 | 2288141 | Finish “bara meherban hai” in 4:129. |
+| 21:92 | 827373 | 826561 | Start with “logo”. |
+| 26:206 | 930191 | 930145 | Keep the onset of “phir”. |
+| 36:4 | 16138 | 16091 | Keep the initial sibilant of “seedhe”. |
+| 36:35 | 223980 | 223097 | Start with “taaki yeh”. |
+| 37:138 | 579663 | 579709 | Keep the previous vowel with “ho” before “aur raat”. |
+| 39:10 | 174777 | 173778 | Start with the address “aye nabi”. |
+| 48:10 | 94668 | 93460 | Start with the address “aye nabi”. |
+| 51:24 | 96340 | 95341 | Start with the address “aye nabi”. |
+| 57:7 | 70380 | 69451 | Start with “logo”. |
+| 84:11 | 52779 | 51897 | Keep “to woh” with the following phrase. |
+
+The original recording ends abruptly at 45:37. The last byte is already
+included. Recheck this if a complete recording becomes available. The reciter
+of the translation says “Ameen” after 1:7. It remains part of the recording.
+The reader identifies Jalandhari as a written reference. Spoken wording varies.
+
+Separately, the Islamic Network 128 kbps Alafasy file 3940 repeats 37:151
+before 37:152. The service skips the repeat only for the reviewed digest.
+Pass `-Daaris.alafasy3940=/path/to/3940.mp3` and
+`-Daaris.urduFatiha=/path/to/1.m4a` to AudioLifecycleTest to exercise both
+real-file paths. The Android simulator checks descriptor ranges and callbacks.
+Audio hardware and playback on a physical phone require separate testing.

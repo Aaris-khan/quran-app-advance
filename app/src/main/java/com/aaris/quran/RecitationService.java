@@ -164,7 +164,9 @@ public final class RecitationService extends Service {
                 try{
                     UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
                     File file=translation?track.file:app.recitationDownloads.obtain(voice,record);
-                    main.post(()->prepare(token,file,track,continuous));
+                    long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
+                    long length=translation?track.length(record.number,continuous):file.length()-start;
+                    main.post(()->prepare(token,file,start,length,continuous?track:null));
                 }catch(Exception e){
                     main.post(()->{if(ownsPlayback(token))fail(translation?
                             "Urdu audio unavailable. Check storage or retry the Surah download.":
@@ -173,21 +175,21 @@ public final class RecitationService extends Service {
             });
         }catch(RejectedExecutionException rejected){fail("Audio could not start");}
     }
-    private void prepare(int token,File file,UrduAudio.Track track,boolean continuous){
+    private void prepare(int token,File file,long start,long length,UrduAudio.Track streamTrack){
         if(!ownsPlayback(token))return;
         try{
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){fail("Audio focus unavailable");return;}
             MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            if(track==null)next.setDataSource(file.getAbsolutePath());
+            if(phase==ListeningMode.Phase.ARABIC&&start==0)next.setDataSource(file.getAbsolutePath());
             else{
                 // Android duplicates the descriptor. A precise byte limit protects the next ayah
                 // even if the main thread is busy or the device is asleep.
                 try(FileInputStream stream=new FileInputStream(file)){
-                    next.setDataSource(stream.getFD(),track.start(ayah),track.length(ayah,continuous));
+                    next.setDataSource(stream.getFD(),start,length);
                 }
-                if(continuous){continuousTrack=track;firstInStream=ayah;}
+                if(streamTrack!=null){continuousTrack=streamTrack;firstInStream=ayah;}
             }
             next.setOnPreparedListener(p->{
                 if(!ownsPlayback(token)||player!=p)return;
@@ -215,13 +217,20 @@ public final class RecitationService extends Service {
     private final Runnable trackPosition=new Runnable(){
         @Override public void run(){
             if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return;
-            int current;
-            try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
-            catch(IllegalStateException ended){return;}
-            if(current>ayah){ayah=current;update();}
+            if(syncContinuousPosition())update();
             main.postDelayed(this,100);
         }
     };
+    // A transport tap can arrive just after a cue and before the next display tick.
+    private boolean syncContinuousPosition(){
+        if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return false;
+        int current;
+        try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
+        catch(IllegalStateException ended){return false;}
+        if(current<=ayah)return false;
+        ayah=current;
+        return true;
+    }
     private void startTracking(){
         main.removeCallbacks(trackPosition);
         if(continuousTrack!=null)main.post(trackPosition);
@@ -242,7 +251,11 @@ public final class RecitationService extends Service {
         if(surah>1){surah--;ayah=app.content.surah(surah).count;return true;}
         return false;
     }
-    private void move(int delta){if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}}
+    private void move(int delta){
+        boolean advanced=syncContinuousPosition();
+        if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}
+        else if(advanced)update();
+    }
     private void pause(){
         if(stopped||destroyed)return;
         resumeAfterTransientFocusLoss=false;
@@ -253,6 +266,7 @@ public final class RecitationService extends Service {
     }
     private void pausePlayback(boolean releaseFocus){
         main.removeCallbacks(trackPosition);
+        syncContinuousPosition();
         cancelTransfers();
         if(player!=null)try{if(player.isPlaying()){player.pause();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();return;}}catch(IllegalStateException ignored){}
         generation++;releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
@@ -265,7 +279,7 @@ public final class RecitationService extends Service {
         playbackGeneration=app.recitationPlaybackGeneration();
         ListeningMode previousMode=mode;String previousVoice=reciter;
         selectAudio();
-        if(mode!=previousMode||!reciter.equals(previousVoice)
+        if(mode!=previousMode||(mode!=ListeningMode.TRANSLATION&&!reciter.equals(previousVoice))
                 ||continuousTrack!=null&&!mode.uninterrupted(repeatPreference(),continuousPreference())){
             resetRepeat();play();return;
         }

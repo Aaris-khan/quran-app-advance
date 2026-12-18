@@ -389,9 +389,16 @@ public final class AudioLifecycleTest {
         for(int s=1;s<=114;s++){
             UrduAudio.Track track=library.track(s);
             assertTrue(track.url.endsWith("/"+s+".m4a"));
+            int[] cues=(int[])field(track,"ms");
+            assertEquals(s==1||s==9,track.start(1)==0);
             for(int a=1;a<=track.count;a++){
                 count++;
                 assertEquals(a,track.ayahAt(a,0));
+                for(int first:new int[]{1,a}){
+                    int elapsed=cues[a]-cues[first-1];
+                    assertEquals(a,track.ayahAt(first,elapsed-1));
+                    assertEquals(Math.min(a+1,track.count),track.ayahAt(first,elapsed));
+                }
                 assertTrue(track.length(a,false)>0);
                 assertEquals(track.bytes,track.start(a)+track.length(a,true));
                 assertEquals(a==track.count?track.bytes:track.start(a+1),track.start(a)+track.length(a,false));
@@ -471,8 +478,81 @@ public final class AudioLifecycleTest {
             pauseOnly(service,3);assertTrue(app.recitationPaused);
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350));
             assertEquals(3,app.recitationAyah);
+            prefs.edit().putString("reciter","ar.husary").commit();
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,4);
+            assertSame("Changing the Arabic voice cannot restart Urdu",stream,field(service,"player"));
+            assertTrue(stream.isPlaying());
+            pump();
+            shadow.setCurrentPosition(10000);
+            pauseOnly(service,5);
+            assertEquals("Pause between display ticks",4,app.recitationAyah);
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,6);
+            pump();
+            shadow.setCurrentPosition(12000);
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.NEXT),0,7);
+            MediaPlayer skipped=awaitPrepared(service,app);
+            assertEquals("Skip from the audible ayah",6,app.recitationAyah);
+            assertEquals(track.start(6),((InspectMediaPlayer)Shadows.shadowOf(skipped)).sourceStart);
+            assertEquals(1,requests.size());
         }finally{host.destroy();}
     }
+
+    @Test @Config(application=QuranApp.class)
+    public void arabicOnlyUsesSelectedVoiceAndAddressWithoutTranslation()throws Exception{
+        QuranApp app=readyApplication();
+        app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            for(int i=0;i<RecitationDownloads.IDS.length;i++){
+                String voice=RecitationDownloads.IDS[i];
+                File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+voice+"/2");
+                assertTrue(folder.isDirectory()||folder.mkdirs());
+                File clip=new File(folder,"255.mp3");Files.write(clip.toPath(),new byte[1024+i]);
+                Files.writeString(new File(folder,"255.sha256").toPath(),ContentStore.hash(clip));
+                app.getSharedPreferences("recitation",0).edit().putString("reciter",voice)
+                        .putString("listeningMode","ARABIC").putBoolean("continuous",false).commit();
+                service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                        .putExtra("surah",2).putExtra("ayah",255),0,i+1);
+                MediaPlayer player=awaitPrepared(service,app);
+                assertEquals(clip.getAbsolutePath(),((InspectMediaPlayer)Shadows.shadowOf(player)).sourcePath);
+                assertEquals(2,app.recitationSurah);assertEquals(255,app.recitationAyah);
+                assertTrue(app.recitationLabel.contains(RecitationDownloads.NAMES[i]));
+                assertFalse(app.recitationTranslation);
+                Shadows.shadowOf(player).invokeCompletionListener();pump();
+                assertFalse(app.recitationActive);
+            }
+        }finally{host.destroy();}
+    }
+    @Test @Config(application=QuranApp.class)
+    public void onlyTheReviewedAlafasyFileSkipsTheRepeatedPreviousAyah()throws Exception{
+        QuranApp app=readyApplication();
+        com.aaris.quran.core.Ayah target=app.content.ayah("Q:37:152");
+        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/37");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        File clip=new File(folder,"152.mp3");
+        Files.write(clip.toPath(),new byte[317776]);
+        assertEquals("A changed recording must never inherit this cut",0,RecitationDownloads.recitationStart("ar.alafasy",target,clip));
+        String filename=System.getProperty("aaris.alafasy3940","");
+        if(filename.isEmpty())return;
+        Files.write(clip.toPath(),Files.readAllBytes(Path.of(filename)));
+        Files.writeString(new File(folder,"152.sha256").toPath(),ContentStore.hash(clip));
+        assertEquals(0,RecitationDownloads.recitationStart("ar.husary",target,clip));
+        assertEquals(0,RecitationDownloads.recitationStart("ar.alafasy",app.content.ayah("Q:37:151"),clip));
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy")
+                .putString("listeningMode","ARABIC").putBoolean("continuous",false).commit();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                    .putExtra("surah",37).putExtra("ayah",152),0,1);
+            InspectMediaPlayer player=(InspectMediaPlayer)Shadows.shadowOf(awaitPrepared(service,app));
+            assertEquals(209396L,player.sourceStart);
+            assertEquals(clip.length(),player.sourceStart+player.sourceLength);
+            assertFalse(app.recitationTranslation);
+        }finally{host.destroy();}
+    }
+
     private static MediaPlayer awaitPrepared(RecitationService service,QuranApp app)throws Exception{
         pump();app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump();
         MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
@@ -535,6 +615,10 @@ public final class AudioLifecycleTest {
     public static class InspectMediaPlayer extends ShadowMediaPlayer {
         static boolean rejectSource,rejectStart;
         FileDescriptor descriptor;
+        String sourcePath;
+        @Implementation @Override protected void setDataSource(String path)throws IOException{
+            sourcePath=path;super.setDataSource(path);
+        }
         long sourceStart,sourceLength;
         MediaPlayer.OnErrorListener registeredErrorListener;
         @Implementation @Override protected void setOnErrorListener(MediaPlayer.OnErrorListener listener){

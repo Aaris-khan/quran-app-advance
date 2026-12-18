@@ -110,6 +110,7 @@ public final class MainActivity extends Activity {
     private String renderedPage="";
     private ReadingPosition readingPosition;
     private final Map<String,View> readerTranslations=new LinkedHashMap<>();
+    private LinearLayout spokenUrduReference;
     private final Map<String,QuranText> readerVerses=new LinkedHashMap<>();
     private final Map<String,FrameLayout> readerPlayButtons=new LinkedHashMap<>();
     private final Map<String,FrameLayout> readerBookmarkButtons=new LinkedHashMap<>();
@@ -1914,7 +1915,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if(verse.getLayout()==null)return;
-        View focus=app.recitationTranslation?readerTranslations.get(id):verse;
+        View focus=app.recitationTranslation?translationForPlayback(id):verse;
         if(focus==null)focus=verse;
         if(!focus.isLaidOut())return;
         displayedPlaybackId=focusId;
@@ -2066,11 +2067,41 @@ public final class MainActivity extends Activity {
         if(reveal){Glass.reveal(status);Glass.reveal(transport);}
     }
 
+    // The reader's saved edition can be Hindi, English or a different Urdu translation.
+    // Keep that choice, but only mark the Jalandhari reference during recorded Urdu.
+    private View translationForPlayback(String id){
+        if("urdu_jalandhari".equals(translationId))return readerTranslations.get(id);
+        return spokenUrduReference!=null&&id.equals(spokenUrduReference.getTag())?spokenUrduReference:null;
+    }
+    private void updateSpokenUrduReference(String currentId){
+        QuranText verse=app.recitationTranslation?readerVerses.get(currentId):null;
+        LinearLayout panel=verse!=null&&verse.getParent() instanceof LinearLayout
+                &&!"urdu_jalandhari".equals(translationId)?(LinearLayout)verse.getParent():null;
+        if(spokenUrduReference!=null){
+            if(panel!=null&&panel==spokenUrduReference.getParent()&&currentId.equals(spokenUrduReference.getTag()))return;
+            if(spokenUrduReference.getParent() instanceof ViewGroup)
+                ((ViewGroup)spokenUrduReference.getParent()).removeView(spokenUrduReference);
+            spokenUrduReference=null;
+        }
+        if(panel==null||app.translations==null)return;
+        TranslationStore.Entry reference=app.translations.get("urdu_jalandhari",currentId);
+        if(reference==null)return;
+        LinearLayout block=column(this);
+        block.setTag(currentId);
+        caption(block,"Urdu reference · "+verse.ayah.surah+":"+verse.ayah.number);
+        renderTranslation(block,reference);
+        block.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(v==spokenUrduReference&&followPlayback)schedulePlaybackReveal();
+        });
+        spokenUrduReference=block;
+        panel.addView(block,new LinearLayout.LayoutParams(-1,-2));
+    }
     private void refreshReaderPlaybackUi(){
         if(app==null)return;
         refreshReaderListenUi();
-        if(readerPlayButtons.isEmpty())return;
         String currentId=app.recitationActive?"Q:"+app.recitationSurah+":"+app.recitationAyah:"";
+        updateSpokenUrduReference(currentId);
+        if(readerPlayButtons.isEmpty())return;
         String reciter=listeningDownloadKey();
         boolean saved=app.recitationDownloads!=null&&content!=null
             &&app.recitationDownloads.markedCompleteState(reciter,readerSurah,content.surah(readerSurah).count)==1;
@@ -2085,8 +2116,8 @@ public final class MainActivity extends Activity {
             QuranText verse=readerVerses.get(id);
             if(verse!=null&&verse.getParent() instanceof View){
                 Glass.playbackOutline((View)verse.getParent(),state,false,false);
-                View translation=readerTranslations.get(id);
-                boolean spokenTranslation=app.recitationTranslation&&translation!=null;
+                View translation=translationForPlayback(id);
+                boolean spokenTranslation=current&&app.recitationTranslation&&translation!=null;
                 Glass.playbackOutline(verse,spokenTranslation?Glass.PlaybackState.IDLE:state,false,false);
                 Glass.playbackOutline(translation,spokenTranslation?state:Glass.PlaybackState.IDLE,false,false);
             }
@@ -2430,7 +2461,8 @@ public final class MainActivity extends Activity {
                 if(option==selected)return;
                 prefs.edit().putString("listeningMode",option.name()).apply();
                 restartListeningMode();
-                audioControls(app.recitationActive?content.ayah("Q:"+app.recitationSurah+":"+app.recitationAyah):target);
+                // The transport can belong to another Surah while the user chooses a new starting ayah.
+                audioControls(target);
             });
             choice.setSelected(current);
             choice.setSingleLine(false);choice.setTextSize(13);pad(choice,4,9);choice.setMinHeight(dp(this,48));
@@ -2442,7 +2474,7 @@ public final class MainActivity extends Activity {
         page.addView(modes);gap(page,8);
         if(selected!=ListeningMode.ARABIC){
             caption(page,(selected==ListeningMode.BOTH?"Arabic, then the Urdu translation of each ayah. ":"Urdu translation. ")+
-                    "First play saves this Surah for offline listening.");
+                    "First play saves this Surah for offline listening. The recording may differ in wording from the Urdu reference.");
             gap(page,8);
         }
     }

@@ -261,6 +261,14 @@ final class RecitationDownloads {
         if(resume.exists()&&!resume.delete())throw new IOException("Could not clear stale recitation resume state");
     }
     File obtain(String reciter,Ayah a)throws Exception{return obtain(reciter,a,false,null);}
+    // CDN 3940 for Alafasy includes 37:151 and repeats its last phrase before 37:152.
+    // Only this exact MP3 has the reviewed frame boundary. Keep downloaded files intact.
+    static long recitationStart(String reciter,Ayah ayah,File file)throws Exception{
+        if(ayah.surah==37&&ayah.number==152&&"ar.alafasy".equals(reciter)&&file.length()==317776
+                &&"64e7499e7977a274137f5a6c494f540a1096bd8d6468d2d546ab5f96ac124e77".equals(ContentStore.hash(file)))
+            return 209396L;
+        return 0L;
+    }
     private File obtain(String reciter,Ayah a,boolean batchDownload,TransferObserver observer)throws Exception{
         int globalNumber=RecitationAddress.globalNumber(a);
         reciter=valid(reciter);ReentrantLock lock=lockFor(reciter+":"+a.id);
