@@ -559,6 +559,83 @@ public final class AudioLifecycleTest {
         }finally{host.destroy();}
     }
     @Test @Config(application=QuranApp.class)
+    public void reviewedJoinsPreserveOtherRecordingsAndPlayTheExactFrames()throws Exception{
+        QuranApp app=readyApplication();
+        app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
+        File probe=new File(app.getFilesDir(),"replacement.mp3");
+        Files.write(probe.toPath(),new byte[100439]);
+        com.aaris.quran.core.Ayah target=app.content.ayah("Q:7:118");
+        RecitationCuts.Clip untouched=RecitationCuts.prepare(app.getCacheDir(),"ar.minshawi",target,probe,
+                ()->{throw new AssertionError("Unreviewed source");});
+        assertSame(probe,untouched.file);
+        assertEquals(probe.length(),untouched.length);
+        String dir=System.getProperty("aaris.joinFixtures","");
+        if(dir.isEmpty())return;
+        // Voice, Surah, local and CDN ayah numbers, SHA-256 of the independently reviewed output.
+        String[][] fixtures={
+            {"husary", "2", "232", "239", "ddc40c2ec2fcceccc92c7f5e3932a52b8f7dac01d6b79f4d49b67222a8feb100"},
+            {"husary", "2", "233", "240", "f31ec567fe90276d0cbc3e7fdc3aa64d8e50d245257cc1dfc8a374ca3d0612d2"},
+            {"husary", "4", "23", "516", "8bed146ef5ba517bff5e6da74349f9b6caa2c4b7c7314d9ba8f9ee8a9c964ae2"},
+            {"husary", "4", "24", "517", "3ef7d39b77d19619e0b8c7a6d6016d44d206351a9e68a81a50ba2d2b9ffda39a"},
+            {"husary", "4", "67", "560", "7a2b3b8a47c9b9c34109296a9e2a19a8e0a80bb462d9933837c4507949fcb334"},
+            {"husary", "4", "68", "561", "c335d51509b4d5188a8188a2bd41a92060acc0f1c9340d06b3e6fcaa33936485"},
+            {"husary", "4", "156", "649", "232efc8c3dd0ed746ea40deab69f31e5c0583dd78c6c350176453f985d4e5e97"},
+            {"husary", "4", "157", "650", "ae3e0eb9c21b24d46a60fe9d0144fa3157199493b7bac10954a65ba41e4db93e"},
+            {"husary", "4", "162", "655", "e076fca8bfc60529b87667f01860d62581d5fee445128e97fdb24d83de8580ff"},
+            {"husary", "4", "163", "656", "22bfd4aedb2a3d482207889d3316d0775c764ed47744ece595b261ac7b41e8c6"},
+            {"husary", "7", "8", "962", "a851c59c0c46fe28ccf27c82a03cd940af6244461e42408484bf5cc4d0f775b3"},
+            {"husary", "7", "9", "963", "14db28bf56056eacbbeb0b070dab058f722eef7bb5e8e9fedddb308e5daacc8c"},
+            {"husary", "7", "194", "1148", "83ef1978f61ec0b5a4df10061441af66c1f9aad184e6339706f4037613c40a5c"},
+            {"husary", "7", "195", "1149", "18b03de436e7e0bbbb6dc2052e9a1da8155cb27be572bf5295dd230fede69786"},
+            {"husary", "9", "26", "1261", "881794a548ac5f88ce8b22dc09e368b29a60626d2cc2a9382f5f200d28b99fd6"},
+            {"husary", "9", "27", "1262", "66109a7e15b4305b5ff623b713bf6f1cebefc64fc89d625ddbf21159b89e8e23"},
+            {"minshawi", "6", "162", "951", "959c1d6459948ee8ac201934f29909d0385fb09589d542fb94ade6def4276ae4"},
+            {"minshawi", "6", "163", "952", "d6b558b45b691eb92eb7997095528ec75b792f8e7b23004b6c726b4d8ca8a0aa"},
+            {"minshawi", "7", "117", "1071", "a3daba8c1e33afbd1f039ff02abbf686677e54f9562e4a766ddb51d176d0b3c1"},
+            {"minshawi", "7", "118", "1072", "d00c47eaf421516ccd7cc70ec1ed733c96e2dafda9ac151113be9bfb58f93bff"},
+            {"minshawi", "7", "119", "1073", "70766e562784c20aba1a84ef40c2fdcc60111f5cbece7ca7a0c05ec8ee3a5964"}
+        };
+        for(String[] item:fixtures){
+            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/ar."+item[0]+"/"+item[1]);
+            assertTrue(folder.isDirectory()||folder.mkdirs());
+            File original=new File(folder,item[2]+".mp3");
+            Files.copy(Path.of(dir,item[0]+"-"+item[3]+".mp3"),original.toPath());
+            Files.writeString(new File(folder,item[2]+".sha256").toPath(),ContentStore.hash(original));
+        }
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            // Reverse order exercises direct taps before hearing the preceding ayah.
+            for(int i=fixtures.length-1;i>=0;i--){
+                String[] item=fixtures[i];
+                String voice="ar."+item[0];
+                int surah=Integer.parseInt(item[1]), verse=Integer.parseInt(item[2]);
+                app.getSharedPreferences("recitation",0).edit().putString("reciter",voice)
+                    .putString("listeningMode","ARABIC").putBoolean("continuous",false).commit();
+                service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                    .putExtra("surah",surah).putExtra("ayah",verse),0,fixtures.length-i);
+                InspectMediaPlayer player=(InspectMediaPlayer)Shadows.shadowOf(awaitPrepared(service,app));
+                // The service may hand the decoder a bounded range of the original
+                // instead of materializing another copy. Hash the playable bytes in either case.
+                File played;
+                if(player.sourcePath==null){
+                    assertEquals(0,player.sourceStart);
+                    File original=new File(app.getFilesDir(),"recitations-v2-coordinate/"+voice+"/"+surah+"/"+verse+".mp3");
+                    assertTrue(player.sourceLength>0&&player.sourceLength<original.length());
+                    played=new File(app.getCacheDir(),"bounded-test.mp3");
+                    Files.write(played.toPath(),Arrays.copyOf(Files.readAllBytes(original.toPath()),Math.toIntExact(player.sourceLength)));
+                }else played=new File(player.sourcePath);
+                assertEquals(voice+" "+surah+":"+verse,item[4],ContentStore.hash(played));
+                assertEquals(surah,app.recitationSurah);
+                assertEquals(verse,app.recitationAyah);
+                assertFalse(app.recitationTranslation);
+                assertTrue(app.recitationDownloads.ayahReady(voice,app.content.ayah("Q:"+surah+":"+verse),
+                    app.content.surah(surah).count));
+            }
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
     public void onlyTheReviewedAlafasyFileSkipsTheRepeatedPreviousAyah()throws Exception{
         QuranApp app=readyApplication();
         com.aaris.quran.core.Ayah target=app.content.ayah("Q:37:152");
@@ -612,8 +689,9 @@ public final class AudioLifecycleTest {
             int[][] pairs={{1,2,232,1282716,2240390},{1,4,23,2491371,1415756},
                     {1,4,67,210150,146832},{1,4,156,212240,875334},{1,4,162,939488,817656},
                     {1,6,133,593000,302313},{1,6,157,1137184,1082642},
-                    {1,7,8,363958,425193},{1,9,26,641902,366260},{2,6,162,170527,133875},
-                    {2,7,117,248268,99892},{2,7,118,95295,98348}};
+                    {1,7,8,363958,425193},{1,7,194,401157,671371},{1,9,26,641902,366260},
+                    {2,6,162,170527,133875},
+                    {2,7,117,248268,100728},{2,7,118,96131,97512}};
             int id=0;
             for(int[] pair:pairs){
                 String voice=RecitationDownloads.IDS[pair[0]];
@@ -645,7 +723,7 @@ public final class AudioLifecycleTest {
                 InspectMediaPlayer bounded=(InspectMediaPlayer)Shadows.shadowOf(left);
                 if(s==7&&a==118){
                     // The middle clip needs both joins, so its cached copy is already bounded.
-                    assertEquals(99892,new File(bounded.sourcePath).length());
+                    assertEquals(100728,new File(bounded.sourcePath).length());
                 }else{
                     assertNull(bounded.sourcePath);
                     assertEquals(0,bounded.sourceStart);

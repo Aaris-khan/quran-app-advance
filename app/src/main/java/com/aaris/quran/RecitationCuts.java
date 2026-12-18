@@ -77,6 +77,10 @@ final class RecitationCuts {
                 "62254bab4ae531dd71955822a7ab38cfa9aa492c401a07db7fcb0756bca6c745",
                 "c3a0a0b3283b2daaaf34dfa15da9f9b9e02345dd6b1325c0f365500f8c5de5a5",
                 "14db28bf56056eacbbeb0b070dab058f722eef7bb5e8e9fedddb308e5daacc8c"),
+        new Boundary("ar.husary", 7, 194, 401157, 406173, 4096,
+                "02ee3ee03228c240b4c24ed3c4c68f0e6f34b6b4a2cec8105699870c7420ded7",
+                "7d6e05279ea544e6623d027a41c62c1800750370136e3087d75e154e87789e8d",
+                "18b03de436e7e0bbbb6dc2052e9a1da8155cb27be572bf5295dd230fede69786"),
         new Boundary("ar.husary", 9, 26, 641902, 646918, 4096,
                 "bfca215a52d4206f83cd7a92383cb715261677a83249c83bfd3f7f3e5adb65aa",
                 "e825e8a87f982a70a069d9b1c5a75a414c953006112fb824f142db77f392b159",
@@ -88,11 +92,11 @@ final class RecitationCuts {
         new Boundary("ar.minshawi", 7, 117, 248268, 252865, 0,
                 "8e93117bcd3e278eebdeba0fb8f9036deda90b498ca409f1705e91330a9f06a1",
                 "1e1a3977ef602b39897e393b90372c20a95af932b832755da66f7adcdaae2e90",
-                "b77e8a96e55f6c17bb200ebb972a7766126c48e86c9c698186eb100416553f4d"),
-        new Boundary("ar.minshawi", 7, 118, 95295, 99893, 0,
+                "d00c47eaf421516ccd7cc70ec1ed733c96e2dafda9ac151113be9bfb58f93bff"),
+        new Boundary("ar.minshawi", 7, 118, 96131, 99893, 0,
                 "1e1a3977ef602b39897e393b90372c20a95af932b832755da66f7adcdaae2e90",
                 "71a8bc27de82a4ceec4b101e4d388a24a723306227357f1ebcf1a313a2d1c492",
-                "f42c14ce39feb6e742228228da0f885f4de3647c7c54c72876cb1c7453ddd4f9")
+                "70766e562784c20aba1a84ef40c2fdcc60111f5cbece7ca7a0c05ec8ee3a5964")
     };
 
     static Clip prepare(File cache, String voice, Ayah ayah, File original, Previous previous) throws Exception {
