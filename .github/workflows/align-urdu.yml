@@ -29,7 +29,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           python3 -m venv .venv
-          .venv/bin/pip install numpy==2.3.5 onnxruntime==1.23.2
+          .venv/bin/pip install numpy==2.3.5 onnxruntime==1.32.0
           curl --retry 4 -fsSL "https://huggingface.co/onnx-community/mms-300m-1130-forced-aligner-ONNX/resolve/2100fb247d8e43962eef24491597fbeb8b469531/onnx/model_quantized.onnx" -o align.onnx
           echo "dc79e3bd48bffa9b4fb850d6195710d4eeb13e2fdf1f521eccbca512ab530254  align.onnx" | sha256sum -c -
       - name: Extract time-aligned Urdu speech and pauses
