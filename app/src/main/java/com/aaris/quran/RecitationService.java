@@ -172,7 +172,8 @@ public final class RecitationService extends Service {
             pending=app.recitationWorker.submit(()->{
                 try{
                     UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
-                    File file=translation?track.file:app.recitationDownloads.obtain(voice,record);
+                    File source=translation?track.file:app.recitationDownloads.obtain(voice,record);
+                    File file=translation?source:ReviewedRecitation.playback(source,app.recitationDownloads,app.content,voice,record);
                     long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
                     long length=translation?track.length(record.number,continuous):file.length()-start;
                     main.post(()->prepare(token,file,start,length,continuous?track:null));
