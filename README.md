@@ -330,7 +330,10 @@ Search results can be selected and shared as a local, attributed PDF through And
 Mishary/Al-Husary/Minshawi catalog, continuous playback and selected-reciter downloads.
 The Play sheet offers **Arabic only** (default), **Arabic + Urdu** and **Urdu only**.
 In bilingual mode each Arabic ayah is followed by its Urdu translation before the
-next ayah starts. Switching modes keeps the current ayah. Play saves missing audio
+next ayah starts. One outline stays around the active card. The highlight moves
+from the Arabic to your selected translation without changing the text or scrolling
+again. The Urdu recording can differ in wording from the translation you read.
+Switching modes keeps the current ayah. Play saves missing audio
 for offline listening. The [Urdu collection](source-vault/quran-audio/RECITATION.md)
 covers all 114 Surahs and shares one download per Surah across reciters.
 The separate pronunciation download lets you tap a word to hear just that word, including

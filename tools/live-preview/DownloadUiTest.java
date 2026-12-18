@@ -633,47 +633,113 @@ public final class DownloadUiTest {
         assertEquals(112,request.getIntExtra("surah",0));assertEquals(1,request.getIntExtra("ayah",0));
     }
 
-    @Test public void spokenNightPrayerPhrasesFollowTheArabicWithoutRewritingTheEdition()throws Exception{
+    @Test public void fatihaPlaybackKeepsOneCardAndTheChosenReading()throws Exception{
         enableRealFrames();
         MainActivity activity=activity();
-        set(activity,"translationId","urdu_jalandhari");
-        invoke(activity,"open",new Class<?>[]{int.class,int.class},73,3);pumpFrames(350);
-        app.recitationActive=true;app.recitationTranslation=true;app.recitationSurah=73;
-        for(int n:new int[]{3,4}){
-            app.recitationAyah=n;invoke(activity,"refreshRecitation");pumpFrames(100);
-            View focus=(View)field(activity,"spokenUrduReference");
-            String id="Q:73:"+n;
-            assertNotNull(focus);assertEquals(id,focus.getTag());
-            View original=(View)((Map<?,?>)field(activity,"readerTranslations")).get(id);
-            assertSame(original.getParent(),focus.getParent());
-            assertEquals(app.translations.get("urdu_jalandhari",id).text,((TextView)original).getText().toString());
-            assertNotNull(findText(focus,n==3?"یعنی نصف رات یا اس سے کچھ کم قیام کرو":
-                    "یا کچھ زیادہ اور قرآن کو اچھی طرح ٹھہر ٹھہر کر پڑھا کرو"));
+        app.recitationActive=true;app.recitationSurah=1;app.recitationAyah=1;
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},1,1);pumpFrames(350);
+        String edition=(String)field(activity,"translationId");
+        assertEquals(EasyHindiStore.ID,edition);
+        View scroll=(View)field(activity,"readerScroll");
+        TextView title=(TextView)field(activity,"recitationBannerLabel");
+        Map<?,?> verses=(Map<?,?>)field(activity,"readerVerses");
+        View previous=null;
+        for(int n=1;n<=3;n++){
+            String id="Q:1:"+n;
+            app.recitationAyah=n;app.recitationTranslation=false;
+            invoke(activity,"refreshRecitation");pumpFrames(250);
+            if(previous!=null)assertNull("Previous card stayed highlighted",previous.getForeground());
+            QuranText verse=(QuranText)verses.get(id);
+            ViewGroup card=(ViewGroup)verse.getParent();
+            TextView hindi=findText(card,app.translations.get(edition,id).text);
+            assertNotNull(hindi);
+            assertNotNull(card.getForeground());
+            assertNull(verse.getForeground());assertNull(hindi.getForeground());
+            assertTrue(verse.isActivated());assertFalse(hindi.isActivated());
+            int children=card.getChildCount(),y=scroll.getScrollY();
+            Rect bounds=rect(card),arabicBounds=rect(verse),hindiBounds=rect(hindi);
+            String label=title.getText().toString();
+            int arabicInk=verse.getCurrentTextColor(),hindiInk=hindi.getCurrentTextColor();
+            if(n==1)snapshot(activity.getWindow().getDecorView(),"reader-arabic.png");
+            app.recitationTranslation=true;app.recitationBuffering=true;
+            invoke(activity,"refreshRecitation");pumpFrames(100);
+            assertEquals("Buffering must not add a reference panel",children,card.getChildCount());
+            app.recitationBuffering=false;invoke(activity,"refreshRecitation");pumpFrames(250);
+            if(n==1)snapshot(activity.getWindow().getDecorView(),"reader-translation.png");
+            assertEquals(edition,field(activity,"translationId"));
+            assertEquals(label,title.getText().toString());
+            assertEquals(children,card.getChildCount());
+            assertSame(hindi,findText(card,app.translations.get(edition,id).text));
+            assertNull(findText(card,app.translations.get("urdu_jalandhari",id).text));
+            assertEquals(y,scroll.getScrollY());
+            assertEquals(bounds,rect(card));assertEquals(arabicBounds,rect(verse));assertEquals(hindiBounds,rect(hindi));
+            assertTrue("Arabic stays visible",arabicBounds.top>=rect(scroll).top);
+            assertTrue("Translation clears the mic",hindiBounds.bottom<=rect((View)field(activity,"voiceDock")).top);
+            assertNotNull(card.getForeground());assertNull(verse.getForeground());assertNull(hindi.getForeground());
+            assertFalse(verse.isActivated());assertTrue(hindi.isActivated());
+            assertNotEquals(arabicInk,verse.getCurrentTextColor());
+            assertNotEquals(hindiInk,hindi.getCurrentTextColor());
+            previous=card;
         }
-        app.recitationAyah=5;invoke(activity,"refreshRecitation");pumpFrames(100);
-        assertNull(field(activity,"spokenUrduReference"));
+        app.recitationPaused=true;invoke(activity,"refreshRecitation");pumpFrames(100);
+        assertNotNull(previous.getForeground());
+        app.recitationActive=false;invoke(activity,"refreshRecitation");pumpFrames(200);
+        assertNull(previous.getForeground());
     }
 
-    @Test public void recordedUrduFollowsItsOwnAyahAndKeepsTheReadingEdition()throws Exception{
+    @Test @Config(qualifiers="w320dp-h640dp-mdpi")
+    public void urduPlaybackNeverAddsRecordedWordingToTheSelectedEdition()throws Exception{
         enableRealFrames();
         MainActivity activity=activity();
-        invoke(activity,"open",new Class<?>[]{int.class,int.class},1,2);pumpFrames(350);
-        String edition=(String)field(activity,"translationId");
-        assertNotEquals("urdu_jalandhari",edition);
-        app.recitationActive=true;app.recitationTranslation=true;app.recitationSurah=1;
-        for(int n:new int[]{2,3}){
-            app.recitationAyah=n;invoke(activity,"refreshRecitation");pumpFrames(150);
-            View ref=(View)field(activity,"spokenUrduReference");
-            String id="Q:1:"+n;
-            View verse=(View)((Map<?,?>)field(activity,"readerVerses")).get(id);
-            assertSame(verse.getParent(),ref.getParent());
-            assertNotNull(findText(ref,app.translations.get("urdu_jalandhari",id).text));
-            assertEquals(edition,field(activity,"translationId"));
+        for(String edition:new String[]{"urdu_jalandhari","urdu_junagarhi","english_saheeh"}){
+            set(activity,"translationId",edition);
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},73,3);pumpFrames(350);
+            Map<?,?> verses=(Map<?,?>)field(activity,"readerVerses");
+            app.recitationActive=true;app.recitationTranslation=true;app.recitationSurah=73;
+            for(int n=3;n<=5;n++){
+                String id="Q:73:"+n;
+                View verse=(View)verses.get(id);
+                ViewGroup card=(ViewGroup)verse.getParent();
+                int children=card.getChildCount();
+                TranslationStore.Entry entry=app.translations.get(edition,id);
+                TextView original=findText(card,entry.text);assertNotNull(original);
+                app.recitationAyah=n;invoke(activity,"refreshRecitation");pumpFrames(120);
+                assertEquals(children,card.getChildCount());
+                assertSame(original,findText(card,entry.text));
+                assertNotNull(card.getForeground());assertNull(original.getForeground());
+                assertTrue(original.isActivated());assertFalse(verse.isActivated());
+                assertFalse(entry.edition.attribution().contains("snapshot-"));
+                if("urdu_jalandhari".equals(edition)){
+                    assertEquals(entry.edition.title+" · Tanzil Project",entry.edition.attribution());
+                    assertTrue(entry.edition.version.startsWith("snapshot-"));
+                }else assertTrue(entry.edition.attribution().contains(" · v"+entry.edition.version));
+                assertNotNull(findText(card,entry.edition.attribution()));
+                assertEquals(edition,field(activity,"translationId"));
+            }
+            app.recitationSurah=1;invoke(activity,"refreshRecitation");pumpFrames(100);
+            for(Object item:verses.values()){
+                View verse=(View)item;
+                assertNull(((View)verse.getParent()).getForeground());
+                assertFalse(verse.isActivated());
+            }
         }
-        app.recitationTranslation=false;invoke(activity,"refreshRecitation");pumpFrames(100);
-        assertNull(field(activity,"spokenUrduReference"));
-        app.recitationTranslation=true;app.recitationSurah=2;invoke(activity,"refreshRecitation");pumpFrames(100);
-        assertNull("Never attach another Surah's translation",field(activity,"spokenUrduReference"));
+    }
+
+    @Test public void longAyahDoesNotScrollAgainForTranslation()throws Exception{
+        enableRealFrames();
+        MainActivity activity=activity();
+        app.recitationActive=true;app.recitationSurah=2;app.recitationAyah=282;
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},2,282);pumpFrames(350);
+        View scroll=(View)field(activity,"readerScroll");
+        View verse=(View)((Map<?,?>)field(activity,"readerVerses")).get("Q:2:282");
+        assertTrue(verse.getHeight()>scroll.getHeight());
+        scroll.scrollBy(0,scroll.getHeight()/2);
+        int y=scroll.getScrollY();Rect position=rect(verse);
+        for(boolean translating:new boolean[]{true,false,true}){
+            app.recitationTranslation=translating;invoke(activity,"refreshRecitation");pumpFrames(200);
+            assertEquals("Keep the reader's position through both phases and repeat",y,scroll.getScrollY());
+            assertEquals(position,rect(verse));
+        }
     }
 
     @Test public void downloadedPronunciationsNeverReplaceReaderOrAyahPlay()throws Exception{

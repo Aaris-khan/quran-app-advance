@@ -23,7 +23,9 @@ final class TranslationStore implements AutoCloseable {
             if(EasyHindiStore.ID.equals(id))return title+" · v"+version;
             String lower=source==null?"":source.toLowerCase(Locale.ROOT);
             String publisher=lower.contains("quranenc")?"QuranEnc.com":lower.contains("tanzil")?"Tanzil Project":source;
-            return title+" · v"+version+(publisher==null||publisher.trim().isEmpty()?"":" · "+publisher);
+            // Snapshot identifiers belong to the source records, not the displayed edition credit.
+            String release=version.startsWith("snapshot-")?"":" · v"+version;
+            return title+release+(publisher==null||publisher.trim().isEmpty()?"":" · "+publisher);
         }
     }
     static final class Entry {

@@ -2,6 +2,7 @@ package com.aaris.quran;
 
 import android.app.*;
 import android.content.*;
+import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
@@ -109,8 +110,7 @@ public final class MainActivity extends Activity {
     private final Runnable revealPlayback=this::revealPlayingAyah;
     private String renderedPage="";
     private ReadingPosition readingPosition;
-    private final Map<String,View> readerTranslations=new LinkedHashMap<>();
-    private LinearLayout spokenUrduReference;
+    private final Map<String,TextView> readerTranslations=new LinkedHashMap<>();
     private final Map<String,QuranText> readerVerses=new LinkedHashMap<>();
     private final Map<String,FrameLayout> readerPlayButtons=new LinkedHashMap<>();
     private final Map<String,FrameLayout> readerBookmarkButtons=new LinkedHashMap<>();
@@ -1630,6 +1630,11 @@ public final class MainActivity extends Activity {
     private void stylePaperIcon(View button) {
         if(appearance.isIvoryPaper())button.setBackground(Glass.roundedTouch(this,Color.TRANSPARENT,Color.TRANSPARENT,Math.min(appearance.corners,12)));
     }
+    // Playback changes ink only. Keep the edition's normal color and all word/selection spans.
+    private static void bindPlaybackInk(TextView text,int activeInk){
+        text.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_activated},{}},
+                new int[]{activeInk,text.getCurrentTextColor()}));
+    }
     private void reader(){
         ContentStore.Surah s=content.surah(readerSurah);
         boolean linkedFatiha=useFatihaHindi();
@@ -1708,6 +1713,8 @@ public final class MainActivity extends Activity {
         for(List<ContentStore.Word> words:pageWords.values())for(ContentStore.Word word:words)pageWordIds.add(word.id);
         Map<String,Recall.State> learningStates=learning.states(pageWordIds);long recallNow=System.currentTimeMillis();
         List<LinkedAyahTranslation> displayedAlignments = new ArrayList<>();
+        int activeInk=Appearance.readableAcross(appearance.accent,appearance.effectiveSurface(),
+                appearance.surfaceHighlight(),appearance.effectiveSurfaceAtGradientEnd(),appearance.surfaceHighlightAtGradientEnd());
         for(Ayah a:ayahs){
             LinearLayout panel=card(page,Surface.Kind.MUSHAF);panel.setBackground(Glass.touch(this,Surface.Kind.MUSHAF,highContrast));Glass.cardMotion(panel);
             pad(panel,16,linkedFatiha?8:12);
@@ -1737,6 +1744,7 @@ public final class MainActivity extends Activity {
             panel.addView(bar);gap(panel,linkedFatiha?2:5);
             List<ContentStore.Word> words=pageWords.getOrDefault(a.id,Collections.emptyList());
             QuranText verse=new QuranText(this,arabicFont,a,words,arabicSize,this::tapWord);verse.setReliefEnabled(!highContrast);verse.setLineSpacing(dp(this,appearance.spacing),1.08f);
+            bindPlaybackInk(verse,activeInk);
             verse.setLongClickable(true);verse.setOnLongClickListener(ayahLongPress);readerVerses.put(a.id,verse);panel.addView(verse,new LinearLayout.LayoutParams(-1,-2));
             LinkedAyahTranslation aligned=linkedFatiha?LinkedAyahTranslation.create(this,verse,words,
                 fatihaAlignment.verse(a.number),a.number==1?opening:Collections.emptyList(),
@@ -1761,10 +1769,11 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams rule=new LinearLayout.LayoutParams(-1,dp(this,1));
                 rule.topMargin=dp(this,3);rule.bottomMargin=dp(this,9);panel.addView(divider,rule);
                 panel.addView(aligned,new LinearLayout.LayoutParams(-1,-2));
-                readerTranslations.put(a.id,aligned);
-            }else{
-                View translated=renderTranslation(panel,pageTranslations.get(a.id));
-                if(translated!=null)readerTranslations.put(a.id,translated);
+            }
+            TextView translated=aligned!=null?aligned.readingText():renderTranslation(panel,pageTranslations.get(a.id));
+            if(translated!=null){
+                bindPlaybackInk(translated,activeInk);
+                readerTranslations.put(a.id,translated);
             }
             displayedAlignments.add(aligned);
             for(ContentStore.Word w:words){Recall.State memory=learningStates.get(w.id);if(memory!=null&&memory.active&&memory.reviews>0&&memory.due<=recallNow){
@@ -1849,7 +1858,7 @@ public final class MainActivity extends Activity {
                 String address=surah+":"+app.recitationAyah;
                 String surahName=content==null?"Surah "+surah:content.surah(surah).name;
                 if(recitationBannerEyebrow!=null)recitationBannerEyebrow.setText(state.label.toUpperCase(Locale.ROOT)+" · "+address);
-                if(recitationBannerLabel!=null)recitationBannerLabel.setText((app.recitationTranslation?"Urdu · ":"")+surahName);
+                if(recitationBannerLabel!=null)recitationBannerLabel.setText(surahName);
                 if(recitationBannerInfo!=null){String infoDescription=state.label+". Open recitation controls. "+app.recitationLabel;recitationBannerInfo.setContentDescription(infoDescription);recitationBannerInfo.setTooltipText(infoDescription);}
                 if(recitationBannerToggle!=null&&recitationBannerToggle.getChildCount()>0&&recitationBannerToggle.getChildAt(0) instanceof Glass.Icon){
                     ((Glass.Icon)recitationBannerToggle.getChildAt(0)).setType(paused?"play":"pause");
@@ -1900,8 +1909,8 @@ public final class MainActivity extends Activity {
                 ||voiceEnabled()||activeDialog!=null||!app.recitationActive||app.recitationPaused)return;
         int surah=app.recitationSurah, ayah=app.recitationAyah;
         String id="Q:"+surah+":"+ayah;
-        String focusId=app.recitationTranslation?id+":urdu":id;
-        if(app.recitationBuffering||focusId.equals(displayedPlaybackId))return;
+        // An audio phase change or repeat must never undo a reader's scroll within this ayah.
+        if(app.recitationBuffering||id.equals(displayedPlaybackId))return;
         // Layout and position restoration schedule their own callbacks.
         if(readerScroll==restoringReader||!readerScroll.isLaidOut()||!readerScroll.isAttachedToWindow())return;
         long wait=readerGlide==null?0:readerGlide.remainingUserYieldMs();
@@ -1914,18 +1923,20 @@ public final class MainActivity extends Activity {
             open(surah,ayah);
             return;
         }
-        if(verse.getLayout()==null)return;
-        View focus=app.recitationTranslation?translationForPlayback(id):verse;
-        if(focus==null)focus=verse;
-        if(!focus.isLaidOut())return;
-        displayedPlaybackId=focusId;
+        if(verse.getLayout()==null||!verse.isLaidOut())return;
+        View card=(View)verse.getParent();
         int top=readerScroll.getScrollY(),height=readerScroll.getHeight()-readerScroll.getPaddingBottom();
-        int first=((View)focus.getParent()).getTop()+focus.getTop()+(focus==verse?verse.getTotalPaddingTop():0);
-        int end=first+Math.min(focus==verse?verse.getLayout().getHeight():focus.getHeight(),Math.max(1,height-dp(this,16)));
+        if(height<=0)return;
+        displayedPlaybackId=id;
+        // Keep the whole card above the microphone when it fits. For a long ayah,
+        // show the first Arabic line and leave subsequent scrolling to the reader.
+        int first=card.getTop(),end=card.getBottom();
+        if(card.getHeight()>height){
+            first+=verse.getTop()+verse.getTotalPaddingTop();
+            end=Math.min(end,first+Math.max(1,height-dp(this,16)));
+        }
         if(first>=top&&end<=top+height)return;
-        // Skip intervening translations in one move. The source has per-ayah audio only,
-        // so never synthesize a spoken word from elapsed time.
-        int margin=Math.min(dp(this,64),Math.max(0,height-(end-first)-dp(this,8)));
+        int margin=Math.min(dp(this,8),Math.max(0,height-(end-first)));
         readerScroll.scrollTo(0,Math.max(0,first-margin));
     }
     private void commandRecitation(String action,int surah,int ayah){
@@ -2069,58 +2080,10 @@ public final class MainActivity extends Activity {
         if(reveal){Glass.reveal(status);Glass.reveal(transport);}
     }
 
-    // The reader's saved edition can be Hindi, English or a different Urdu translation.
-    // The archived Jalandhari edition puts "or a little less" under 73:4.
-    // Show the recording's own words separately at this split, with no edition attribution.
-    private static String recordedWording(String id){
-        if("Q:73:3".equals(id))return "یعنی نصف رات یا اس سے کچھ کم قیام کرو";
-        if("Q:73:4".equals(id))return "یا کچھ زیادہ اور قرآن کو اچھی طرح ٹھہر ٹھہر کر پڑھا کرو";
-        return null;
-    }
-    private View translationForPlayback(String id){
-        if(spokenUrduReference!=null&&id.equals(spokenUrduReference.getTag()))return spokenUrduReference;
-        return "urdu_jalandhari".equals(translationId)?readerTranslations.get(id):null;
-    }
-    private void updateSpokenUrduReference(String currentId){
-        QuranText verse=app.recitationTranslation?readerVerses.get(currentId):null;
-        String spoken=recordedWording(currentId);
-        LinearLayout panel=verse!=null&&verse.getParent() instanceof LinearLayout
-                &&(spoken!=null||!"urdu_jalandhari".equals(translationId))?(LinearLayout)verse.getParent():null;
-        if(spokenUrduReference!=null){
-            if(panel!=null&&panel==spokenUrduReference.getParent()&&currentId.equals(spokenUrduReference.getTag()))return;
-            if(spokenUrduReference.getParent() instanceof ViewGroup)
-                ((ViewGroup)spokenUrduReference.getParent()).removeView(spokenUrduReference);
-            spokenUrduReference=null;
-        }
-        if(panel==null)return;
-        LinearLayout block=column(this);
-        block.setTag(currentId);
-        String coordinate=verse.ayah.surah+":"+verse.ayah.number;
-        if(spoken!=null){
-            caption(block,"Urdu recording · "+coordinate);
-            TextView words=text(this,spoken,appearance.translationSize,appearance.translationInk());
-            words.setTextDirection(View.TEXT_DIRECTION_RTL);
-            words.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            words.setGravity(Gravity.START);
-            block.addView(words);
-        }else{
-            if(app.translations==null)return;
-            TranslationStore.Entry reference=app.translations.get("urdu_jalandhari",currentId);
-            if(reference==null)return;
-            caption(block,"Urdu reference · "+coordinate);
-            renderTranslation(block,reference);
-        }
-        block.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            if(v==spokenUrduReference&&followPlayback)schedulePlaybackReveal();
-        });
-        spokenUrduReference=block;
-        panel.addView(block,new LinearLayout.LayoutParams(-1,-2));
-    }
     private void refreshReaderPlaybackUi(){
         if(app==null)return;
         refreshReaderListenUi();
         String currentId=app.recitationActive?"Q:"+app.recitationSurah+":"+app.recitationAyah:"";
-        updateSpokenUrduReference(currentId);
         if(readerPlayButtons.isEmpty())return;
         String reciter=listeningDownloadKey();
         boolean saved=app.recitationDownloads!=null&&content!=null
@@ -2132,14 +2095,12 @@ public final class MainActivity extends Activity {
             boolean current=id.equals(currentId);
             Glass.PlaybackState state=recitationState(current);
             boolean paused=state==Glass.PlaybackState.PAUSED;
-            Glass.playbackOutline(button,state,true,false);
             QuranText verse=readerVerses.get(id);
             if(verse!=null&&verse.getParent() instanceof View){
                 Glass.playbackOutline((View)verse.getParent(),state,false,false);
-                View translation=translationForPlayback(id);
-                boolean spokenTranslation=current&&app.recitationTranslation&&translation!=null;
-                Glass.playbackOutline(verse,spokenTranslation?Glass.PlaybackState.IDLE:state,false,false);
-                Glass.playbackOutline(translation,spokenTranslation?state:Glass.PlaybackState.IDLE,false,false);
+                verse.setActivated(current&&!app.recitationTranslation);
+                TextView translation=readerTranslations.get(id);
+                if(translation!=null)translation.setActivated(current&&app.recitationTranslation);
             }
             if(Build.VERSION.SDK_INT>=30)button.setStateDescription(current?state.label:null);
             if(saved!=Boolean.TRUE.equals(button.getTag()))setReaderOfflineBadge(button,saved);
@@ -2494,7 +2455,7 @@ public final class MainActivity extends Activity {
         page.addView(modes);gap(page,8);
         if(selected!=ListeningMode.ARABIC){
             caption(page,(selected==ListeningMode.BOTH?"Arabic, then the Urdu translation of each ayah. ":"Urdu translation. ")+
-                    "First play saves this Surah for offline listening. The recording may differ in wording from the Urdu reference.");
+                    "First play saves this Surah for offline listening. Your selected translation stays on screen. Its wording may differ from the recording.");
             gap(page,8);
         }
     }
@@ -2759,7 +2720,7 @@ public final class MainActivity extends Activity {
     private void addTranslation(LinearLayout panel,Ayah ayah){
         renderTranslation(panel,app.translations==null?null:app.translations.get(translationId,ayah.id));
     }
-    private View renderTranslation(LinearLayout panel,TranslationStore.Entry entry){
+    private TextView renderTranslation(LinearLayout panel,TranslationStore.Entry entry){
         if(app.translations==null){gap(panel,10);caption(panel,"Translation pack unavailable on this installation.");return null;}
         if(entry==null){caption(panel,"The selected translation is not installed. Choose another in Translation settings.");return null;}
         gap(panel,14);TextView translated=text(this,entry.text,appearance.translationSize,appearance.translationInk());
