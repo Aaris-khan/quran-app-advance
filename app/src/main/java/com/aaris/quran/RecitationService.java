@@ -25,6 +25,7 @@ public final class RecitationService extends Service {
     private ListeningMode mode=ListeningMode.ARABIC;
     private ListeningMode.Phase phase=ListeningMode.Phase.ARABIC;
     private UrduAudio.Track continuousTrack;
+    private RecitationClips clips;
     private int firstInStream;
     private long playbackGeneration;
     private boolean stopped;
@@ -45,6 +46,7 @@ public final class RecitationService extends Service {
         context.startForegroundService(intent);
     }
     @Override public void onCreate(){super.onCreate();app=(QuranApp)getApplication();audio=getSystemService(AudioManager.class);
+        clips=new RecitationClips(this);
         NotificationManager notifications=getSystemService(NotificationManager.class);notifications.createNotificationChannel(new NotificationChannel("recitation","Quran recitation",NotificationManager.IMPORTANCE_LOW));
         session=new MediaSession(this,"AarisRecitation");session.setCallback(new MediaSession.Callback(){public void onPlay(){runMediaWhenReady(()->{app.prepareExplicitRecitationPlayback();resume();});}public void onPause(){mediaCommandGeneration++;pause();}public void onStop(){stopExplicitRecitation();}public void onSkipToNext(){runMediaWhenReady(()->move(1));}public void onSkipToPrevious(){runMediaWhenReady(()->move(-1));}});session.setActive(true);
         AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
@@ -172,7 +174,9 @@ public final class RecitationService extends Service {
             pending=app.recitationWorker.submit(()->{
                 try{
                     UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
-                    File file=translation?track.file:app.recitationDownloads.obtain(voice,record);
+                    File source=translation?track.file:app.recitationDownloads.obtain(voice,record);
+                    File file=translation?source:clips.playback(voice,record,source,()->
+                            app.recitationDownloads.obtain(voice,app.content.ayah("Q:"+record.surah+":"+(record.number-1))));
                     long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
                     long length=translation?track.length(record.number,continuous):file.length()-start;
                     main.post(()->prepare(token,file,start,length,continuous?track:null));
@@ -231,8 +235,10 @@ public final class RecitationService extends Service {
         }
     };
     // A transport tap can arrive just after a cue and before the next display tick.
+    // The ticker checks ownership before calling. An accepted mic pause must still
+    // read the current decoder after the Activity has revoked queued playback.
     private boolean syncContinuousPosition(){
-        if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return false;
+        if(continuousTrack==null||player==null||paused||buffering)return false;
         int current;
         try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
         catch(IllegalStateException ended){return false;}
@@ -275,9 +281,17 @@ public final class RecitationService extends Service {
     }
     private void pausePlayback(boolean releaseFocus){
         main.removeCallbacks(trackPosition);
-        syncContinuousPosition();
         cancelTransfers();
-        if(player!=null)try{if(player.isPlaying()){player.pause();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();return;}}catch(IllegalStateException ignored){}
+        if(player!=null)try{
+            if(player.isPlaying()){
+                player.pause();
+                syncContinuousPosition();
+                buffering=false;paused=true;update();
+                if(releaseFocus)abandonFocus();
+                return;
+            }
+        }catch(IllegalStateException ignored){}
+        syncContinuousPosition();
         generation++;releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){

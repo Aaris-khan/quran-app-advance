@@ -499,8 +499,15 @@ public final class AudioLifecycleTest {
             assertTrue(stream.isPlaying());
             pump();
             shadow.setCurrentPosition(10000);
+            // MainActivity invalidates queued playback before arming the microphone.
+            // The decoder has crossed into 1:4 since the last position tick.
+            app.cancelPendingRecitationPlayback();
             pauseOnly(service,5);
-            assertEquals("Pause between display ticks",4,app.recitationAyah);
+            assertEquals("Mic pause between display ticks",4,app.recitationAyah);
+            assertTrue(app.recitationPaused);
+            assertFalse(stream.isPlaying());
+            assertTrue(app.recitationLabel.endsWith("1:4"));
+            assertEquals(10000,stream.getCurrentPosition());
             service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,6);
             pump();
             shadow.setCurrentPosition(12000);
@@ -578,6 +585,93 @@ public final class AudioLifecycleTest {
             assertEquals(209396L,player.sourceStart);
             assertEquals(clip.length(),player.sourceStart+player.sourceLength);
             assertFalse(app.recitationTranslation);
+        }finally{host.destroy();}
+    }
+
+    @Test public void reviewedCutsStayBoundToTheOriginalRecording()throws Exception{
+        RecitationClips cuts=new RecitationClips(context);
+        File changed=new File(context.getCacheDir(),"changed.mp3");
+        // Same size as the reviewed 7:118 source. A length check alone is insufficient.
+        Files.write(changed.toPath(),new byte[100439]);
+        com.aaris.quran.core.Ayah middle=new com.aaris.quran.core.Ayah(7,118,"","",1071);
+        RecitationClips.Previous unexpected=()->{throw new AssertionError("Unexpected adjacent download");};
+        for(String voice:RecitationDownloads.IDS)
+            assertSame(changed,cuts.playback(voice,middle,changed,unexpected));
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void reviewedMp3sUseTheOriginalPredecessorEvenForConsecutiveCuts()throws Exception{
+        String directory=System.getProperty("aaris.recitationDirectory","");
+        org.junit.Assume.assumeTrue("Supply the external recitation fixtures",!directory.isEmpty());
+        QuranApp app=readyApplication();
+        RecitationClips cuts=new RecitationClips(app);
+        org.json.JSONObject catalog;
+        try(java.io.InputStream in=app.getAssets().open("recitation-clips.json")){
+            catalog=new org.json.JSONObject(new String(in.readAllBytes(),StandardCharsets.UTF_8));
+        }
+        int joins=0;
+        for(java.util.Iterator<String> it=catalog.keys();it.hasNext();){
+            String key=it.next();
+            String[] parts=key.split(":");
+            String voice=parts[0];
+            com.aaris.quran.core.Ayah ayah=app.content.ayah("Q:"+parts[1]+":"+parts[2]);
+            int number=com.aaris.quran.core.RecitationAddress.globalNumber(ayah);
+            Path folder=Path.of(directory,voice.substring(3));
+            File source=folder.resolve(number+".mp3").toFile();
+            org.json.JSONObject entry=catalog.getJSONObject(key);
+            assertEquals(key,entry.getString("sourceSha256"),ContentStore.hash(source));
+            boolean prefix=entry.has("prefixEnd");
+            AtomicBoolean requested=new AtomicBoolean();
+            File clip=cuts.playback(voice,ayah,source,()->{
+                assertTrue("No prefix across Surahs",ayah.number>1);
+                requested.set(true);
+                return folder.resolve((number-1)+".mp3").toFile();
+            });
+            assertEquals(key,prefix,requested.get());
+            if(prefix)joins++;
+            assertEquals(key,entry.getString("clipSha256"),ContentStore.hash(clip));
+            assertEquals("Source remains untouched",entry.getString("sourceSha256"),ContentStore.hash(source));
+            assertEquals(clip,cuts.playback(voice,ayah,source,()->{throw new AssertionError("Cache miss");}));
+        }
+        assertEquals(53,joins);
+
+        // Direct entry on 7:118 needs both a restored opening and a shortened ending.
+        // Start with just the raw files, as after a bulk download or a cache eviction.
+        String voice="ar.minshawi";
+        com.aaris.quran.core.Ayah middle=app.content.ayah("Q:7:118");
+        File original=Path.of(directory,"minshawi","1072.mp3").toFile();
+        File cached=cuts.playback(voice,middle,original,()->{throw new AssertionError("Cache miss");});
+        Files.write(cached.toPath(),new byte[(int)cached.length()]);
+        // A corrupt cached clip must not play. An adjacent file for the wrong
+        // ayah cannot be used to rebuild it, even if it decodes as an MP3.
+        assertThrows(IOException.class,()->cuts.playback(voice,middle,original,()->original));
+        File repaired=cuts.playback(voice,middle,original,()->
+                Path.of(directory,"minshawi","1071.mp3").toFile());
+        assertEquals(catalog.getJSONObject(voice+":7:118").getString("clipSha256"),ContentStore.hash(repaired));
+        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+voice+"/7");
+        assertTrue(folder.isDirectory()||folder.mkdirs());
+        for(int n=117;n<=119;n++){
+            File file=new File(folder,n+".mp3");
+            Files.copy(Path.of(directory,"minshawi",(954+n)+".mp3"),file.toPath());
+            Files.writeString(new File(folder,n+".sha256").toPath(),ContentStore.hash(file));
+            String digest=catalog.getJSONObject(voice+":7:"+n).getString("clipSha256");
+            Files.deleteIfExists(new File(app.getCacheDir(),"recitation-clips/"+digest+".mp3").toPath());
+        }
+        app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected network");});
+        app.getSharedPreferences("recitation",0).edit().putString("reciter",voice)
+                .putString("listeningMode","ARABIC").putBoolean("continuous",true).commit();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                    .putExtra("surah",7).putExtra("ayah",118),0,1);
+            for(int n=118;n<=119;n++){
+                MediaPlayer player=awaitPrepared(service,app);
+                File actual=new File(((InspectMediaPlayer)Shadows.shadowOf(player)).sourcePath);
+                assertEquals(catalog.getJSONObject(voice+":7:"+n).getString("clipSha256"),ContentStore.hash(actual));
+                assertEquals(7,app.recitationSurah);assertEquals(n,app.recitationAyah);
+                if(n==118)Shadows.shadowOf(player).invokeCompletionListener();
+            }
         }finally{host.destroy();}
     }
 

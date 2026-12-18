@@ -50,6 +50,31 @@ def fail(message):
     raise SystemExit("OFFLINE CONTRACT FAILED: "+message)
 
 
+def check_recitation_clips():
+    """Only reviewed adjacent files from the same reciter and Surah can share frames."""
+    clips=json.loads((ASSETS/"recitation-clips.json").read_text())
+    verses={tuple(line.split("|")[:2]) for line in
+            (ROOT/"source-vault/tanzil/quran-uthmani.txt").read_text().splitlines()
+            if line[:1].isdigit() and "|" in line}
+    paired=set()
+    for key,clip in clips.items():
+        voice,s,a=key.split(":")
+        if voice not in ("ar.husary","ar.minshawi") or (s,a) not in verses:
+            fail("unknown recitation clip "+key)
+        for digest in ("sourceSha256","clipSha256"):
+            if not re.fullmatch("[a-f0-9]{64}",clip.get(digest,"")):
+                fail("invalid recording fingerprint at "+key)
+        if not 0<=clip["start"]<clip["end"]:
+            fail("invalid recitation bounds at "+key)
+        if "prefixEnd" in clip:
+            prior=f"{voice}:{s}:{int(a)-1}"
+            if prior not in clips or clip["prefixEnd"]<=clips[prior]["end"]:
+                fail("missing or reversed adjacent recording at "+key)
+            paired.update((prior,key))
+    if not clips or paired!=set(clips):
+        fail("empty or unpaired recitation cuts")
+
+
 def check_urdu_catalog():
     source=ROOT/"source-vault/translations/urdu_jalandhari.json"
     lock=json.loads((ROOT/"source-vault/quran-audio/urdu-source.json").read_text())["files"]
@@ -227,6 +252,7 @@ def main():
         fail("catalog Surah byte totals do not equal declared download size")
 
     # No actual pronunciation bytes may ever enter the base APK.
+    check_recitation_clips()
     check_urdu_catalog()
     binary_suffixes={".aac",".m4a",".aqp",".opus",".pb",".pack",".mp3",".download",".tmp"}
     accidental=[p for p in ASSETS.rglob("*") if p.is_file() and p.suffix.lower() in binary_suffixes]
