@@ -1,0 +1,105 @@
+name: Prepare Aaris Quran 0.5.7 for offline signing
+on:
+  push:
+    branches: ['build/apk-0.5.7-991d76e']
+    paths: ['.github/workflows/apk-991d76e.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: 991d76e2436fb8b5863b6904e5ba96e6b6389dd7
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify pinned source and run the Java 17 core checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test ! -e keystore.properties
+          git diff --exit-code HEAD
+          mkdir -p "$RUNNER_TEMP/core"
+          find core/src/main/java core/src/test/java -type f -name '*.java' > "$RUNNER_TEMP/sources"
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/core" @"$RUNNER_TEMP/sources"
+          java -cp "$RUNNER_TEMP/core" com.aaris.quran.core.CoreChecks
+      - name: Run the repository's offline SDK release builder
+        run: |
+          set -euo pipefail
+          umask 077
+          # The SDK builder checks a signature before returning. This disposable
+          # certificate is only for that check and is removed before upload.
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          openssl rand -hex 24 > "$tmp/pass"
+          keytool -genkeypair -keystore "$tmp/check.jks" -storetype JKS -alias check -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable CI Verification" -storepass:file "$tmp/pass" -keypass:file "$tmp/pass"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          # Only the package version changes for this update. The application
+          # and its sources come from the selected main commit.
+          cp app/build.gradle "$tmp/gradle.original"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('app/build.gradle')
+          text=p.read_text()
+          for old,new in [("versionCode 11","versionCode 13"),("versionName '0.5.5'","versionName '0.5.7'")]:
+              if text.count(old) != 1:
+                  raise SystemExit('Unexpected source version')
+              text=text.replace(old,new)
+          p.write_text(text)
+          PY
+          git diff -- app/build.gradle
+          python3 tools/build_release.py --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" --build-tools "$tools" --keystore "$tmp/check.jks" --alias check --password-file "$tmp/pass" --output "$tmp/check.apk"
+          cp "$tmp/gradle.original" app/build.gradle
+          python3 - "$tmp" <<'PY'
+          from pathlib import Path
+          import re, sys, zipfile, shutil, copy, hashlib
+          tmp = Path(sys.argv[1])
+          def signature(name):
+              return re.fullmatch(r'META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))', name, re.I)
+          def hashes(z):
+              return {e.filename:hashlib.sha256(z.read(e)).digest() for e in z.infolist() if not signature(e.filename)}
+          with zipfile.ZipFile(tmp/'check.apk') as src:
+              with zipfile.ZipFile(tmp/'payload.apk', 'w') as dst:
+                  for entry in src.infolist():
+                      if not signature(entry.filename):
+                          info=copy.copy(entry)
+                          info.extra=b''
+                          with src.open(entry) as a, dst.open(info,'w') as b:
+                              shutil.copyfileobj(a,b)
+              with zipfile.ZipFile(tmp/'payload.apk') as unsigned:
+                  if hashes(src)!=hashes(unsigned):
+                      raise SystemExit('Unsigned APK payload mismatch')
+          PY
+          "$tools/zipalign" -P 16 4 "$tmp/payload.apk" "$RUNNER_TEMP/app-release-unsigned.apk"
+          "$tools/zipalign" -c -P 16 4 "$RUNNER_TEMP/app-release-unsigned.apk"
+      - name: Check release and record its source
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/app-release-unsigned.apk"
+          test -s "$apk"
+          git diff --exit-code HEAD -- app/src/main/java app/src/main/res core/src app/build.gradle app/src/main/AndroidManifest.xml
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.aaris.quran' versionCode='13' versionName='0.5.7'" "$RUNNER_TEMP/badging"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
+          test "$(git hash-object app/src/main/assets/urdu-audio.json)" = "16605633d666c686e861a4ea1fcac1ca40d6a10c"
+          unzip -p "$apk" assets/urdu-audio.json | cmp - app/src/main/assets/urdu-audio.json
+          mkdir package
+          cp "$apk" package/
+          cd package
+          git rev-parse HEAD > source.txt
+          sha256sum app-release-unsigned.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-release-991d76e
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
