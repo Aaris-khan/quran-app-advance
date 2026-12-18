@@ -619,6 +619,41 @@ public final class DownloadUiTest {
         assertEquals(2,play.getIntExtra("surah",0));assertEquals(255,play.getIntExtra("ayah",0));
     }
 
+    @Test public void toolbarHonorsANewlyOpenedAyahEvenWhenPausedNeighborIsVisible()throws Exception{
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).commit();
+        MainActivity activity=activity();
+        app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=112;app.recitationAyah=2;
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pumpFrames(450);
+        View play=(View)field(activity,"readerListenButton");
+        assertEquals("Listen from ayah 1",play.getContentDescription());
+        assertTrue(play.performClick());
+        Intent request=Shadows.shadowOf(app).getNextStartedService();
+        assertNotNull(request);assertEquals(RecitationService.PLAY,request.getAction());
+        assertEquals(112,request.getIntExtra("surah",0));assertEquals(1,request.getIntExtra("ayah",0));
+    }
+
+    @Test public void spokenNightPrayerPhrasesFollowTheArabicWithoutRewritingTheEdition()throws Exception{
+        enableRealFrames();
+        MainActivity activity=activity();
+        set(activity,"translationId","urdu_jalandhari");
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},73,3);pumpFrames(350);
+        app.recitationActive=true;app.recitationTranslation=true;app.recitationSurah=73;
+        for(int n:new int[]{3,4}){
+            app.recitationAyah=n;invoke(activity,"refreshRecitation");pumpFrames(100);
+            View focus=(View)field(activity,"spokenUrduReference");
+            String id="Q:73:"+n;
+            assertNotNull(focus);assertEquals(id,focus.getTag());
+            View original=(View)((Map<?,?>)field(activity,"readerTranslations")).get(id);
+            assertSame(original.getParent(),focus.getParent());
+            assertEquals(app.translations.get("urdu_jalandhari",id).text,((TextView)original).getText().toString());
+            assertNotNull(findText(focus,n==3?"یعنی نصف رات یا اس سے کچھ کم قیام کرو":
+                    "یا کچھ زیادہ اور قرآن کو اچھی طرح ٹھہر ٹھہر کر پڑھا کرو"));
+        }
+        app.recitationAyah=5;invoke(activity,"refreshRecitation");pumpFrames(100);
+        assertNull(field(activity,"spokenUrduReference"));
+    }
+
     @Test public void recordedUrduFollowsItsOwnAyahAndKeepsTheReadingEdition()throws Exception{
         enableRealFrames();
         MainActivity activity=activity();

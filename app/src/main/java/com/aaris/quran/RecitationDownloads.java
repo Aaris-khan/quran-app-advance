@@ -269,8 +269,11 @@ final class RecitationDownloads {
             return 209396L;
         return 0L;
     }
+    static String recitationUrl(String reciter,Ayah ayah){
+        return "https://cdn.islamic.network/quran/audio/128/"+valid(reciter)+"/"+RecitationAddress.globalNumber(ayah)+".mp3";
+    }
     private File obtain(String reciter,Ayah a,boolean batchDownload,TransferObserver observer)throws Exception{
-        int globalNumber=RecitationAddress.globalNumber(a);
+        String address=recitationUrl(reciter,a);
         reciter=valid(reciter);ReentrantLock lock=lockFor(reciter+":"+a.id);
         acquireTransferLock(lock,batchDownload);
         try{
@@ -286,7 +289,7 @@ final class RecitationDownloads {
             }
             if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Audio storage unavailable");
             File temporary=new File(directory,a.number+".download"),resume=resumeFile(temporary);
-            URL url=new URL("https://cdn.islamic.network/quran/audio/128/"+reciter+"/"+globalNumber+".mp3");
+            URL url=new URL(address);
             transfer(url,temporary,resume,MAX_AUDIO_BYTES,-1,batchDownload,observer);
             try{
                 MediaMetadataRetriever media=new MediaMetadataRetriever();try{media.setDataSource(temporary.getAbsolutePath());String duration=media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(duration==null||Long.parseLong(duration)<=0)throw new IOException("Invalid audio file");}finally{media.release();}

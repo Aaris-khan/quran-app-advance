@@ -394,7 +394,7 @@ public final class AudioLifecycleTest {
             for(int a=1;a<=track.count;a++){
                 count++;
                 assertEquals(a,track.ayahAt(a,0));
-                for(int first:new int[]{1,a}){
+                for(int first=1;first<=a;first++){
                     int elapsed=cues[a]-cues[first-1];
                     assertEquals(a,track.ayahAt(first,elapsed-1));
                     assertEquals(Math.min(a+1,track.count),track.ayahAt(first,elapsed));
@@ -408,6 +408,21 @@ public final class AudioLifecycleTest {
         assertEquals(0,library.track(1).start(1));assertEquals(0,library.track(9).start(1));
         assertTrue(library.track(67).start(1)>0);
         assertEquals(30,library.track(67).count);
+    }
+
+    @Test public void everyVoiceUsesTheCanonicalGlobalNumberAcrossSurahs()throws Exception{
+        String[] voices={"ar.alafasy","ar.husary","ar.minshawi"};
+        assertArrayEquals(voices,RecitationDownloads.IDS);
+        int ordinal=0;
+        for(int s=1;s<=114;s++){
+            int count=com.aaris.quran.core.QuranReference.ayahCount(s);
+            for(int n=1;n<=count;n++){
+                com.aaris.quran.core.Ayah record=new com.aaris.quran.core.Ayah(s,n,"","",ordinal++);
+                for(String voice:voices)assertEquals("https://cdn.islamic.network/quran/audio/128/"+voice+"/"+ordinal+".mp3",
+                        RecitationDownloads.recitationUrl(voice,record));
+            }
+        }
+        assertEquals(6236,ordinal);
     }
 
     @Test public void repeatCountsPairsAndNeverSkipsTheLastTranslation(){
@@ -493,6 +508,19 @@ public final class AudioLifecycleTest {
             MediaPlayer skipped=awaitPrepared(service,app);
             assertEquals("Skip from the audible ayah",6,app.recitationAyah);
             assertEquals(track.start(6),((InspectMediaPlayer)Shadows.shadowOf(skipped)).sourceStart);
+            // Change repeat between the 1:7 cue and the next display tick. The old UI
+            // address is still 1:6, but only the last ayah should be repeated.
+            ((InspectMediaPlayer)Shadows.shadowOf(skipped)).setCurrentPosition(2300);
+            prefs.edit().putInt("repeat",3).commit();
+            Intent restart=new Intent(service,RecitationService.class).setAction(RecitationService.RESTART_CURRENT)
+                    .putExtra("surah",1).putExtra("ayah",6);
+            service.onStartCommand(restart,0,8);
+            MediaPlayer last=awaitPrepared(service,app);
+            assertEquals(7,app.recitationAyah);
+            assertEquals(track.start(7),((InspectMediaPlayer)Shadows.shadowOf(last)).sourceStart);
+            pauseOnly(service,9);
+            service.onStartCommand(restart,0,10);pump();
+            assertTrue(app.recitationPaused);assertSame(last,field(service,"player"));
             assertEquals(1,requests.size());
         }finally{host.destroy();}
     }

@@ -58,23 +58,35 @@ cuts below. Times are actual shared frame boundaries in milliseconds.
 | 26:206 | 930191 | 930145 | Keep the onset of “phir”. |
 | 36:4 | 16138 | 16091 | Keep the initial sibilant of “seedhe”. |
 | 36:35 | 223980 | 223097 | Start with “taaki yeh”. |
+| 37:41 | 191170 | 191100 | Keep the onset of “yahi” with 37:41. |
 | 37:138 | 579663 | 579709 | Keep the previous vowel with “ho” before “aur raat”. |
 | 38:23 | 171386 | 171503 | Finish “dijiye” before “baat yeh hai”. |
 | 39:10 | 174777 | 173778 | Start with the address “aye nabi”. |
 | 42:17 | 227765 | 227927 | Finish “azaab hai” before “Allah”. |
+| 44:26 | 140481 | 140504 | Finish “gaye” before “aur khetiyan”. |
 | 47:4 | 46115 | 45650 | Keep the conjunction “pas” with “jab tum”. |
 | 48:10 | 94668 | 93460 | Start with the address “aye nabi”. |
 | 51:24 | 96340 | 95341 | Start with the address “aye nabi”. |
 | 57:7 | 70380 | 69451 | Start with “logo”. |
+| 73:4 | 12841 | 14814 | Keep “ya us se kuch kam qiyam karo” with 73:3. |
 | 84:11 | 52779 | 51897 | Keep “to woh” with the following phrase. |
+| 86:17 | 60558 | 57237 | Move “to aye nabi” and the blessing to 86:17. |
 | 87:5 | 23499 | 23452 | Preserve the onset of “phir” after “ugaaya”. |
+| 106:2 | 8057 | 8011 | Preserve the onset of “yaani”. |
+
+The last five reviewed changes were 37:41, 44:26, 73:4, 86:17 and 106:2.
+For 73:3–4 the archived Jalandhari text divides the sentence differently
+from the Arabic. The audio follows the Arabic words for “or a little less”
+in 73:3 and “or a little more” in 73:4. The reader labels the audible
+wording separately on these two cards and preserves the archived edition.
 
 The original recording ends abruptly at 45:37. The last byte is already
 included. Also listen to the short endings of 51:60, 77:50 and 79:46.
 The same endings are audible in the source M4As. Extending the timestamps
 cannot recover additional speech. Recheck if full masters become available.
-The reciter
-of the translation says “Ameen” after 1:7. It remains part of the recording.
+At 74:37 the second “chaahe” sounds truncated in the continuous source
+before “har shakhs” as well. The cut stays in the gap between them.
+The reciter of the translation says “Ameen” after 1:7. It remains part of the recording.
 The reader identifies Jalandhari as a written reference. Spoken wording varies.
 
 Separately, the Islamic Network 128 kbps Alafasy file 3940 repeats 37:151

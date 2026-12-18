@@ -14,6 +14,7 @@ import java.util.concurrent.RejectedExecutionException;
 /** Whole-ayah playback with one owner, audio focus and Android background controls. */
 public final class RecitationService extends Service {
     static final String PLAY="recitation.play",PAUSE="recitation.pause",NEXT="recitation.next",PREVIOUS="recitation.previous",STOP="recitation.stop";
+    static final String RESTART_CURRENT="recitation.restart_current";
     // Notification/reader PAUSE is a play/pause toggle; microphone startup needs an idempotent pause.
     static final String PAUSE_ONLY="recitation.pause_only";
     private static final String PLAYBACK_GENERATION="recitation.playback_generation";
@@ -90,11 +91,19 @@ public final class RecitationService extends Service {
                 return;
             }
             if(app.content==null){fail("Quran content is unavailable");return;}
-            if(PLAY.equals(action)){
-            app.prepareExplicitRecitationPlayback();
-            surah=Math.max(1,Math.min(114,intent.getIntExtra("surah",1)));ayah=Math.max(1,Math.min(app.content.surah(surah).count,intent.getIntExtra("ayah",1)));
-            selectAudio();resetRepeat();play();
-        }else if(PAUSE.equals(action)){if(paused){app.prepareExplicitRecitationPlayback();resume();}else pause();}else if(PAUSE_ONLY.equals(action))pause();else if(NEXT.equals(action))move(1);else if(PREVIOUS.equals(action))move(-1);});return START_NOT_STICKY;
+            if(RESTART_CURRENT.equals(action)){
+                // The playback clock may have crossed a boundary since the last UI update.
+                // A queued settings change must never revive a paused or finished session.
+                if(stopped||paused||!app.recitationActive)return;
+                syncContinuousPosition();
+                app.prepareExplicitRecitationPlayback();
+                selectAudio();resetRepeat();play();
+            }else if(PLAY.equals(action)){
+                app.prepareExplicitRecitationPlayback();
+                surah=Math.max(1,Math.min(114,intent.getIntExtra("surah",1)));
+                ayah=Math.max(1,Math.min(app.content.surah(surah).count,intent.getIntExtra("ayah",1)));
+                selectAudio();resetRepeat();play();
+            }else if(PAUSE.equals(action)){if(paused){app.prepareExplicitRecitationPlayback();resume();}else pause();}else if(PAUSE_ONLY.equals(action))pause();else if(NEXT.equals(action))move(1);else if(PREVIOUS.equals(action))move(-1);});return START_NOT_STICKY;
     }
     private void runMediaWhenReady(Runnable action){
         if(stopped||destroyed||!app.recitationActive)return;

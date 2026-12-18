@@ -606,13 +606,24 @@ def main():
     assert 'mode.completed(phase,repeatCompleted,repeatPreference(),continuousPreference(),' in recitation_service_text, 'Read the current playback settings at completion'
     assert 'case REPEAT:repeatCompleted++;phase=mode.first();play();' in recitation_service_text and 'if(repeatsDone+1<repeat)return After.REPEAT;' in listening_mode_text, 'Each repeat must begin with the first selected phase'
     assert listening_mode_text.index('if(this==BOTH&&phase==Phase.ARABIC)return After.TRANSLATE;') < listening_mode_text.index('if(repeatsDone+1<repeat)'), 'Complete the Urdu translation before considering repeat or advance'
-    assert 'case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play(true);' in recitation_service_text and 'track.start(ayah),track.length(ayah,continuous)' in recitation_service_text, 'Use the bounded translation for the same ayah'
+    # Both descriptor bounds must come from the same captured record, even if a
+    # newer command changes the service's mutable ayah while the worker runs.
+    for token in ('case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play(true);',
+                  'translation?app.recitationDownloads.obtainUrdu(record.surah):null',
+                  'long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);',
+                  'long length=translation?track.length(record.number,continuous):file.length()-start;',
+                  'prepare(token,file,start,length,continuous?track:null)',
+                  'next.setDataSource(stream.getFD(),start,length);'):
+        assert token in recitation_service_text, 'Use the bounded translation for the same ayah: '+token
     assert 'return this==TRANSLATION&&repeat==1&&continuous;' in listening_mode_text and 'continuousTrack.ayahAt(firstInStream,player.getCurrentPosition())' in recitation_service_text, 'Continuous Urdu playback must follow the actual media clock'
     assert 'case ADVANCE:ayah++;resetRepeat();play();' in recitation_service_text and 'if(continuousTrack!=null){stopRecitation();return;}' in recitation_service_text, 'Advance by one ayah or stop at the end of the Urdu stream'
     audio_controls = java_method('audioControls')
     assert 'if(id.equals(voice))return;' in audio_controls, 'Tapping the already-selected reciter must not restart active playback'
     restart_listening = java_method('restartListeningMode')
-    assert 'if(app.recitationActive&&!app.recitationPaused)' in restart_listening and 'commandRecitation(RecitationService.PLAY,app.recitationSurah,app.recitationAyah);' in restart_listening, 'Live switches must keep the playing ayah and respect pause'
+    assert 'if(app.recitationActive&&!app.recitationPaused)' in restart_listening and 'commandRecitation(RecitationService.RESTART_CURRENT,app.recitationSurah,app.recitationAyah);' in restart_listening, 'Live switches must keep the playing ayah and respect pause'
+    restart = recitation_start.split('if(RESTART_CURRENT.equals(action)){', 1)[1].split('}else if(PLAY.equals(action))', 1)[0]
+    assert 'if(stopped||paused||!app.recitationActive)return;' in restart
+    assert restart.index('syncContinuousPosition();') < restart.index('selectAudio();resetRepeat();play();'), 'Read the audible ayah before changing mode'
     assert 'if(listening!=ListeningMode.TRANSLATION)restartListeningMode();' in audio_controls and 'restartListeningMode();' in java_method('listeningChoices'), 'Apply live changes to the active audio phases'
     assert 'String selected=listening.downloadKey(voice);' in audio_controls and 'listeningChoices(page,a,preferences,listening);' in audio_controls, 'The Play sheet and download list must share the selected mode'
     recitation_command = main_activity_text.split('private void commandRecitation(', 1)[1].split('private void prepareDeviceVoice(', 1)[0]
@@ -630,7 +641,8 @@ def main():
     for view in ('recitationControlsDialog', 'recitationControlsTransport', 'recitationControlsStatus', 'recitationControlsToggle', 'recitationControlsPrevious', 'recitationControlsNext', 'recitationControlsStop', 'recitationCurrentDownloadStatus', 'recitationCurrentDownloadButton', 'recitationSurahDownloadList', 'recitationDownloadStatus', 'recitationDownloadProgress', 'recitationPauseButton', 'wordAudioDownloadStatus', 'wordAudioDownloadProgress', 'wordAudioPauseButton'):
         assert view + '=null;' in recitation_dismiss, 'Recitation sheet must clear every bound view reference on dismiss: ' + view
     assert 'case "stop":c.drawRoundRect(6,6,18,18,1.5f,1.5f,p);break;' in glass_source, 'Stop transport must use the shared icon engine rather than a one-off view'
-    assert 'private void move(int delta){if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}}' in recitation_service_text, 'Manual recitation navigation must claim audio ownership and start a fresh repeat cycle'
+    move = recitation_service_text.split('private void move(int delta){', 1)[1].split('private void pause()', 1)[0]
+    assert move.index('syncContinuousPosition();') < move.index('if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}'), 'Manual navigation must step from the audible ayah and start a fresh repeat cycle'
     assert 'Intent home=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)' in recitation_service_text, 'Recitation notification must reuse the existing reader task instead of stacking another MainActivity'
     assert 'if(app!=null&&app.recitationActive)home.putExtra(OPEN_READER,true).putExtra(OPEN_SURAH,surah).putExtra(OPEN_AYAH,ayah);' in recitation_service_text, 'Active recitation notifications must carry the currently playing ayah without misrouting the initial preparing notification'
     assert 'PendingIntent.getActivity(this,10,home,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE)' in recitation_service_text, 'Recitation notification must launch the lifecycle-safe reader intent'
