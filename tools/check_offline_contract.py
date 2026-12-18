@@ -71,9 +71,18 @@ def check_urdu_catalog():
             if not re.fullmatch("[a-f0-9]{64}",track[field]):fail("invalid Urdu digest in "+s)
         for key in ("ms","offset"):
             cuts=track[key]
-            if (len(cuts)!=n+1 or cuts[0]<0 or (s in ("1","9") and cuts[0]!=0)
+            if (len(cuts)!=n+1 or cuts[0]<0 or (cuts[0]==0)!=(s in ("1","9"))
                     or any(a>=b for a,b in zip(cuts,cuts[1:]))):
                 fail("invalid Urdu ayah boundaries in Surah "+s)
+    # A review entry identifies one shared boundary. A catalog rebuilt without
+    # the overrides would still be contiguous, but could split a spoken phrase.
+    reviewed=json.loads((ROOT/"tools/urdu_audio/review.json").read_text())
+    for address,ms in reviewed.items():
+        surah,ayah=address.split(":")
+        index=int(ayah)-1
+        frame=round(ms*44.1/1024)
+        if not 0<=index<count[surah] or tracks[surah]["ms"][index]!=round(frame*1024/44.1):
+            fail("missing reviewed Urdu cue at "+address)
 
 
 def main():
