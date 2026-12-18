@@ -37,7 +37,7 @@ public final class QuranApp extends Application {
     final ExecutorService recitationStatusWorker=worker("recitation-status");
     final ExecutorService readerWorker=worker("reader-prefetch");
     volatile RecitationDownloads recitationDownloads;
-    volatile boolean recitationActive,recitationPaused,recitationBuffering;
+    volatile boolean recitationActive,recitationPaused,recitationBuffering,recitationTranslation;
     volatile int recitationSurah=1,recitationAyah=1;
     volatile String recitationLabel="";
     private final AtomicLong recitationPlaybackGeneration=new AtomicLong();
@@ -176,7 +176,11 @@ public final class QuranApp extends Application {
     }
     @Override public void onCreate(){
         super.onCreate();
-        Glass.apply(Appearance.load(this));recitationDownloads=new RecitationDownloads(this);
+        Glass.apply(Appearance.load(this));
+        // Once after upgrading, expose the new modes in the existing first-listen picker.
+        android.content.SharedPreferences listening=getSharedPreferences("recitation",0);
+        if(!listening.contains("listeningMode"))listening.edit().putString("listeningMode","ARABIC").putBoolean("chosen",false).apply();
+        recitationDownloads=new RecitationDownloads(this);
         recitationDownloadWorker.execute(recitationDownloads::cleanupLegacyCache);
         recitationDownloadWorker.execute(this::cleanupLegacyBukhariDownloads);
         AmbientSettings.processStarted(this);

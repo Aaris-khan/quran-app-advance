@@ -20,7 +20,7 @@ final class RecitationDownloads {
     private interface TransferObserver {void update(DownloadProgress.Phase phase,long bytes,long total);}
     static final class Request {
         final String reciter;final int first,last;
-        Request(String reciter,int first,int last){this.reciter=valid(reciter);this.first=first;this.last=last;}
+        Request(String reciter,int first,int last){this.reciter=ListeningMode.forKey(reciter).downloadKey(valid(ListeningMode.voice(reciter)));this.first=first;this.last=last;}
     }
     static final String[] IDS={"ar.alafasy","ar.husary","ar.minshawi"};
     static final String[] NAMES={"Mishary Rashid Alafasy","Mahmoud Khalil Al-Husary","Mohamed Siddiq al-Minshawi"};
@@ -29,6 +29,7 @@ final class RecitationDownloads {
     private static final long MAX_AUDIO_BYTES=20L*1024L*1024L;
     private static final long STORAGE_HEADROOM_BYTES=8L*1024L*1024L;
     private final File root;
+    private final UrduAudio urdu;
     private final ConnectionFactory connections;
     private final ReentrantLock[] locks=new ReentrantLock[LOCK_STRIPES];
     // Worker-only marker/cache publication locks. Render hot paths consume the concurrent
@@ -53,6 +54,7 @@ final class RecitationDownloads {
     RecitationDownloads(Context c,ConnectionFactory connections){
         this.connections=connections;
         root=new File(c.getFilesDir(),"recitations-v2-coordinate");
+        urdu=new UrduAudio(c.getAssets(),root);
         legacyRoot=new File(c.getFilesDir(),"recitations-v1");
         for(int i=0;i<locks.length;i++){locks[i]=new ReentrantLock();completionLocks[i]=new Object();}
     }
@@ -155,12 +157,23 @@ final class RecitationDownloads {
      *  1 = known complete, 0 = known incomplete/missing, -1 = not checked in this process yet.
      */
     int markedCompleteState(String reciter,int surah,int ayahs){
+        ListeningMode mode=ListeningMode.forKey(reciter);
+        if(mode==ListeningMode.TRANSLATION)return urdu.state(surah);
+        if(mode==ListeningMode.BOTH){
+            int a=markedCompleteState(ListeningMode.voice(reciter),surah,ayahs),u=urdu.state(surah);
+            return a==0||u==0?0:a==1&&u==1?1:-1;
+        }
         String key=completionKey(reciter,surah);
         if(verifiedCompletions.contains(key))return 1;
         return missingCompletions.contains(key)||invalidCompletions.contains(key)?0:-1;
     }
     /** Worker-only inventory check. Playback/active-Surah UI uses ready() for strong verification. */
     boolean markedComplete(String reciter,int surah,int ayahs){
+        ListeningMode mode=ListeningMode.forKey(reciter);
+        if(mode!=ListeningMode.ARABIC){
+            boolean installed=urdu.installed(surah,false);
+            return mode==ListeningMode.TRANSLATION?installed:markedComplete(ListeningMode.voice(reciter),surah,ayahs)&&installed;
+        }
         String key=completionKey(reciter,surah);
         synchronized(completionLockFor(key)){
             return !invalidCompletions.contains(key)&&completionLengths(reciter,surah,ayahs)!=null;
@@ -191,6 +204,11 @@ final class RecitationDownloads {
     }
     /** Strong whole-Surah verification. Run on the download worker, never a render hot path. */
     boolean ready(String reciter,int surah,int ayahs){
+        ListeningMode mode=ListeningMode.forKey(reciter);
+        if(mode!=ListeningMode.ARABIC){
+            boolean installed=urdu.installed(surah,true);
+            return mode==ListeningMode.TRANSLATION?installed:ready(ListeningMode.voice(reciter),surah,ayahs)&&installed;
+        }
         String key=completionKey(reciter,surah);
         synchronized(completionLockFor(key)){
             long[] lengths=completionLengths(reciter,surah,ayahs);
@@ -214,12 +232,12 @@ final class RecitationDownloads {
         if(!file.isFile()||file.length()>1024)return null;
         try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(file)))){
             String validator=in.readUTF();long total=in.readLong();
-            if(in.read()!=-1||validator.trim().isEmpty()||total>MAX_AUDIO_BYTES||total==0||total<-1)return null;
+            if(in.read()!=-1||validator.trim().isEmpty()||total>96L*1024*1024||total==0||total<-1)return null;
             return new ResumeState(validator,total);
         }catch(IOException invalid){return null;}
     }
     private static void writeResumeState(File file,String validator,long total)throws IOException{
-        if(validator==null||validator.trim().isEmpty()||total>MAX_AUDIO_BYTES||total==0||total<-1){
+        if(validator==null||validator.trim().isEmpty()||total>96L*1024*1024||total==0||total<-1){
             if(file.exists()&&!file.delete())throw new IOException("Could not clear stale recitation resume state");
             return;
         }
@@ -237,11 +255,6 @@ final class RecitationDownloads {
         if(etag!=null){etag=etag.trim();if(!etag.isEmpty()&&!etag.regionMatches(true,0,"W/",0,2))return etag;}
         String modified=connection.getHeaderField("Last-Modified");
         return modified==null||modified.trim().isEmpty()?null:modified.trim();
-    }
-    private static AudioHttpRange.Range contentRange(String header,long expectedStart,long declared)throws IOException{
-        AudioHttpRange.Range range=AudioHttpRange.parse(header,expectedStart,-1,declared);
-        if(range.total>MAX_AUDIO_BYTES)throw new IOException("Unexpected recitation audio size");
-        return range;
     }
     private static void clearPartial(File temporary,File resume)throws IOException{
         if(temporary.exists()&&!temporary.delete())throw new IOException("Could not clear stale recitation download");
@@ -265,117 +278,8 @@ final class RecitationDownloads {
             }
             if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Audio storage unavailable");
             File temporary=new File(directory,a.number+".download"),resume=resumeFile(temporary);
-            long existing=temporary.isFile()?temporary.length():0L;ResumeState state=readResumeState(resume);
-            if(existing<0||existing>MAX_AUDIO_BYTES||(existing>0&&state==null)){
-                clearPartial(temporary,resume);existing=0;state=null;
-            }else if(existing==0&&resume.exists()){
-                if(!resume.delete())throw new IOException("Could not clear stale recitation resume state");
-                state=null;
-            }
-            boolean transferComplete=existing>=512&&state!=null&&state.total==existing;
-            if(!transferComplete){
-                boolean restarted=false;
-                int followUps=0;
-                while(true){
-                    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
-                    if(batchDownload&&batch.paused())throw new InterruptedIOException("Download paused");
-                    existing=temporary.isFile()?temporary.length():0L;state=readResumeState(resume);
-                    if(existing>0&&state==null){clearPartial(temporary,resume);existing=0;}
-                    URL url=new URL("https://cdn.islamic.network/quran/audio/128/"+reciter+"/"+globalNumber+".mp3");
-                    HttpURLConnection connection=connections.open(url);connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(true);
-                    connection.setRequestProperty("Accept-Encoding","identity");connection.setRequestProperty("User-Agent","Aaris-Quran/0.4 recitation");
-                    if(existing>0){
-                        connection.setRequestProperty("Range","bytes="+existing+"-");
-                        connection.setRequestProperty("If-Range",state.validator);
-                    }
-                    if(batchDownload)batch.attach(connection);
-                    else{
-                        synchronized(playbackConnectionLock){
-                            if(Thread.currentThread().isInterrupted()){AudioTransfer.disconnect(connection);throw new InterruptedIOException("Playback cancelled");}
-                            activePlaybackConnection=connection;
-                        }
-                    }
-                    try{
-                        int response=connection.getResponseCode();
-                        if(!"https".equalsIgnoreCase(connection.getURL().getProtocol()))throw new IOException("Reciter source redirected away from HTTPS");
-                        if(existing>0&&response==416&&!restarted){
-                            clearPartial(temporary,resume);restarted=true;continue;
-                        }
-                        if(response!=200&&response!=206)throw AudioTransfer.responseFailure(connection,response);
-                        if(existing==0&&response==206)throw new IOException("Reciter source returned an unsolicited partial response");
-                        boolean append=existing>0&&response==206;
-                        long base=append?existing:0L;
-                        long declared=connection.getContentLengthLong();
-                        AudioHttpRange.Range range=response==206?contentRange(connection.getHeaderField("Content-Range"),existing,declared):null;
-                        long responseLength=range==null?declared:range.length;
-                        long total=range==null?(declared>=0?declared:-1L):range.total;
-                        if(append&&state.total>0&&total!=state.total){
-                            clearPartial(temporary,resume);if(!restarted){restarted=true;continue;}
-                            throw new IOException("Reciter source changed during resume");
-                        }
-                        String validator=responseValidator(connection);
-                        // A missing or weak response validator cannot establish that
-                        // these bytes belong to the saved recording. Restart cleanly.
-                        if(append&&!state.validator.equals(validator)){
-                            clearPartial(temporary,resume);if(!restarted){restarted=true;continue;}
-                            throw new IOException("Reciter source changed during resume");
-                        }
-                        String stableValidator=append?state.validator:validator;
-                        // A server may replace a saved object with a fresh 200 response. Remove its
-                        // old bytes before pairing the partial file with the replacement validator;
-                        // getInputStream() can fail before FileOutputStream has a chance to truncate it.
-                        if(!append&&existing>0){clearPartial(temporary,resume);existing=0;}
-                        writeResumeState(resume,stableValidator,total);
-                        long finalDeclared=total>=0?total:(declared<0?-1L:base+declared);
-                        if(finalDeclared>MAX_AUDIO_BYTES)throw new IOException("Unexpected audio size");
-                        long needed=finalDeclared<0?-1L:Math.max(0L,finalDeclared-base)+STORAGE_HEADROOM_BYTES;
-                        long usable=directory.getUsableSpace();
-                        if(needed>=0&&usable>0&&usable<needed)throw new IOException("Not enough phone storage for recitation audio");
-                        long received=0,lastProgressNanos=0;
-                        if(observer!=null)observer.update(DownloadProgress.Phase.DOWNLOADING,base,finalDeclared);
-                        try(InputStream in=connection.getInputStream();FileOutputStream out=new FileOutputStream(temporary,append)){
-                            byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1){
-                                if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
-                                received+=n;long count=base+received;
-                                if((responseLength>=0&&received>responseLength)||count>MAX_AUDIO_BYTES){
-                                    // Discard this malformed response, retaining the verified resume
-                                    // prefix. A full-size partial must not bypass validation on retry.
-                                    out.getChannel().truncate(base);out.getFD().sync();
-                                    if(observer!=null)observer.update(DownloadProgress.Phase.DOWNLOADING,base,finalDeclared);
-                                    throw new IOException("Audio response exceeded its declared interval");
-                                }
-                                out.write(b,0,n);
-                                long now=System.nanoTime();
-                                if(observer!=null&&(lastProgressNanos==0||now-lastProgressNanos>=250_000_000L||count==finalDeclared)){
-                                    lastProgressNanos=now;observer.update(DownloadProgress.Phase.DOWNLOADING,count,finalDeclared);
-                                }
-                            }out.getFD().sync();
-                        }
-                        long count=temporary.length();
-                        if(responseLength>=0&&received!=responseLength)throw new IOException("Incomplete audio; retry will resume");
-                        // A valid 206 may cover only a subset of the requested remaining bytes.
-                        // Continue with the saved validator and the next exact offset; malformed
-                        // or truncated intervals still fail before reaching this continuation.
-                        if(range!=null&&range.continuesAt(count)&&followUps++<AudioHttpRange.MAX_FOLLOW_UPS)continue;
-                        if(total>=0&&count!=total)throw new IOException("Incomplete audio; retry will resume");
-                        if(count<512){clearPartial(temporary,resume);throw new IOException("Incomplete audio");}
-                        transferComplete=true;break;
-                    }finally{
-                        if(batchDownload)batch.release(connection);
-                        else{
-                            boolean owned;
-                            synchronized(playbackConnectionLock){
-                                owned=activePlaybackConnection==connection;
-                                if(owned)activePlaybackConnection=null;
-                            }
-                            if(owned)AudioTransfer.disconnect(connection);
-                        }
-                    }
-                }
-            }
-            if(!transferComplete)throw new IOException("Incomplete audio");
-            if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
-            if(observer!=null)observer.update(DownloadProgress.Phase.VERIFYING,temporary.length(),temporary.length());
+            URL url=new URL("https://cdn.islamic.network/quran/audio/128/"+reciter+"/"+globalNumber+".mp3");
+            transfer(url,temporary,resume,MAX_AUDIO_BYTES,-1,batchDownload,observer);
             try{
                 MediaMetadataRetriever media=new MediaMetadataRetriever();try{media.setDataSource(temporary.getAbsolutePath());String duration=media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(duration==null||Long.parseLong(duration)<=0)throw new IOException("Invalid audio file");}finally{media.release();}
             }catch(Exception invalid){clearPartial(temporary,resume);throw invalid;}
@@ -389,6 +293,169 @@ final class RecitationDownloads {
             return target;
         }finally{lock.unlock();}
     }
+    // Both audio sources use the same cancellation, validators, Range and retry rules.
+    private void transfer(URL url,File temporary,File resume,long maximum,long expected,boolean batchDownload,TransferObserver observer)throws Exception{
+        File directory=temporary.getParentFile();
+        long existing=temporary.isFile()?temporary.length():0L;ResumeState state=readResumeState(resume);
+        if(existing<0||existing>maximum||(existing>0&&state==null)){
+            clearPartial(temporary,resume);existing=0;state=null;
+        }else if(existing==0&&resume.exists()){
+            if(!resume.delete())throw new IOException("Could not clear stale recitation resume state");
+            state=null;
+        }
+        boolean transferComplete=existing>=512&&state!=null&&state.total==existing;
+        if(!transferComplete){
+            boolean restarted=false;
+            int followUps=0;
+            while(true){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+                if(batchDownload&&batch.paused())throw new InterruptedIOException("Download paused");
+                existing=temporary.isFile()?temporary.length():0L;state=readResumeState(resume);
+                if(existing>0&&state==null){clearPartial(temporary,resume);existing=0;}
+                HttpURLConnection connection=connections.open(url);connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("Accept-Encoding","identity");connection.setRequestProperty("User-Agent","Aaris-Quran/0.4 recitation");
+                if(existing>0){
+                    connection.setRequestProperty("Range","bytes="+existing+"-");
+                    connection.setRequestProperty("If-Range",state.validator);
+                }
+                if(batchDownload)batch.attach(connection);
+                else{
+                    synchronized(playbackConnectionLock){
+                        if(Thread.currentThread().isInterrupted()){AudioTransfer.disconnect(connection);throw new InterruptedIOException("Playback cancelled");}
+                        activePlaybackConnection=connection;
+                    }
+                }
+                try{
+                    int response=connection.getResponseCode();
+                    if(!"https".equalsIgnoreCase(connection.getURL().getProtocol()))throw new IOException("Reciter source redirected away from HTTPS");
+                    if(existing>0&&response==416&&!restarted){
+                        clearPartial(temporary,resume);restarted=true;continue;
+                    }
+                    if(response!=200&&response!=206)throw AudioTransfer.responseFailure(connection,response);
+                    if(existing==0&&response==206)throw new IOException("Reciter source returned an unsolicited partial response");
+                    boolean append=existing>0&&response==206;
+                    long base=append?existing:0L;
+                    long declared=connection.getContentLengthLong();
+                    AudioHttpRange.Range range=response==206?AudioHttpRange.parse(connection.getHeaderField("Content-Range"),existing,expected,declared):null;
+                    long responseLength=range==null?declared:range.length;
+                    long total=range==null?(declared>=0?declared:-1L):range.total;
+                    if(append&&state.total>0&&total!=state.total){
+                        clearPartial(temporary,resume);if(!restarted){restarted=true;continue;}
+                        throw new IOException("Reciter source changed during resume");
+                    }
+                    String validator=responseValidator(connection);
+                    // A missing or weak response validator cannot establish that
+                    // these bytes belong to the saved recording. Restart cleanly.
+                    if(append&&!state.validator.equals(validator)){
+                        clearPartial(temporary,resume);if(!restarted){restarted=true;continue;}
+                        throw new IOException("Reciter source changed during resume");
+                    }
+                    String stableValidator=append?state.validator:validator;
+                    // A server may replace a saved object with a fresh 200 response. Remove its
+                    // old bytes before pairing the partial file with the replacement validator;
+                    // getInputStream() can fail before FileOutputStream has a chance to truncate it.
+                    if(!append&&existing>0){clearPartial(temporary,resume);existing=0;}
+                    writeResumeState(resume,stableValidator,total);
+                    long finalDeclared=total>=0?total:(declared<0?-1L:base+declared);
+                    if(finalDeclared>maximum||expected>0&&finalDeclared>0&&finalDeclared!=expected){
+                        clearPartial(temporary,resume);throw new IOException("Unexpected audio size");
+                    }
+                    long needed=finalDeclared<0?-1L:Math.max(0L,finalDeclared-base)+STORAGE_HEADROOM_BYTES;
+                    long usable=directory.getUsableSpace();
+                    if(needed>=0&&usable>0&&usable<needed)throw new IOException("Not enough phone storage for recitation audio");
+                    long received=0,lastProgressNanos=0;
+                    if(observer!=null)observer.update(DownloadProgress.Phase.DOWNLOADING,base,finalDeclared);
+                    try(InputStream in=connection.getInputStream();FileOutputStream out=new FileOutputStream(temporary,append)){
+                        byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1){
+                            if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+                            received+=n;long count=base+received;
+                            if((responseLength>=0&&received>responseLength)||count>maximum){
+                                // Discard this malformed response, retaining the verified resume
+                                // prefix. A full-size partial must not bypass validation on retry.
+                                out.getChannel().truncate(base);out.getFD().sync();
+                                if(observer!=null)observer.update(DownloadProgress.Phase.DOWNLOADING,base,finalDeclared);
+                                throw new IOException("Audio response exceeded its declared interval");
+                            }
+                            out.write(b,0,n);
+                            long now=System.nanoTime();
+                            if(observer!=null&&(lastProgressNanos==0||now-lastProgressNanos>=250_000_000L||count==finalDeclared)){
+                                lastProgressNanos=now;observer.update(DownloadProgress.Phase.DOWNLOADING,count,finalDeclared);
+                            }
+                        }out.getFD().sync();
+                    }
+                    long count=temporary.length();
+                    if(responseLength>=0&&received!=responseLength)throw new IOException("Incomplete audio; retry will resume");
+                    // A valid 206 may cover only a subset of the requested remaining bytes.
+                    // Continue with the saved validator and the next exact offset; malformed
+                    // or truncated intervals still fail before reaching this continuation.
+                    if(range!=null&&range.continuesAt(count)&&followUps++<AudioHttpRange.MAX_FOLLOW_UPS)continue;
+                    if(total>=0&&count!=total)throw new IOException("Incomplete audio; retry will resume");
+                    if(count<512){clearPartial(temporary,resume);throw new IOException("Incomplete audio");}
+                    transferComplete=true;break;
+                }finally{
+                    if(batchDownload)batch.release(connection);
+                    else{
+                        boolean owned;
+                        synchronized(playbackConnectionLock){
+                            owned=activePlaybackConnection==connection;
+                            if(owned)activePlaybackConnection=null;
+                        }
+                        if(owned)AudioTransfer.disconnect(connection);
+                    }
+                }
+            }
+        }
+        if(!transferComplete)throw new IOException("Incomplete audio");
+        if(Thread.currentThread().isInterrupted()||(batchDownload&&batch.paused()))throw new InterruptedIOException(batchDownload?"Download paused":"Playback cancelled");
+        if(observer!=null)observer.update(DownloadProgress.Phase.VERIFYING,temporary.length(),temporary.length());
+    }
+
+    UrduAudio.Track obtainUrdu(int surah)throws Exception{return obtainUrdu(surah,false,null);}
+    private UrduAudio.Track obtainUrdu(int surah,boolean batchDownload,TransferObserver observer)throws Exception{
+        UrduAudio.Track track=urdu.track(surah);
+        ReentrantLock lock=lockFor("urdu:"+surah);
+        acquireTransferLock(lock,batchDownload);
+        try{
+            checkCancelled(batchDownload);
+            if(urdu.installed(surah,true))return track;
+            File directory=track.file.getParentFile();
+            if(!directory.isDirectory()&&!directory.mkdirs()&&!directory.isDirectory())throw new IOException("Audio storage unavailable");
+            File temp=new File(directory,track.sourceHash+".download"),resume=resumeFile(temp);
+            long needed=track.bytes+Math.max(0,track.sourceBytes-temp.length())+STORAGE_HEADROOM_BYTES;
+            long free=directory.getUsableSpace();
+            if(free>0&&free<needed)throw new IOException("Not enough phone storage for Urdu audio");
+            transfer(new URL(track.url),temp,resume,track.sourceBytes,track.sourceBytes,batchDownload,observer);
+            if(temp.length()!=track.sourceBytes||!track.sourceHash.equals(ContentStore.hash(temp))){
+                clearPartial(temp,resume);
+                throw new IOException("Urdu recording integrity check failed");
+            }
+            checkCancelled(batchDownload);
+            urdu.install(surah,track,temp);
+            clearPartial(temp,resume);
+            return track;
+        }finally{lock.unlock();}
+    }
+
+    private void downloadUrdu(int surah,int saved,int total,String unit,Runnable changed)throws Exception{
+        String title="Urdu · Surah "+surah;
+        publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,unit,false,""),changed);
+        for(int attempt=1;;attempt++){
+            checkCancelled(true);
+            DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
+            try{
+                obtainUrdu(surah,true,(phase,bytes,size)->{
+                    DownloadProgress value=new DownloadProgress(phase,title,bytes,size,saved,total,unit,false,"");
+                    publish(rate.sample(value,System.nanoTime()),changed);
+                });
+                return;
+            }catch(IOException failure){
+                long delay=batch.paused()?-1:AudioTransfer.retryDelay(failure,attempt,false);
+                if(delay<0)throw failure;
+                publish(snapshot.phase(DownloadProgress.Phase.RETRYING,AudioTransfer.retryMessage(attempt)),changed);
+                batch.waitForRetry(delay);
+            }
+        }
+    }
     private void publish(DownloadProgress value,Runnable changed){
         synchronized(this){
             snapshot=batch.paused()&&value.inProgress()?value.phase(DownloadProgress.Phase.PAUSING,""):value;
@@ -396,7 +463,7 @@ final class RecitationDownloads {
         }
         if(changed!=null)changed.run();
     }
-    private File downloadAyah(String reciter,Ayah ayah,String title,int saved,int total,Runnable changed)throws Exception{
+    private File downloadAyah(String reciter,Ayah ayah,String title,int saved,int total,String unit,Runnable changed)throws Exception{
         for(int attempt=1;;attempt++){
             checkCancelled(true);
             // Each attempt measures only fresh network bytes. obtain releases its
@@ -405,7 +472,7 @@ final class RecitationDownloads {
             DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
             try{
                 return obtain(reciter,ayah,true,(phase,bytes,size)->{
-                    DownloadProgress update=new DownloadProgress(phase,title,bytes,size,saved,total,"ayahs",false,"");
+                    DownloadProgress update=new DownloadProgress(phase,title,bytes,size,saved,total,unit,false,"");
                     publish(rate.sample(update,System.nanoTime()),changed);
                 });
             }catch(Exception failure){
@@ -415,7 +482,7 @@ final class RecitationDownloads {
                 long kept=state==null?0:partial.length();
                 if(kept>MAX_AUDIO_BYTES||state!=null&&state.total>0&&kept>state.total)kept=0;
                 DownloadProgress retained=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,kept,
-                        state==null?-1:state.total,saved,total,"ayahs",false,"");
+                        state==null?-1:state.total,saved,total,unit,false,"");
                 long delay=failure instanceof IOException&&!batch.paused()
                         ?AudioTransfer.retryDelay((IOException)failure,attempt,false):-1;
                 if(delay<0){publish(retained,changed);throw failure;}
@@ -429,24 +496,35 @@ final class RecitationDownloads {
             if(!busy)throw new IllegalStateException("Recitation download was not reserved");
             lastRequest=new Request(reciter,startSurah,endSurah);
         }
+        ListeningMode mode=ListeningMode.forKey(reciter);
+        reciter=ListeningMode.voice(reciter);
+        String unit=mode==ListeningMode.TRANSLATION?"Surahs":mode==ListeningMode.BOTH?"tracks":"ayahs";
         int completedAyahs=0,totalAyahs=0;
         DownloadProgress.Phase terminal=DownloadProgress.Phase.COMPLETE;String terminalMessage="";
         try{
             if(startSurah<1||endSurah>114||startSurah>endSurah)throw new IOException("Invalid Surah range");
-            for(int s=startSurah;s<=endSurah;s++)totalAyahs+=content.surah(s).count;
+            for(int s=startSurah;s<=endSurah;s++)
+                totalAyahs+=(mode==ListeningMode.TRANSLATION?0:content.surah(s).count)+(mode==ListeningMode.ARABIC?0:1);
             for(int s=startSurah;s<=endSurah&&!batch.paused();s++){
                 activeSurah=s;
+                if(mode!=ListeningMode.ARABIC){
+                    downloadUrdu(s,completedAyahs,totalAyahs,unit,changed);
+                    completedAyahs++;
+                    publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Urdu · Surah "+s,0,-1,
+                            completedAyahs,totalAyahs,unit,false,""),changed);
+                    if(mode==ListeningMode.TRANSLATION||batch.paused())continue;
+                }
                 JSONObject completed=new JSONObject();int count=content.surah(s).count;
                 for(int a=1;a<=count&&!batch.paused();a++){
                     final int saved=completedAyahs,total=totalAyahs;
                     final String title=NAMES[index(reciter)]+" · Surah "+s+" · Ayah "+a;
-                    publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,"ayahs",false,""),changed);
+                    publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,unit,false,""),changed);
                     Ayah ayah=content.ayah("Q:"+s+":"+a);
-                    File file=downloadAyah(reciter,ayah,title,saved,total,changed);
+                    File file=downloadAyah(reciter,ayah,title,saved,total,unit,changed);
                     completed.put(""+a,file.length());completedAyahs++;
                     // The current ayah has joined the completed count; reset its fraction so it
                     // cannot be counted twice in the batch percentage.
-                    publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,0,-1,completedAyahs,totalAyahs,"ayahs",false,""),changed);
+                    publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,0,-1,completedAyahs,totalAyahs,unit,false,""),changed);
                 }
                 if(!batch.paused()){
                     File temp=new File(folder(reciter,s),"complete.tmp"),target=new File(folder(reciter,s),"complete.json");
