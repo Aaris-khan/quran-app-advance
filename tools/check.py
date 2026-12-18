@@ -610,8 +610,11 @@ def main():
     # newer command changes the service's mutable ayah while the worker runs.
     for token in ('case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play(true);',
                   'translation?app.recitationDownloads.obtainUrdu(record.surah):null',
+                  'RecitationCuts.prepare(getCacheDir(),voice,record,',
+                  'File file=translation?track.file:clip.file;',
                   'long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);',
-                  'long length=translation?track.length(record.number,continuous):file.length()-start;',
+                  'long length=translation?track.length(record.number,continuous):clip.length-start;',
+                  'phase==ListeningMode.Phase.ARABIC&&start==0&&length==file.length()',
                   'prepare(token,file,start,length,continuous?track:null)',
                   'next.setDataSource(stream.getFD(),start,length);'):
         assert token in recitation_service_text, 'Use the bounded translation for the same ayah: '+token

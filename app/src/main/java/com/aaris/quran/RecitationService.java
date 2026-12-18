@@ -172,10 +172,12 @@ public final class RecitationService extends Service {
             pending=app.recitationWorker.submit(()->{
                 try{
                     UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
-                    File source=translation?track.file:app.recitationDownloads.obtain(voice,record);
-                    File file=translation?source:ReviewedRecitation.playback(source,app.recitationDownloads,app.content,voice,record);
+                    RecitationCuts.Clip clip=translation?null:RecitationCuts.prepare(getCacheDir(),voice,record,
+                            app.recitationDownloads.obtain(voice,record),
+                            ()->app.recitationDownloads.obtain(voice,app.content.ayah("Q:"+record.surah+":"+(record.number-1))));
+                    File file=translation?track.file:clip.file;
                     long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
-                    long length=translation?track.length(record.number,continuous):file.length()-start;
+                    long length=translation?track.length(record.number,continuous):clip.length-start;
                     main.post(()->prepare(token,file,start,length,continuous?track:null));
                 }catch(Exception e){
                     main.post(()->{if(ownsPlayback(token))fail(translation?
@@ -192,7 +194,7 @@ public final class RecitationService extends Service {
             MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            if(phase==ListeningMode.Phase.ARABIC&&start==0)next.setDataSource(file.getAbsolutePath());
+            if(phase==ListeningMode.Phase.ARABIC&&start==0&&length==file.length())next.setDataSource(file.getAbsolutePath());
             else{
                 // Android duplicates the descriptor. A precise byte limit protects the next ayah
                 // even if the main thread is busy or the device is asleep.
@@ -233,7 +235,10 @@ public final class RecitationService extends Service {
     };
     // A transport tap can arrive just after a cue and before the next display tick.
     private boolean syncContinuousPosition(){
-        if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return false;
+        return ownsPlayback(generation)&&readCurrentCue();
+    }
+    private boolean readCurrentCue(){
+        if(continuousTrack==null||player==null||paused||buffering)return false;
         int current;
         try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
         catch(IllegalStateException ended){return false;}
@@ -276,9 +281,19 @@ public final class RecitationService extends Service {
     }
     private void pausePlayback(boolean releaseFocus){
         main.removeCallbacks(trackPosition);
-        syncContinuousPosition();
         cancelTransfers();
-        if(player!=null)try{if(player.isPlaying()){player.pause();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();return;}}catch(IllegalStateException ignored){}
+        if(player!=null)try{
+            if(player.isPlaying()){
+                player.pause();
+                // Mic activation revokes queued playback before this pause arrives.
+                // Read the frozen decoder here, keeping async callbacks generation-guarded.
+                readCurrentCue();
+                buffering=false;paused=true;update();
+                if(releaseFocus)abandonFocus();
+                return;
+            }
+        }catch(IllegalStateException ignored){}
+        readCurrentCue();
         generation++;releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){
