@@ -553,6 +553,51 @@ public final class AudioLifecycleTest {
         }finally{host.destroy();}
     }
     @Test @Config(application=QuranApp.class)
+    public void reviewedJoinsPreserveOtherRecordingsAndPlayTheExactFrames()throws Exception{
+        QuranApp app=readyApplication();
+        app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
+        File probe=new File(app.getFilesDir(),"replacement.mp3");
+        Files.write(probe.toPath(),new byte[100439]);
+        com.aaris.quran.core.Ayah target=app.content.ayah("Q:7:118");
+        assertSame(probe,ReviewedRecitation.playback(probe,app.recitationDownloads,app.content,"ar.minshawi",target));
+        String dir=System.getProperty("aaris.joinFixtures","");
+        if(dir.isEmpty())return;
+        String[] voices={"husary","husary","minshawi","minshawi","minshawi"};
+        int[] verses={8,9,117,118,119};
+        String[] expected={
+            "a851c59c0c46fe28ccf27c82a03cd940af6244461e42408484bf5cc4d0f775b3",
+            "14db28bf56056eacbbeb0b070dab058f722eef7bb5e8e9fedddb308e5daacc8c",
+            "a3daba8c1e33afbd1f039ff02abbf686677e54f9562e4a766ddb51d176d0b3c1",
+            "d00c47eaf421516ccd7cc70ec1ed733c96e2dafda9ac151113be9bfb58f93bff",
+            "70766e562784c20aba1a84ef40c2fdcc60111f5cbece7ca7a0c05ec8ee3a5964"};
+        for(int i=0;i<verses.length;i++){
+            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/ar."+voices[i]+"/7");
+            assertTrue(folder.isDirectory()||folder.mkdirs());
+            File original=new File(folder,verses[i]+".mp3");
+            Files.copy(Path.of(dir,voices[i]+"-"+(954+verses[i])+".mp3"),original.toPath());
+            Files.writeString(new File(folder,verses[i]+".sha256").toPath(),ContentStore.hash(original));
+        }
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            // Direct taps, including starting in the middle before hearing either neighbor.
+            for(int i:new int[]{3,4,2,1,0,3}){
+                String voice="ar."+voices[i];
+                app.getSharedPreferences("recitation",0).edit().putString("reciter",voice)
+                    .putString("listeningMode","ARABIC").putBoolean("continuous",false).commit();
+                service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                    .putExtra("surah",7).putExtra("ayah",verses[i]),0,i+1);
+                InspectMediaPlayer player=(InspectMediaPlayer)Shadows.shadowOf(awaitPrepared(service,app));
+                assertEquals(expected[i],ContentStore.hash(new File(player.sourcePath)));
+                assertEquals(7,app.recitationSurah);
+                assertEquals(verses[i],app.recitationAyah);
+                assertFalse(app.recitationTranslation);
+                assertTrue(app.recitationDownloads.ayahReady(voice,app.content.ayah("Q:7:"+verses[i]),206));
+            }
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
     public void onlyTheReviewedAlafasyFileSkipsTheRepeatedPreviousAyah()throws Exception{
         QuranApp app=readyApplication();
         com.aaris.quran.core.Ayah target=app.content.ayah("Q:37:152");
