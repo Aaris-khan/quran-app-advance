@@ -1,0 +1,43 @@
+name: Align Urdu translation recordings
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/urdu-audio]
+    paths: [.github/workflows/align-urdu.yml]
+permissions:
+  contents: read
+jobs:
+  emissions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/urdu_audio
+            source-vault/quran-audio
+      - name: Prepare CPU alignment
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 -m venv .venv
+          .venv/bin/pip install numpy==2.3.5 onnxruntime==1.23.2
+          curl --retry 4 -fsSL "https://huggingface.co/onnx-community/mms-300m-1130-forced-aligner-ONNX/resolve/2100fb247d8e43962eef24491597fbeb8b469531/onnx/model_quantized.onnx" -o align.onnx
+          echo "dc79e3bd48bffa9b4fb850d6195710d4eeb13e2fdf1f521eccbca512ab530254  align.onnx" | sha256sum -c -
+      - name: Extract time-aligned Urdu speech and pauses
+        run: .venv/bin/python tools/urdu_audio/recognize.py --model align.onnx --source audio --output emissions --batch ${{ matrix.batch }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: urdu-emissions-${{ matrix.batch }}
+          path: emissions/*.npz
+          retention-days: 5
+          if-no-files-found: error
