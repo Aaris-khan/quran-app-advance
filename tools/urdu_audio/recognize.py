@@ -1,6 +1,5 @@
 """Generate compact 20 ms MMS emissions and 10 ms energy for offline Urdu alignment."""
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import time
@@ -8,7 +7,7 @@ import time
 import numpy as np
 import onnxruntime as ort
 
-from mirror import LOCK, check, fetch
+from mirror import LOCK, fetch
 
 ALPHABET = "____aienoutsrmkldghybpwcvjzf'qx"
 RATE = 16000

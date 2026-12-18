@@ -383,6 +383,103 @@ public final class AudioLifecycleTest {
         }finally{host.destroy();}
     }
 
+    @Test public void allUrduRangesAreContiguousAndBounded()throws Exception{
+        UrduAudio library=new UrduAudio(context.getAssets(),context.getFilesDir());
+        int count=0;
+        for(int s=1;s<=114;s++){
+            UrduAudio.Track track=library.track(s);
+            assertTrue(track.url.endsWith("/"+s+".m4a"));
+            for(int a=1;a<=track.count;a++){
+                count++;
+                assertEquals(a,track.ayahAt(a,0));
+                assertTrue(track.length(a,false)>0);
+                assertEquals(track.bytes,track.start(a)+track.length(a,true));
+                assertEquals(a==track.count?track.bytes:track.start(a+1),track.start(a)+track.length(a,false));
+            }
+        }
+        assertEquals(6236,count);
+        assertEquals(0,library.track(1).start(1));assertEquals(0,library.track(9).start(1));
+        assertTrue(library.track(67).start(1)>0);
+        assertEquals(30,library.track(67).count);
+    }
+
+    @Test public void repeatCountsPairsAndNeverSkipsTheLastTranslation(){
+        ListeningMode both=ListeningMode.BOTH;
+        for(int n:new int[]{1,3,5}){
+            for(int i=0;i<n;i++){
+                assertEquals(ListeningMode.After.TRANSLATE,both.completed(ListeningMode.Phase.ARABIC,i,n,true,true));
+                assertEquals(i+1==n?ListeningMode.After.STOP:ListeningMode.After.REPEAT,
+                    both.completed(ListeningMode.Phase.TRANSLATION,i,n,true,true));
+            }
+        }
+        assertEquals(ListeningMode.After.ADVANCE,both.completed(ListeningMode.Phase.TRANSLATION,0,1,true,false));
+        assertEquals(ListeningMode.After.STOP,both.completed(ListeningMode.Phase.TRANSLATION,0,1,false,false));
+        assertFalse(both.uninterrupted(1,true));assertFalse(ListeningMode.TRANSLATION.uninterrupted(3,true));
+        assertEquals(ListeningMode.ARABIC,ListeningMode.from("unknown"));
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void bothUsesSameAyahThenUrduOnlyFollowsOneContinuousStream()throws Exception{
+        // Optional real recording fixture is external so the app and tests never embed audio.
+        String filename=System.getProperty("aaris.urduFatiha","");
+        org.junit.Assume.assumeTrue("Supply aaris.urduFatiha for the integration run",!filename.isEmpty());
+        QuranApp app=readyApplication();
+        byte[] source=Files.readAllBytes(Path.of(filename));
+        List<String> requests=new ArrayList<>();
+        app.recitationDownloads=new RecitationDownloads(app,url->{
+            requests.add(url.toString());
+            return new java.net.HttpURLConnection(url){
+                public void connect(){}
+                public void disconnect(){}
+                public boolean usingProxy(){return false;}
+                public int getResponseCode(){return 200;}
+                public long getContentLengthLong(){return source.length;}
+                public java.io.InputStream getInputStream(){return new java.io.ByteArrayInputStream(source);}
+            };
+        });
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            android.content.SharedPreferences prefs=app.getSharedPreferences("recitation",0);
+            prefs.edit().putString("listeningMode","BOTH").commit();
+            MediaPlayer arabic=playingRecitation(service,app);
+            assertFalse(app.recitationTranslation);
+            app.recitationWorker.submit(()->{}).get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("Start caching during Arabic",1,requests.size());
+            prefs.edit().putBoolean("continuous",true).commit();
+            File second=new File(app.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/1/2.mp3");
+            Files.write(second.toPath(),new byte[1024]);
+            Files.writeString(new File(second.getParentFile(),"2.sha256").toPath(),ContentStore.hash(second));
+            Shadows.shadowOf(arabic).invokeCompletionListener();
+            MediaPlayer urdu=awaitPrepared(service,app);
+            assertTrue(app.recitationTranslation);assertEquals(1,app.recitationAyah);
+            assertEquals(1,requests.size());assertTrue(requests.get(0).endsWith("/1.m4a"));
+            UrduAudio.Track track=app.recitationDownloads.obtainUrdu(1);
+            assertEquals(track.length(1,false),((InspectMediaPlayer)Shadows.shadowOf(urdu)).sourceLength);
+            Shadows.shadowOf(urdu).invokeCompletionListener();
+            awaitPrepared(service,app);assertFalse(app.recitationTranslation);assertEquals(2,app.recitationAyah);
+            prefs.edit().putString("listeningMode","TRANSLATION").commit();
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                    .putExtra("surah",1).putExtra("ayah",2),0,2);
+            MediaPlayer stream=awaitPrepared(service,app);
+            InspectMediaPlayer shadow=(InspectMediaPlayer)Shadows.shadowOf(stream);
+            assertEquals(track.start(2),shadow.sourceStart);assertEquals(track.length(2,true),shadow.sourceLength);
+            shadow.setCurrentPosition(7000);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(110));
+            assertEquals(3,app.recitationAyah);assertTrue(app.recitationTranslation);
+            assertSame(stream,field(service,"player"));assertEquals("One cached Surah",1,requests.size());
+            pauseOnly(service,3);assertTrue(app.recitationPaused);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350));
+            assertEquals(3,app.recitationAyah);
+        }finally{host.destroy();}
+    }
+    private static MediaPlayer awaitPrepared(RecitationService service,QuranApp app)throws Exception{
+        pump();app.recitationWorker.submit(()->{}).get(20,TimeUnit.SECONDS);pump();
+        MediaPlayer player=(MediaPlayer)field(service,"player");assertNotNull(player);
+        Shadows.shadowOf(player).invokePreparedListener();pump();assertTrue(player.isPlaying());
+        return player;
+    }
+
     private static MediaPlayer playingRecitation(RecitationService service,QuranApp app)throws Exception{
         MediaPlayer player=preparingRecitation(service,app);
         Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());return player;
@@ -438,12 +535,13 @@ public final class AudioLifecycleTest {
     public static class InspectMediaPlayer extends ShadowMediaPlayer {
         static boolean rejectSource,rejectStart;
         FileDescriptor descriptor;
+        long sourceStart,sourceLength;
         MediaPlayer.OnErrorListener registeredErrorListener;
         @Implementation @Override protected void setOnErrorListener(MediaPlayer.OnErrorListener listener){
             registeredErrorListener=listener;super.setOnErrorListener(listener);
         }
         @Implementation @Override protected void setDataSource(FileDescriptor fd,long offset,long length)throws IOException{
-            descriptor=fd;
+            descriptor=fd;sourceStart=offset;sourceLength=length;
             if(rejectSource)throw new IOException("Injected decoder source failure");
             super.setDataSource(fd,offset,length);
         }

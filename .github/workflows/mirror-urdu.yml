@@ -1,9 +1,6 @@
 name: Import Urdu translation audio
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/urdu-audio]
-    paths: [.github/workflows/mirror-urdu.yml]
 permissions:
   contents: write
 concurrency: urdu-translation-v1

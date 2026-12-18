@@ -586,6 +586,15 @@ public final class DownloadUiTest {
         TextView choice=findText(picker.getWindow().getDecorView(),RecitationDownloads.NAMES[1]);
         assertNotNull(choice);assertTrue(choice.performClick());pumpFrames(90);
         picker=(Dialog)field(activity,"recitationControlsDialog");
+        assertNotNull(findText(picker.getWindow().getDecorView(),"✓ Arabic only"));
+        assertNotNull(findText(picker.getWindow().getDecorView(),"Urdu only"));
+        TextView both=findText(picker.getWindow().getDecorView(),"Arabic + Urdu");
+        assertNotNull(both);assertTrue(both.performClick());pumpFrames(90);
+        picker=(Dialog)field(activity,"recitationControlsDialog");
+        assertNotNull(findText(picker.getWindow().getDecorView(),"✓ Arabic + Urdu"));
+        snapshot(picker.getWindow().getDecorView(),"listening-both.png");
+        assertEquals("BOTH",app.getSharedPreferences("recitation",0).getString("listeningMode",""));
+        assertNull("Selecting a mode must not start downloads",Shadows.shadowOf(app).getNextStartedService());
         TextView listen=findText(picker.getWindow().getDecorView(),"Listen from 1:1");
         assertNotNull(listen);assertTrue(listen.performClick());pumpFrames(45);
         Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);

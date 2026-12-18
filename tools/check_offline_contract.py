@@ -5,6 +5,7 @@ Quran text, Hadith, search, learning and recall remain local. Runtime network ac
 after a user requests audio. Pronunciation itself must use complete isolated word
 clips; timestamp slicing of a full-Surah recording is forbidden.
 """
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -47,6 +48,32 @@ ALLOWED_BUILD_SCRIPTS={
 
 def fail(message):
     raise SystemExit("OFFLINE CONTRACT FAILED: "+message)
+
+
+def check_urdu_catalog():
+    source=ROOT/"source-vault/translations/urdu_jalandhari.json"
+    lock=json.loads((ROOT/"source-vault/quran-audio/urdu-source.json").read_text())["files"]
+    catalog=json.loads((ASSETS/"urdu-audio.json").read_text())
+    tracks=catalog["surahs"]
+    if (catalog.get("schema")!=1 or len(tracks)!=114 or len(lock)!=114 or
+            catalog.get("textSha256")!=hashlib.sha256(source.read_bytes()).hexdigest() or
+            not catalog.get("release","").startswith("https://github.com/sundamunda299-rok/quran-app-advance/releases/download/")):
+        fail("Urdu audio catalog no longer matches the verified text or mirror")
+    count={str(s):0 for s in range(1,115)}
+    for row in json.loads(source.read_text(encoding="utf-8"))["quran"]:
+        count[str(row["chapter"])]+=1
+    if sum(count.values())!=6236:fail("incomplete Urdu text")
+    for s,n in count.items():
+        track=tracks[s]
+        if track["sourceBytes"]!=lock[s][0] or track["bytes"]!=track["offset"][-1]:
+            fail("wrong Urdu source or length in Surah "+s)
+        for field in ("sha256","sourceSha256"):
+            if not re.fullmatch("[a-f0-9]{64}",track[field]):fail("invalid Urdu digest in "+s)
+        for key in ("ms","offset"):
+            cuts=track[key]
+            if (len(cuts)!=n+1 or cuts[0]<0 or (s in ("1","9") and cuts[0]!=0)
+                    or any(a>=b for a,b in zip(cuts,cuts[1:]))):
+                fail("invalid Urdu ayah boundaries in Surah "+s)
 
 
 def main():
@@ -191,7 +218,8 @@ def main():
         fail("catalog Surah byte totals do not equal declared download size")
 
     # No actual pronunciation bytes may ever enter the base APK.
-    binary_suffixes={".aqp",".opus",".pb",".pack",".mp3",".download",".tmp"}
+    check_urdu_catalog()
+    binary_suffixes={".aac",".m4a",".aqp",".opus",".pb",".pack",".mp3",".download",".tmp"}
     accidental=[p for p in ASSETS.rglob("*") if p.is_file() and p.suffix.lower() in binary_suffixes]
     if accidental:
         fail("Quran pronunciation binary found in APK assets: "+", ".join(str(p.relative_to(ROOT)) for p in accidental))

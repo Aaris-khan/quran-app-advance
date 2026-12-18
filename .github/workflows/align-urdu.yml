@@ -1,9 +1,6 @@
 name: Align Urdu translation recordings
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/urdu-audio]
-    paths: [.github/workflows/align-urdu.yml]
 permissions:
   contents: read
 jobs:

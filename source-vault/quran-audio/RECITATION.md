@@ -4,7 +4,7 @@ This is independent of the pinned, isolated Muallim word-pronunciation container
 Word taps still play complete isolated recordings. Whole-ayah playback never
 supplies timestamps or sliced audio to the word-learning engine.
 
-The catalog is limited to Mishary Rashid Alafasy (default), Mahmoud Khalil Al-Husary
+The Arabic catalog is limited to Mishary Rashid Alafasy (default), Mahmoud Khalil Al-Husary
 and Mohamed Siddiq al-Minshawi, using the edition IDs and 128 kbps ayah format
 documented at https://alquran.cloud/cdn (checked 2026-09-23).
 
@@ -23,11 +23,36 @@ recording-rights review. Existing mirrored word audio remains independent.
 The only network owner is `RecitationDownloads`. A user Play/Download action starts
 acquisition; startup and all content builds stay offline. Each complete MP3 is
 validated as decodable audio, installed locally and bound to a local SHA-256 digest.
-Surah readiness is specific to reciter and Surah. Bulk downloads resume at complete
-ayah boundaries. They do not claim byte-range resume. An incomplete track is
-discarded and retried. Provider failure leaves Quran/Hadith/translation/search intact.
+Surah readiness is specific to reciter and Surah. Bulk downloads retain complete ayahs. A partial response can resume
+when the response validator and byte interval agree. Provider failure leaves Quran/Hadith/translation/search intact.
 
 Foreground playback owns a media session, audio focus, notification controls and
 completion-driven ayah transitions. Bulk downloads currently require keeping the
 app open; completed files survive restart. Real-device playback, incoming-call,
 lockscreen, headset and offline/download-failure tests are release gates.
+
+
+## Urdu listening
+
+The same Play sheet offers Arabic only, Arabic followed by Urdu for each ayah,
+and Urdu only. The selected Arabic voice and the listening mode are independent.
+Next and Previous move by ayah. Repeat applies to the whole selected sequence.
+A mode change begins at the current ayah. Translation-only playback can follow the
+recording continuously, with reader highlights updated from the player clock.
+The selected reading translation and the existing device speech controls are unchanged.
+
+The [GitHub data release](https://github.com/sundamunda299-rok/quran-app-advance/releases/tag/quran-urdu-2-20220903-v1)
+contains 114 original M4A files and SHA256SUMS. The source is
+[Internet Archive item 2_20220903_20220903_0442](https://archive.org/details/2_20220903_20220903_0442).
+The uploader lists CC0. Recording rights and narrator attribution have not been independently
+verified. The app labels the recording as Urdu translation. The Jalandhari Urdu text is the
+alignment reference. Some spoken wording differs, including substitutions for the word for God.
+
+The app obtains one file per Surah only following a Play or Download action.
+Urdu uses approximately 1.05 GB for the complete set. Allow additional working space
+for the current download, up to about 85 MB. The three Arabic voices share this cache.
+Both mode downloads the missing recordings for the selected reciter and the shared Urdu track.
+Download All uses the same queue, Pause and Resume controls as the Arabic catalog.
+
+See [maintenance and QA](../../tools/urdu_audio/README.md) for the timing and integrity checks.
+Confirm the labelled phases, audio routes, lock screen and live headphone behavior on a device.

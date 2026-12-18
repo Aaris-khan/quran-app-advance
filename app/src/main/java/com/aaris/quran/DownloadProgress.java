@@ -57,7 +57,7 @@ final class DownloadProgress {
         if(bytesTotal<=bytesDone)return speed;
         long seconds=(long)Math.ceil((bytesTotal-bytesDone)/(double)bytesPerSecond);
         String time=seconds<60?seconds+"s":seconds<3600?(seconds+59)/60+" min":(seconds+3599)/3600+" h";
-        return speed+" · ~"+time+(byteBased?" left":" for this ayah");
+        return speed+" · ~"+time+(byteBased?" left":"ayahs".equals(itemName)?" for this ayah":" for this track");
     }
 
     int percent(){
@@ -100,7 +100,7 @@ final class DownloadProgress {
         if(bytesTotal>0)bytes=formatBytes(Math.min(bytesDone,bytesTotal))+" / "+formatBytes(bytesTotal);
         else if(bytesDone>0)bytes=formatBytes(bytesDone)+" downloaded";
         String count=itemsTotal>0?itemsDone+"/"+itemsTotal+" "+itemName+" saved":"";
-        if(!byteBased&&!bytes.isEmpty())bytes="Current ayah: "+bytes;
+        if(!byteBased&&!bytes.isEmpty())bytes=("ayahs".equals(itemName)?"Current ayah: ":"Current track: ")+bytes;
         bytes+=transferDetail();
         return bytes.isEmpty()?count:count.isEmpty()?bytes:bytes+" · "+count;
     }

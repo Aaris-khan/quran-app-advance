@@ -169,7 +169,7 @@ def rejectBundledQuranAudio = tasks.register('rejectBundledQuranAudio') {
         def legacy = rootProject.file('source-vault/quran-audio/active/quran-audio')
         def accidentalAsset = file('src/main/assets/quran-audio')
         def binaryAudioAssets = fileTree('src/main/assets') {
-            include '**/*.aqp', '**/*.opus', '**/*.pb', '**/*.pack'
+            include '**/*.aqp', '**/*.opus', '**/*.pb', '**/*.pack', '**/*.m4a', '**/*.aac'
         }
         if (legacy.exists() || accidentalAsset.exists() || !binaryAudioAssets.files.isEmpty()) {
             throw new GradleException('Bundled Quran audio detected. Only the tiny catalog JSON may be packaged; pronunciation containers stay on-demand.')

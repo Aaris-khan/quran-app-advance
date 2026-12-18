@@ -328,10 +328,13 @@ phrases use indexed pagination; fuzzy text uses bounded candidate ranking, SQLit
 and independent Quran/Hadith workers. See [the runtime fix and checks](docs/SEARCH_RUNTIME_FIX_2026_09_24.md).
 Search results can be selected and shared as a local, attributed PDF through Android's share sheet. Whole-ayah recitation adds an optional
 Mishary/Al-Husary/Minshawi catalog, continuous playback and selected-reciter downloads.
-Play always uses the selected reciter's full ayah. If the verified recording is missing,
-the app requests that reciter's track. Download the reciter's audio to listen offline.
+The Play sheet offers **Arabic only** (default), **Arabic + Urdu** and **Urdu only**.
+In bilingual mode each Arabic ayah is followed by its Urdu translation before the
+next ayah starts. Switching modes keeps the current ayah. Play saves missing audio
+for offline listening. The [Urdu collection](source-vault/quran-audio/RECITATION.md)
+covers all 114 Surahs and shares one download per Surah across reciters.
 The separate pronunciation download lets you tap a word to hear just that word, including
-on recall cards. Installing it never changes Play. Core builds never fetch either audio set.
+on recall cards. Installing it never changes Play. Core builds never fetch audio.
 Earlier native/offline verification is recorded in [the fix report](docs/SEARCH_READING_FIXES_2026_09.md) and the
 [vocalized source report](docs/HADITH_VOCALIZATION_2026_09.md). The wider Sunnah catalog remains
 separate unfinished content work; Arabic HadeethEnc evidence is a distinct source collection

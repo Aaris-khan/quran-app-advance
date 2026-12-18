@@ -108,6 +108,50 @@ public final class DownloadLifecycleTest {
         part.headers.put("ETag","\"stable\"");return part;
     }
 
+    @Test public void substitutedUrduRecordingIsNeverInstalledAsArabicOrUrdu()throws Exception{
+        byte[] wrong=new byte[553423]; // same length as this release's 1.m4a
+        recitations=new RecitationDownloads(context,url->{
+            assertEquals("https://github.com/sundamunda299-rok/quran-app-advance/releases/download/quran-urdu-2-20220903-v1/1.m4a",url.toString());
+            return new FakeConnection(200,wrong.length,new ByteArrayInputStream(wrong));
+        });
+        try{recitations.obtainUrdu(1);fail("Substituted recording accepted");}
+        catch(IOException expected){assertTrue(expected.getMessage().contains("integrity"));}
+        assertFalse(recitations.ready("ur.translation",1,7));
+        assertFalse(recitations.ready("ar.alafasy",1,7));
+        assertFalse(recitations.ready("both:ar.alafasy",1,7));
+        assertFalse(recitations.markedComplete("ur.translation",1,7));
+    }
+
+    @Test public void interruptedUrduResumesWithPinnedLengthAndSharesOneCacheAcrossVoices()throws Exception{
+        String filename=System.getProperty("aaris.urduFatiha","");
+        org.junit.Assume.assumeTrue("Supply aaris.urduFatiha for the integration run",!filename.isEmpty());
+        byte[] source=Files.readAllBytes(new File(filename).toPath());
+        List<FakeConnection> requests=new ArrayList<>();
+        recitations=new RecitationDownloads(context,url->{
+            int partial=65536;
+            FakeConnection c;
+            if(requests.isEmpty()){
+                c=new FakeConnection(200,source.length,new ByteArrayInputStream(source,0,partial));
+                c.headers.put("ETag","\"stable\"");
+            }else c=boundedRange(source,partial,source.length);
+            requests.add(c);return c;
+        });
+        try{recitations.obtainUrdu(1);fail("Short file was accepted");}catch(IOException expected){}
+        assertFalse(recitations.ready("ur.translation",1,7));
+        UrduAudio.Track saved=recitations.obtainUrdu(1);
+        assertEquals("bytes=65536-",requests.get(1).getRequestProperty("Range"));
+        assertEquals("\"stable\"",requests.get(1).getRequestProperty("If-Range"));
+        assertEquals(saved.hash,ContentStore.hash(saved.file));
+        assertTrue(recitations.ready("ur.translation",1,7));
+        assertFalse(recitations.ready("both:ar.husary",1,7));
+        RecitationDownloads offline=new RecitationDownloads(context,url->{throw new AssertionError("Unexpected request");});
+        assertEquals(saved.file,offline.obtainUrdu(1).file);
+        assertEquals(2,requests.size());
+        assertTrue(offline.reserveDownload("both:ar.minshawi",1,114));
+        assertEquals("both:ar.minshawi",offline.lastRequest().reciter);
+        offline.releaseDownloadReservation();
+    }
+
     @Test public void completeButCappedRangesDoNotUseUpWordRetryAttempts()throws Exception{
         byte[] bytes=catalogFixture(store);
         File partial=store.partialFile(1);
