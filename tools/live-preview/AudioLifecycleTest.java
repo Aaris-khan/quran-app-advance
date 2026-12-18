@@ -499,8 +499,14 @@ public final class AudioLifecycleTest {
             assertTrue(stream.isPlaying());
             pump();
             shadow.setCurrentPosition(10000);
+            // The mic cancels queued playback between two reader refreshes.
+            app.cancelPendingRecitationPlayback();
             pauseOnly(service,5);
             assertEquals("Pause between display ticks",4,app.recitationAyah);
+            assertTrue(app.recitationLabel.endsWith("1:4"));
+            assertTrue(app.recitationPaused);
+            assertFalse(stream.isPlaying());
+            assertEquals(10000,stream.getCurrentPosition());
             service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,6);
             pump();
             shadow.setCurrentPosition(12000);
@@ -605,7 +611,8 @@ public final class AudioLifecycleTest {
             // Voice, Surah, left ayah, exclusive left byte limit, restored right length.
             int[][] pairs={{1,2,232,1282716,2240390},{1,4,23,2491371,1415756},
                     {1,4,67,210150,146832},{1,4,156,212240,875334},{1,4,162,939488,817656},
-                    {1,7,8,363958,425193},{2,6,162,170527,133875},
+                    {1,6,133,593000,302313},{1,6,157,1137184,1082642},
+                    {1,7,8,363958,425193},{1,9,26,641902,366260},{2,6,162,170527,133875},
                     {2,7,117,248268,99892},{2,7,118,95295,98348}};
             int id=0;
             for(int[] pair:pairs){
@@ -653,6 +660,12 @@ public final class AudioLifecycleTest {
                 assertEquals(a+1,app.recitationAyah);
                 assertFalse(app.recitationTranslation);
             }
+            File tail=Path.of(directory,"husary","475.mp3").toFile();
+            RecitationCuts.Clip bounded=RecitationCuts.prepare(app.getCacheDir(),"ar.husary",
+                    app.content.ayah("Q:3:182"),tail,()->{throw new AssertionError("Tail only");});
+            assertSame(tail,bounded.file);
+            assertEquals(279531L,bounded.length);
+            assertTrue(tail.length()>bounded.length);
         }finally{host.destroy();}
     }
 

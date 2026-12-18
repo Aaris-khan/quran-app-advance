@@ -41,6 +41,8 @@ final class RecitationCuts {
 
     // [cut, prefixEnd) contains the next onset plus quiet MPEG frames for decoder
     // warm-up. Exclude ID3 tags and the shared MP3 frame in the Minshawi pairs.
+    // Husary 6:133/134 and 6:157/158 split a 418-byte frame into 287 and 131
+    // bytes across the tags. Keep both pieces together on the right.
     // The third digest covers the final playable right ayah, including any end cut.
     private static final Boundary[] BOUNDARIES = {
         new Boundary("ar.husary", 2, 232, 1282716, 1287732, 0,
@@ -63,10 +65,22 @@ final class RecitationCuts {
                 "e4461cc4b32003fb8d215626873a8867cfc2c32f6cf9c101d0aff2bf44d97a56",
                 "3b3c1a191801ac4f5ba4a3a3e50e86c6e86e292264bba50c93e3f4ac6813cbca",
                 "22bfd4aedb2a3d482207889d3316d0775c764ed47744ece595b261ac7b41e8c6"),
+        new Boundary("ar.husary", 6, 133, 593000, 597885, 4096,
+                "63f73204c844e96ab94b9f49da5176fce34d63fdb180d05a0dc7d874d4e83852",
+                "dc286e216c264c59e94a38ccdc23e07179d8f09ede4b69c8582b2aefa753df68",
+                "78c7d3e90e20c12012a6b9bcbe648214e7321962366ffa267e43b850997d72c5"),
+        new Boundary("ar.husary", 6, 157, 1137184, 1142068, 4096,
+                "5f5ba08a9e454eeeb0c642a5a38b979c6a388e9a9e7efeb199dbf2667b94dfd2",
+                "5507c1b7dc91583ed9e1034d8e37a36285fd79aefe7263f33c1f2a3e8eb31879",
+                "d3a9199e80e81c06eddeab54c82fe07f1fbc60586c809b39a906c691ba617889"),
         new Boundary("ar.husary", 7, 8, 363958, 368974, 4096,
                 "62254bab4ae531dd71955822a7ab38cfa9aa492c401a07db7fcb0756bca6c745",
                 "c3a0a0b3283b2daaaf34dfa15da9f9b9e02345dd6b1325c0f365500f8c5de5a5",
                 "14db28bf56056eacbbeb0b070dab058f722eef7bb5e8e9fedddb308e5daacc8c"),
+        new Boundary("ar.husary", 9, 26, 641902, 646918, 4096,
+                "bfca215a52d4206f83cd7a92383cb715261677a83249c83bfd3f7f3e5adb65aa",
+                "e825e8a87f982a70a069d9b1c5a75a414c953006112fb824f142db77f392b159",
+                "66109a7e15b4305b5ff623b713bf6f1cebefc64fc89d625ddbf21159b89e8e23"),
         new Boundary("ar.minshawi", 6, 162, 170527, 175125, 0,
                 "2f382762e59583adc51d6667e21e0c2046481f354cc1c7b6ee68b5bd4d021671",
                 "34e51abc688b4def4aab68d6b4a6423fd988004f9b0c741649ab7c99991aeb22",
@@ -82,6 +96,11 @@ final class RecitationCuts {
     };
 
     static Clip prepare(File cache, String voice, Ayah ayah, File original, Previous previous) throws Exception {
+        // Very faint unrelated speech after the final echo. It belongs to neither ayah.
+        if (ayah.surah == 3 && ayah.number == 182 && "ar.husary".equals(voice)
+                && "5cf90521d4a6810a218cf496bd2a5b097d23d3ce268714c0088bc44075d4d5a0"
+                        .equals(ContentStore.hash(original)))
+            return new Clip(original, 279531L);
         Boundary head = null, tail = null;
         for (Boundary boundary : BOUNDARIES) {
             if (boundary.surah != ayah.surah || !boundary.voice.equals(voice)) continue;

@@ -235,7 +235,10 @@ public final class RecitationService extends Service {
     };
     // A transport tap can arrive just after a cue and before the next display tick.
     private boolean syncContinuousPosition(){
-        if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return false;
+        return ownsPlayback(generation)&&readCurrentCue();
+    }
+    private boolean readCurrentCue(){
+        if(continuousTrack==null||player==null||paused||buffering)return false;
         int current;
         try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
         catch(IllegalStateException ended){return false;}
@@ -278,9 +281,19 @@ public final class RecitationService extends Service {
     }
     private void pausePlayback(boolean releaseFocus){
         main.removeCallbacks(trackPosition);
-        syncContinuousPosition();
         cancelTransfers();
-        if(player!=null)try{if(player.isPlaying()){player.pause();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();return;}}catch(IllegalStateException ignored){}
+        if(player!=null)try{
+            if(player.isPlaying()){
+                player.pause();
+                // Mic activation revokes queued playback before this pause arrives.
+                // Read the frozen decoder here, keeping async callbacks generation-guarded.
+                readCurrentCue();
+                buffering=false;paused=true;update();
+                if(releaseFocus)abandonFocus();
+                return;
+            }
+        }catch(IllegalStateException ignored){}
+        readCurrentCue();
         generation++;releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){
