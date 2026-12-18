@@ -46,21 +46,34 @@ cuts below. Times are actual shared frame boundaries in milliseconds.
 
 | Next ayah | Previous | Updated | What changed |
 | --- | ---: | ---: | --- |
+| 2:21 | 195071 | 195140 | Keep the vowel of “hai” before “logo”. |
 | 2:272 | 4800911 | 4799959 | Keep the address to the Prophet with the blessing. |
 | 4:130 | 2286608 | 2288141 | Finish “bara meherban hai” in 4:129. |
+| 6:71 | 952390 | 952529 | Finish “the” in 6:70 before “kaho”. |
+| 16:39 | 434817 | 434933 | Keep the end of “jaante” before “taake”. |
+| 20:99 | 756460 | 756344 | Keep the opening of “is tarah” together. |
 | 21:92 | 827373 | 826561 | Start with “logo”. |
+| 24:21 | 227881 | 227950 | Finish “raheem hai” before “momino”. |
+| 25:24 | 247919 | 247989 | Keep the tail of “denge” before “us din”. |
 | 26:206 | 930191 | 930145 | Keep the onset of “phir”. |
 | 36:4 | 16138 | 16091 | Keep the initial sibilant of “seedhe”. |
 | 36:35 | 223980 | 223097 | Start with “taaki yeh”. |
 | 37:138 | 579663 | 579709 | Keep the previous vowel with “ho” before “aur raat”. |
+| 38:23 | 171386 | 171503 | Finish “dijiye” before “baat yeh hai”. |
 | 39:10 | 174777 | 173778 | Start with the address “aye nabi”. |
+| 42:17 | 227765 | 227927 | Finish “azaab hai” before “Allah”. |
+| 47:4 | 46115 | 45650 | Keep the conjunction “pas” with “jab tum”. |
 | 48:10 | 94668 | 93460 | Start with the address “aye nabi”. |
 | 51:24 | 96340 | 95341 | Start with the address “aye nabi”. |
 | 57:7 | 70380 | 69451 | Start with “logo”. |
 | 84:11 | 52779 | 51897 | Keep “to woh” with the following phrase. |
+| 87:5 | 23499 | 23452 | Preserve the onset of “phir” after “ugaaya”. |
 
 The original recording ends abruptly at 45:37. The last byte is already
-included. Recheck this if a complete recording becomes available. The reciter
+included. Also listen to the short endings of 51:60, 77:50 and 79:46.
+The same endings are audible in the source M4As. Extending the timestamps
+cannot recover additional speech. Recheck if full masters become available.
+The reciter
 of the translation says “Ameen” after 1:7. It remains part of the recording.
 The reader identifies Jalandhari as a written reference. Spoken wording varies.
 
