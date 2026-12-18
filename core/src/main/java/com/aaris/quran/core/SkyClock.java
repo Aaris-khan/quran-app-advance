@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 
 /** No clock or location queries here. All inputs describe a single instant on the device. */
 public final class SkyClock {
@@ -27,56 +28,130 @@ public final class SkyClock {
         return (cycle - Math.floor(cycle)) * 2 * Math.PI;
     }
 
+    public static final LocalTime DEFAULT_MAGHRIB = LocalTime.of(18, 0);
+
     public static final class SunTimes {
         public final LocalTime dawn, sunrise, sunset;
         public final boolean estimated;
+        private final ZonedDateTime setAt;
+        private final Morning before, after;
 
-        private SunTimes(LocalTime dawn, LocalTime sunrise, LocalTime sunset, boolean estimated) {
-            this.dawn = dawn;
-            this.sunrise = sunrise;
-            this.sunset = sunset;
-            this.estimated = estimated;
+        private SunTimes(LocalTime fixed) {
+            estimated = false;
+            setAt = null;
+            before = after = null;
+            dawn = LocalTime.of(5, 0);
+            sunrise = LocalTime.of(6, 0);
+            sunset = validMaghrib(fixed) ? fixed : DEFAULT_MAGHRIB;
         }
+
+        private SunTimes(Morning before, ZonedDateTime setAt, Morning after) {
+            estimated = true;
+            this.before = before;
+            this.after = after;
+            this.setAt = setAt;
+            dawn = before.dawn.toLocalTime();
+            sunrise = before.rise.toLocalTime();
+            sunset = setAt.toLocalTime();
+        }
+
+        boolean afterSunset(ZonedDateTime now) {
+            return estimated ? !now.isBefore(setAt) : !now.toLocalTime().isBefore(sunset);
+        }
+
+        // Compare instants so travelling or repeating a wall-clock hour cannot undo a sunset.
+        boolean night(ZonedDateTime now) {
+            if (!estimated) return afterSunset(now) || now.toLocalTime().isBefore(sunrise);
+            return now.isBefore((afterSunset(now) ? after : before).rise);
+        }
+
+        boolean nightUntilDawn(ZonedDateTime now) {
+            if (!estimated) return afterSunset(now) || now.toLocalTime().isBefore(dawn);
+            return now.isBefore((afterSunset(now) ? after : before).dawn);
+        }
+    }
+
+    private static final class Morning {
+        final ZonedDateTime dawn, rise;
+
+        Morning(LocalDate base, ZoneId zone, double lat, double longitude) {
+            rise = event(base, zone, lat, longitude, 90.833, false);
+            ZonedDateTime twilight = event(base, zone, lat, longitude, 108, false);
+            // Astronomical twilight may be absent at high latitudes.
+            dawn = twilight == null ? rise : twilight;
+        }
+    }
+
+    /** A fixed local Maghrib is an afternoon/evening clock time. Midnight has its own setting. */
+    public static boolean validMaghrib(LocalTime time) {
+        return time != null && !time.isBefore(LocalTime.NOON);
     }
 
     /** A user-set rollover time must never be presented as an astronomical iftar prediction. */
     public static SunTimes fixed(LocalTime sunset) {
-        return new SunTimes(LocalTime.of(5, 0), LocalTime.of(6, 0), sunset, false);
+        return new SunTimes(sunset);
     }
 
-    /** NOAA fractional-year solar approximation. East longitudes are positive. */
+    /** NOAA solar events for the given phone date. East longitudes are positive. */
     public static SunTimes solar(LocalDate date, ZoneId zone, double latitude, double longitude,
                                  LocalTime fallback) {
         if (!(Math.abs(latitude) < 90 && Math.abs(longitude) <= 180)) return fixed(fallback);
-        double g = 2 * Math.PI * (date.getDayOfYear() - 1) / date.lengthOfYear();
-        double equation = 229.18 * (.000075 + .001868 * Math.cos(g) - .032077 * Math.sin(g)
-                - .014615 * Math.cos(2 * g) - .040849 * Math.sin(2 * g));
-        double decl = .006918 - .399912 * Math.cos(g) + .070257 * Math.sin(g)
-                - .006758 * Math.cos(2 * g) + .000907 * Math.sin(2 * g)
-                - .002697 * Math.cos(3 * g) + .00148 * Math.sin(3 * g);
-        double noon = 720 - 4 * longitude - equation;
         double lat = Math.toRadians(latitude);
-        double halfDay = hourMinutes(lat, decl, 90.833);
-        if (!Double.isFinite(halfDay)) return fixed(fallback);
-        LocalTime rise = clock(date, zone, noon - halfDay);
-        LocalTime set = clock(date, zone, noon + halfDay);
-        if (rise == null || set == null || !rise.isBefore(set)) return fixed(fallback);
-        // Astronomical twilight bounds the odd-night hint. This is not a prayer timetable.
-        double twilight = hourMinutes(lat, decl, 108);
-        LocalTime dawn = Double.isFinite(twilight) ? clock(date, zone, noon - twilight) : null;
-        if (dawn == null || dawn.isAfter(rise)) dawn = rise;
-        return new SunTimes(dawn, rise, set, true);
+        LocalDate base = date;
+        ZonedDateTime set = event(base, zone, lat, longitude, 90.833, true);
+        if (set != null && !set.toLocalDate().equals(date)) {
+            // In a distant time zone a neighbouring solar day's sunset falls on this phone date.
+            base = date.plusDays(date.toEpochDay() - set.toLocalDate().toEpochDay());
+            set = event(base, zone, lat, longitude, 90.833, true);
+        }
+        if (set == null || !set.toLocalDate().equals(date)) return fixed(fallback);
+        // Keep the two mornings around this sunset. Zero or two sunrises can fall within a
+        // single phone date, including on a clock change or when sunrise crosses midnight.
+        Morning before = new Morning(base, zone, lat, longitude);
+        Morning after = new Morning(base.plusDays(1), zone, lat, longitude);
+        if (before.rise == null || after.rise == null) return fixed(fallback);
+        return new SunTimes(before, set, after);
+    }
+
+    private static ZonedDateTime event(LocalDate date, ZoneId zone, double lat, double longitude,
+                                       double zenith, boolean setting) {
+        double minutes = solarMinutes(date, lat, longitude, zenith, setting);
+        if (!Double.isFinite(minutes)) return null;
+        return date.atStartOfDay(ZoneOffset.UTC).plusMinutes(Math.round(minutes)).withZoneSameInstant(zone);
+    }
+
+    // NOAA Solar Calculator (Meeus). Refine each event at its own UTC time instead of
+    // using a single noon declination and equation of time for the entire day.
+    private static double solarMinutes(LocalDate date, double lat, double longitude,
+                                       double zenith, boolean setting) {
+        double meanNoon = 720 - 4 * longitude;
+        double minutes = meanNoon;
+        for (int pass = 0; pass < 2; pass++) {
+            double t = (date.toEpochDay() - 10957.5 + minutes / 1440.0) / 36525.0;
+            double mean = Math.toRadians(280.46646 + t * (36000.76983 + .0003032 * t));
+            double anomaly = Math.toRadians(357.52911 + t * (35999.05029 - .0001537 * t));
+            double eccentricity = .016708634 - t * (.000042037 + .0000001267 * t);
+            double centre = (1.914602 - t * (.004817 + .000014 * t)) * Math.sin(anomaly)
+                    + (.019993 - .000101 * t) * Math.sin(2 * anomaly) + .000289 * Math.sin(3 * anomaly);
+            double node = Math.toRadians(125.04 - 1934.136 * t);
+            double apparent = mean + Math.toRadians(centre - .00569 - .00478 * Math.sin(node));
+            double tilt = Math.toRadians(23 + (26 + (21.448 - t * (46.815 + t * (.00059 - .001813 * t)))
+                    / 60) / 60 + .00256 * Math.cos(node));
+            double decl = Math.asin(Math.sin(tilt) * Math.sin(apparent));
+            double y = Math.tan(tilt / 2);
+            y *= y;
+            double equation = 4 * Math.toDegrees(y * Math.sin(2 * mean) - 2 * eccentricity * Math.sin(anomaly)
+                    + 4 * eccentricity * y * Math.sin(anomaly) * Math.cos(2 * mean)
+                    - .5 * y * y * Math.sin(4 * mean) - 1.25 * eccentricity * eccentricity * Math.sin(2 * anomaly));
+            double halfDay = hourMinutes(lat, decl, zenith);
+            if (!Double.isFinite(halfDay)) return Double.NaN;
+            minutes = meanNoon - equation + (setting ? halfDay : -halfDay);
+        }
+        return minutes;
     }
 
     private static double hourMinutes(double latitude, double decl, double zenith) {
         return 4 * Math.toDegrees(Math.acos((Math.cos(Math.toRadians(zenith))
                 - Math.sin(latitude) * Math.sin(decl)) / (Math.cos(latitude) * Math.cos(decl))));
-    }
-
-    private static LocalTime clock(LocalDate date, ZoneId zone, double utcMinutes) {
-        // Evaluate the offset at the event itself, including a DST transition on this date.
-        java.time.ZonedDateTime local = date.atStartOfDay(ZoneOffset.UTC)
-                .plusMinutes(Math.round(utcMinutes)).withZoneSameInstant(zone);
-        return local.toLocalDate().equals(date) ? local.toLocalTime() : null;
     }
 }

@@ -3,15 +3,20 @@ package com.aaris.quran;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.TimePickerDialog;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import com.aaris.quran.core.HijriCalendar;
 import com.aaris.quran.core.HijriCalendar.Today;
 import com.aaris.quran.core.SkyClock;
@@ -27,17 +32,31 @@ import static com.aaris.quran.core.HijriCalendar.formatPaired;
 
 /** Owns only the date strip, conditional reader shortcuts and the existing bottom sheet. */
 final class TodayDates extends LinearLayout {
+    private static final DateTimeFormatter FAST_DATE = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
     private final SharedPreferences prefs;
     private final DateStrip card;
     private final TextView juz, kahf;
     private final boolean contrast;
+    private final Supplier<ZonedDateTime> clockSource;
     private final Runnable tick = this::refresh;
+    private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (watchingClock) refresh();
+        }
+    };
+    private boolean watchingClock;
     private Today today;
     private Details details;
 
     TodayDates(Context context, boolean contrast, Supplier<LinearLayout> sheet, BiConsumer<Integer,Integer> open) {
+        this(context, contrast, sheet, open, ZonedDateTime::now);
+    }
+
+    TodayDates(Context context, boolean contrast, Supplier<LinearLayout> sheet, BiConsumer<Integer,Integer> open,
+               Supplier<ZonedDateTime> clockSource) {
         super(context);
         this.contrast = contrast;
+        this.clockSource = clockSource;
         prefs = context.getSharedPreferences("today_dates", Context.MODE_PRIVATE);
         setOrientation(VERTICAL);
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
@@ -55,10 +74,15 @@ final class TodayDates extends LinearLayout {
         shortcuts.setBaselineAligned(false);
         addView(shortcuts, new LayoutParams(-1, -2));
         juz = choice("", () -> {
+            // A tap can reach the main thread before the minute tick or a time-change broadcast.
+            refresh();
             int[] target = today.hijri.juzStart();
             if (target != null) open.accept(target[0], target[1]);
         });
-        kahf = choice("Al-Kahf · 18 (١٨)", () -> open.accept(18, 1));
+        kahf = choice("Al-Kahf · 18 (١٨)", () -> {
+            refresh();
+            if (today.friday) open.accept(18, 1);
+        });
         addChoice(shortcuts, juz, 6);
         addChoice(shortcuts, kahf, 6);
         setPadding(0, 0, 0, dp(context, 12));
@@ -67,18 +91,37 @@ final class TodayDates extends LinearLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        refresh();
+        watchClock(getWindowVisibility() == VISIBLE);
     }
 
     @Override protected void onDetachedFromWindow() {
-        removeCallbacks(tick);
+        watchClock(false);
         super.onDetachedFromWindow();
     }
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE) refresh();
-        else removeCallbacks(tick);
+        watchClock(visibility == VISIBLE && isAttachedToWindow());
+    }
+
+    private void watchClock(boolean visible) {
+        if (visible == watchingClock) return;
+        if (visible) {
+            IntentFilter changes = new IntentFilter(Intent.ACTION_TIME_CHANGED);
+            changes.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            changes.addAction(Intent.ACTION_DATE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                getContext().registerReceiver(clockChanges, changes, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                getContext().registerReceiver(clockChanges, changes);
+            }
+            watchingClock = true;
+            refresh();
+        } else {
+            watchingClock = false;
+            removeCallbacks(tick);
+            getContext().unregisterReceiver(clockChanges);
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -93,9 +136,10 @@ final class TodayDates extends LinearLayout {
     }
 
     private LocalTime manual() {
-        int minutes = prefs.getInt("minutes", 18 * 60);
-        if (minutes < 0 || minutes >= 1440) minutes = 18 * 60;
-        return LocalTime.of(minutes / 60, minutes % 60);
+        int minutes = prefs.getInt("minutes", -1);
+        if (minutes < 0 || minutes >= 1440) return SkyClock.DEFAULT_MAGHRIB;
+        LocalTime local = LocalTime.of(minutes / 60, minutes % 60);
+        return SkyClock.validMaghrib(local) ? local : SkyClock.DEFAULT_MAGHRIB;
     }
 
     private String clock(LocalTime time) {
@@ -105,7 +149,7 @@ final class TodayDates extends LinearLayout {
 
     private void refresh() {
         removeCallbacks(tick);
-        ZonedDateTime now = ZonedDateTime.now();
+        ZonedDateTime now = clockSource.get();
         City city = city();
         LocalTime fixed = manual();
         SkyClock.SunTimes sun = city == null ? SkyClock.fixed(fixed)
@@ -113,23 +157,25 @@ final class TodayDates extends LinearLayout {
         today = new Today(now, prefs.getInt("offset", 0), prefs.getBoolean("maghrib", true), sun);
         HijriCalendar h = today.hijri;
         String note = h.occasion();
-        if (h.daysToRamadan() > 0) {
-            int days = h.daysToRamadan();
-            note = "Ramadan in about " + days + (days == 1 ? " day" : " days");
-        }
-        if (h.month == 9) {
+        if (today.ramadanNight != 0) {
+            note = (today.oddNight != 0 ? "Ramadan  ·  Odd night " : "Ramadan  ·  Night ")
+                    + formatPaired(today.ramadanNight);
+        } else if (today.expectedFirstFast != null) {
+            note = "First fast expected on " + FAST_DATE.format(today.expectedFirstFast);
+        } else if (h.month == 9 && !today.afterSunset) {
             note = "Fast " + formatPaired(h.day);
-            if (!today.afterSunset && sun.estimated) note += "  ·  Iftar ≈ " + clock(sun.sunset);
         }
-        if (today.oddNight != 0) note = "Ramadan  ·  Odd night " + formatPaired(today.oddNight);
+        if (h.month == 9 && !today.afterSunset && sun.estimated) {
+            note += "  ·  " + city.name + " Iftar ≈ " + clock(sun.sunset);
+        }
         card.update(today, note);
         juz.setVisibility(h.month == 9 ? VISIBLE : GONE);
         if (h.month == 9) juz.setText("Juz " + formatPaired(h.day));
         kahf.setVisibility(today.friday ? VISIBLE : GONE);
-        if (details != null) details.update(note);
+        if (details != null) details.update(note, city);
         // The selected boundary, midnight, dawn and solar estimates all have minute precision.
         // An open sheet shares the same clock. Never schedule an alarm or run in the background.
-        if (isAttachedToWindow() && getWindowVisibility() == VISIBLE) {
+        if (watchingClock) {
             postDelayed(tick, 60020L - now.getSecond() * 1000L - now.getNano() / 1000000L);
         }
     }
@@ -212,7 +258,7 @@ final class TodayDates extends LinearLayout {
             heading("Change the Hijri date at");
             LinearLayout switches = group();
             sunset = choice("Maghrib", () -> switchDay(true));
-            midnight = choice("12:00 AM", () -> switchDay(false));
+            midnight = choice(clock(LocalTime.MIDNIGHT), () -> switchDay(false));
             addChoice(switches, sunset, 4);
             addChoice(switches, midnight, 4);
             LinearLayout source = group();
@@ -269,7 +315,13 @@ final class TodayDates extends LinearLayout {
 
         private void chooseTime() {
             LocalTime initial = today.sun.sunset;
+            if (!SkyClock.validMaghrib(initial)) initial = manual();
             TimePickerDialog dialog = new TimePickerDialog(getContext(), (picker, hour, minute) -> {
+                if (!SkyClock.validMaghrib(LocalTime.of(hour, minute))) {
+                    Toast.makeText(getContext(), "Choose a Maghrib time from noon to 11:59 PM.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
                 prefs.edit().remove("city").putInt("minutes", hour * 60 + minute).apply();
                 refresh();
             }, initial.getHour(), initial.getMinute(), DateFormat.is24HourFormat(getContext()));
@@ -278,13 +330,14 @@ final class TodayDates extends LinearLayout {
             dialog.show();
         }
 
-        private void update(String note) {
+        private void update(String note, City chosen) {
             HijriCalendar h = today.hijri;
             preview.update(today, note);
             info.setText(h.monthName + " · " + formatPaired(h.month) + " / 12  ·  "
                     + today.civil.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
                     + " · " + formatPaired(today.civil.getMonthValue()) + " / 12"
-                    + "\n" + (today.sun.estimated ? "Estimated sunset" : "Fixed Maghrib")
+                    + "\n" + (today.sun.estimated ? "Estimated sunset · phone time" : "Fixed Maghrib")
+                    + (chosen != null && !today.sun.estimated ? " · City estimate unavailable" : "")
                     + " · " + clock(today.sun.sunset) + (today.rolledOver ? " · New Hijri day" : ""));
             String hints = h.sacredMonth() ? "Sacred month" : "";
             if (h.whiteDays()) hints += (hints.isEmpty() ? "" : " · ") +
@@ -298,9 +351,9 @@ final class TodayDates extends LinearLayout {
             int offset = HijriCalendar.clampOffset(prefs.getInt("offset", 0));
             for (int i = 0; i < offsets.length; i++) select(offsets[i], i - 2 == offset);
             boolean atSunset = prefs.getBoolean("maghrib", true);
+            midnight.setText(clock(LocalTime.MIDNIGHT));
             select(sunset, atSunset);
             select(midnight, !atSunset);
-            City chosen = city();
             location.setText(chosen == null ? "Choose city" : chosen.name);
             time.setText(today.sun.estimated ? "Set fixed time" : "Fixed · " + clock(manual()));
             select(location, today.sun.estimated);

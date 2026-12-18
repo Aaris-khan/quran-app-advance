@@ -1,6 +1,10 @@
 package com.aaris.quran;
 
 import static org.junit.Assert.*;
+import android.app.TimePickerDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Looper;
@@ -16,12 +20,15 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -34,6 +41,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowView;
 
@@ -103,7 +111,8 @@ public final class VoiceDockLayoutTest {
             assertTrue(adjust.performClick());pump(120);
             assertTrue(adjust.isSelected());assertNotEquals(initial,strip.getContentDescription().toString());
             assertTrue(strip.getContentDescription().toString().startsWith(preview.getContentDescription().toString()));
-            View midnight=findDateItem(root,"12:00 AM");assertNotNull(midnight);
+            String midnightLabel=android.text.format.DateFormat.is24HourFormat(activity)?"00:00":"12:00 AM";
+            View midnight=findDateItem(root,midnightLabel);assertNotNull(midnight);
             assertTrue(midnight.performClick());pump(120);assertTrue(midnight.isSelected());
             sheet.dismiss();pump(150);
             invoke(activity,"show");pump(300);
@@ -111,7 +120,84 @@ public final class VoiceDockLayoutTest {
             assertTrue(findDateItem(view(activity,"body"),null).performClick());pump(300);
             root=((android.app.Dialog)dialog.get(activity)).getWindow().getDecorView();
             assertTrue(findDateItem(root,"+1").isSelected());
-            assertTrue(findDateItem(root,"12:00 AM").isSelected());
+            assertTrue(findDateItem(root,midnightLabel).isSelected());
+        }
+    }
+
+    @Test public void calendarTracksClockChangesAndNeverOpensAStaleJuz() throws Exception {
+        readyApplication();
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(300);
+            MainActivity activity=host.get();
+            SharedPreferences prefs=activity.getSharedPreferences("today_dates",Context.MODE_PRIVATE);
+            prefs.edit().clear().putInt("minutes",360).apply(); // Legacy 6 AM entry
+            AtomicReference<ZonedDateTime> now=new AtomicReference<>(
+                    ZonedDateTime.parse("2027-02-07T17:59:59.950+05:30[Asia/Kolkata]"));
+            List<String> opened=new ArrayList<>();
+            LinearLayout screen=new LinearLayout(activity),sheet=new LinearLayout(activity);
+            screen.setOrientation(LinearLayout.VERTICAL);
+            TodayDates dates=new TodayDates(activity,false,()->sheet,
+                    (surah,ayah)->opened.add(surah+":"+ayah),now::get);
+            screen.addView(dates);screen.addView(sheet);activity.setContentView(screen);
+            View card=findDateItem(dates,null);
+            assertTrue(card.performClick());
+            View preview=findDateItem(sheet,null);
+            assertTrue(card.getContentDescription().toString().contains("29 Sha'ban"));
+            assertTrue(card.getContentDescription().toString().contains("First fast expected on 8 Feb 2027"));
+            now.set(now.get().plusNanos(50000000));pump(120);
+            String firstNight=card.getContentDescription().toString();
+            assertTrue(firstNight,firstNight.contains("1 Ramadan") && firstNight.contains("Night 1"));
+            assertFalse(firstNight.contains("Fast "));
+            assertTrue(firstNight.startsWith(preview.getContentDescription().toString()));
+            assertTrue(findDateItem(dates,"Juz 1 (١)").performClick());
+            assertEquals(List.of("1:1"),opened);
+
+            now.set(now.get().withZoneSameInstant(ZoneId.of("Europe/London")));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIMEZONE_CHANGED));pump(90);
+            assertTrue(card.getContentDescription().toString().contains("29 Sha'ban"));
+            assertEquals(View.GONE,findDateItem(dates,"Juz 1 (١)").getVisibility());
+            prefs.edit().putString("city","Delhi").apply();
+            now.set(ZonedDateTime.parse("2027-02-08T12:00+05:30[Asia/Kolkata]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_DATE_CHANGED));pump(90);
+            String day=card.getContentDescription().toString();
+            assertTrue(day,day.contains("Fast 1 ") && day.contains("Delhi Iftar ≈"));
+            assertTrue(day.startsWith(preview.getContentDescription().toString()));
+            assertTrue(findDateItem(sheet,"Set fixed time").performClick());pump(120);
+            TimePickerDialog picker=(TimePickerDialog)ShadowAlertDialog.getLatestAlertDialog();
+            picker.updateTime(6,15);
+            picker.getButton(TimePickerDialog.BUTTON_POSITIVE).performClick();pump(120);
+            assertEquals("Invalid AM entry keeps the chosen city","Delhi",prefs.getString("city",""));
+
+            assertTrue(findDateItem(sheet,"Set fixed time").performClick());pump(120);
+            picker=(TimePickerDialog)ShadowAlertDialog.getLatestAlertDialog();
+            picker.updateTime(18,19);
+            picker.getButton(TimePickerDialog.BUTTON_POSITIVE).performClick();pump(120);
+            assertFalse(prefs.contains("city"));
+            assertEquals(18*60+19,prefs.getInt("minutes",-1));
+            assertFalse(card.getContentDescription().toString().contains("Iftar"));
+
+            now.set(ZonedDateTime.parse("2027-02-11T18:19+05:30[Asia/Kolkata]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIME_CHANGED));pump(90);
+            View friday=findDateItem(dates,"Al-Kahf · 18 (١٨)");assertTrue(friday.isShown());
+            assertTrue(friday.performClick());assertEquals(List.of("1:1","18:1"),opened);
+            now.set(now.get().plusDays(1));
+            assertTrue(friday.performClick());
+            assertEquals("Friday ended at the configured sunset",2,opened.size());
+            assertEquals(View.GONE,friday.getVisibility());
+
+            now.set(ZonedDateTime.parse("2027-03-09T18:18:59+05:30[Asia/Kolkata]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIME_CHANGED));pump(90);
+            View last=findDateItem(dates,"Juz 30 (٣٠)");assertTrue(last.isShown());
+            now.set(now.get().plusSeconds(1));
+            assertTrue(last.performClick());
+            assertEquals("A queued tap at Eid cannot open yesterday's Juz",List.of("1:1","18:1"),opened);
+            assertTrue(card.getContentDescription().toString().contains("Eid al-Fitr"));
+            assertEquals(View.GONE,last.getVisibility());
+            activity.setContentView(new View(activity));
+            String detached=card.getContentDescription().toString();
+            now.set(now.get().plusDays(1));
+            activity.sendBroadcast(new Intent(Intent.ACTION_DATE_CHANGED));pump(90);
+            assertEquals(detached,card.getContentDescription().toString());
         }
     }
 
