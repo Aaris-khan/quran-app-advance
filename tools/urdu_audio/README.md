@@ -77,8 +77,31 @@ cuts below. Times are actual shared frame boundaries in milliseconds.
 The last five reviewed changes were 37:41, 44:26, 73:4, 86:17 and 106:2.
 For 73:3–4 the archived Jalandhari text divides the sentence differently
 from the Arabic. The audio follows the Arabic words for “or a little less”
-in 73:3 and “or a little more” in 73:4. The reader labels the audible
-wording separately on these two cards and preserves the archived edition.
+in 73:3 and “or a little more” in 73:4. The reader keeps the user's selected
+translation during playback. Its wording may differ from the recording.
+
+A second pass moved 14 further boundaries into the pause after the previous
+word. Each change updates the shared timestamp and AAC byte offset together.
+The catalog reproduced from the saved speech labels and review entries matched
+the checked-in result. All 6,236 ranges decoded independently within 1 ms of
+their indexed duration. Listening covered both sides of each revised cut.
+
+| Next ayah | Previous (ms) | Updated (ms) | Keep with the preceding ayah |
+| --- | ---: | ---: | --- |
+| 2:197 | 3121017 | 3121110 | dene wala hai |
+| 3:113 | 1534351 | 1534444 | jaate the |
+| 3:153 | 2059169 | 2059285 | karne wala hai |
+| 4:2 | 27330 | 27400 | dekh raha hai |
+| 4:13 | 299119 | 299212 | burdbaar hai |
+| 4:65 | 1211849 | 1212012 | meherbaan paate |
+| 6:48 | 598169 | 598448 | halaak hoga |
+| 7:144 | 1835909 | 1836002 | avval hoon |
+| 22:8 | 123971 | 124041 | jila uthaayega |
+| 23:30 | 214994 | 215040 | utaarne wala hai |
+| 26:98 | 490777 | 490800 | gumraahi mein the |
+| 28:71 | 869193 | 869309 | lautaaye jaaoge |
+| 54:12 | 70473 | 70565 | khol diye |
+| 54:18 | 106185 | 106278 | soche samjhe |
 
 The original recording ends abruptly at 45:37. The last byte is already
 included. Also listen to the short endings of 51:60, 77:50 and 79:46.
