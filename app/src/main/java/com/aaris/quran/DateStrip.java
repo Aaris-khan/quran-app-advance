@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.text.LineBreaker;
+import android.os.Build;
 import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -55,7 +57,7 @@ final class DateStrip extends LinearLayout {
         }
         status = label(context, 12, MINT);
         status.setGravity(Gravity.CENTER);
-        status.setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED);
+        if (Build.VERSION.SDK_INT >= 29) status.setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED);
         status.setPadding(0, dp(context, 3), 0, 0);
         addView(status, new LayoutParams(-1, -2));
         progress = new Progress(context);
