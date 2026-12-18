@@ -147,6 +147,7 @@ public final class VoiceDockLayoutTest {
             now.set(now.get().plusNanos(50000000));pump(120);
             String firstNight=card.getContentDescription().toString();
             assertTrue(firstNight,firstNight.contains("1 Ramadan") && firstNight.contains("Night 1"));
+            assertTrue(firstNight,firstNight.contains("First fast expected on 8 Feb 2027"));
             assertFalse(firstNight.contains("Fast "));
             assertTrue(firstNight.startsWith(preview.getContentDescription().toString()));
             assertTrue(findDateItem(dates,"Juz 1 (١)").performClick());
@@ -191,13 +192,72 @@ public final class VoiceDockLayoutTest {
             now.set(now.get().plusSeconds(1));
             assertTrue(last.performClick());
             assertEquals("A queued tap at Eid cannot open yesterday's Juz",List.of("1:1","18:1"),opened);
-            assertTrue(card.getContentDescription().toString().contains("Eid al-Fitr"));
+            String eid=card.getContentDescription().toString();
+            assertTrue(eid,eid.contains("Eid al-Fitr expected on 10 Mar 2027")
+                    && !eid.contains("Fast ") && !eid.contains("Iftar"));
             assertEquals(View.GONE,last.getVisibility());
             activity.setContentView(new View(activity));
             String detached=card.getContentDescription().toString();
             now.set(now.get().plusDays(1));
             activity.sendBroadcast(new Intent(Intent.ACTION_DATE_CHANGED));pump(90);
             assertEquals(detached,card.getContentDescription().toString());
+        }
+    }
+
+    @Test public void calendarKeepsTheCorrectFastWhenTravelling() throws Exception {
+        readyApplication();
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(300);
+            MainActivity activity=host.get();
+            SharedPreferences prefs=activity.getSharedPreferences("today_dates",Context.MODE_PRIVATE);
+            prefs.edit().clear().putString("city","Delhi").putInt("minutes",18*60+19).apply();
+            AtomicReference<ZonedDateTime> now=new AtomicReference<>(
+                    ZonedDateTime.parse("2022-04-03T12:00+10:00[Australia/Sydney]"));
+            LinearLayout screen=new LinearLayout(activity),sheet=new LinearLayout(activity);
+            screen.setOrientation(LinearLayout.VERTICAL);
+            TodayDates dates=new TodayDates(activity,false,()->sheet,(surah,ayah)->fail("Unexpected navigation"),now::get);
+            screen.addView(dates);screen.addView(sheet);activity.setContentView(screen);
+            View card=findDateItem(dates,null);
+            assertTrue(card.performClick());pump(90);
+            View preview=findDateItem(sheet,null);
+            String duplicate=card.getContentDescription().toString();
+            assertTrue(duplicate,duplicate.contains("Fast 1 ") && !duplicate.contains("Iftar"));
+            boolean h24=android.text.format.DateFormat.is24HourFormat(activity);
+            String fallback=h24?"18:19":"6:19 PM";
+            assertNotNull(findDateItem(sheet,"Fixed · "+fallback));
+            assertEquals("The fallback must preserve the chosen city","Delhi",prefs.getString("city",""));
+
+            // The city has reached dawn for fast 21 while the phone is still on February 27.
+            prefs.edit().putBoolean("maghrib",false).apply();
+            now.set(ZonedDateTime.parse("2027-02-27T18:58:59.950-05:00[America/New_York]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIMEZONE_CHANGED));pump(30);
+            String odd=card.getContentDescription().toString();
+            assertTrue(odd,odd.contains("Odd night 21") && !odd.contains("Iftar"));
+            now.set(now.get().plusNanos(50000000));pump(120);
+            String fast=card.getContentDescription().toString();
+            String nextIftar=h24?"07:50":"7:50 AM";
+            assertTrue(fast,fast.contains("Fast 21 ") && !fast.contains("Odd night")
+                    && fast.contains("Delhi Iftar ≈ "+nextIftar+" on 28 Feb 2027 (phone time)"));
+            assertTrue(fast.startsWith(preview.getContentDescription().toString()));
+            assertTrue("Midnight preference preserves the current Juz",findDateItem(dates,"Juz 20 (٢٠)").isShown());
+            now.set(ZonedDateTime.parse("2027-02-28T00:00-05:00[America/New_York]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_DATE_CHANGED));pump(90);
+            String sameFast=card.getContentDescription().toString();
+            assertTrue(sameFast,sameFast.contains("Fast 21 ") && sameFast.contains("Delhi Iftar ≈ "+nextIftar)
+                    && !sameFast.contains("on 28 Feb"));
+            assertTrue(findDateItem(dates,"Juz 21 (٢١)").isShown());
+
+            // Guwahati's sunset falls in the second occurrence of the same clock minute.
+            prefs.edit().putString("city","Guwahati").apply();
+            now.set(ZonedDateTime.parse("2005-10-30T01:13-09:00[America/Adak]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIMEZONE_CHANGED));pump(90);
+            String clock=h24?"01:13":"1:13 AM";
+            String early=card.getContentDescription().toString();
+            assertTrue(early,early.contains("Fast 27 ") && early.contains(clock+" (UTC-10:00)"));
+            now.set(now.get().withLaterOffsetAtOverlap());
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIME_CHANGED));pump(90);
+            String late=card.getContentDescription().toString();
+            assertTrue(late,late.contains("Night 28 ") && !late.contains("Iftar"));
         }
     }
 

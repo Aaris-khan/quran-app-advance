@@ -33,7 +33,8 @@ public final class SkyClock {
     public static final class SunTimes {
         public final LocalTime dawn, sunrise, sunset;
         public final boolean estimated;
-        private final ZonedDateTime setAt;
+        /** Actual estimated sunset, including the offset in a repeated hour. Null in fixed mode. */
+        public final ZonedDateTime setAt;
         private final Morning before, after;
 
         private SunTimes(LocalTime fixed) {
@@ -55,18 +56,25 @@ public final class SkyClock {
             sunset = setAt.toLocalTime();
         }
 
+        private static boolean reached(ZonedDateTime now, LocalTime boundary) {
+            // A clock jump past a missing minute crosses the boundary immediately. For a
+            // repeated minute atZone chooses its first occurrence, even in the second hour.
+            return !now.toLocalTime().isBefore(boundary)
+                    || !now.isBefore(now.toLocalDate().atTime(boundary).atZone(now.getZone()));
+        }
+
         boolean afterSunset(ZonedDateTime now) {
-            return estimated ? !now.isBefore(setAt) : !now.toLocalTime().isBefore(sunset);
+            return estimated ? !now.isBefore(setAt) : reached(now, sunset);
         }
 
         // Compare instants so travelling or repeating a wall-clock hour cannot undo a sunset.
         boolean night(ZonedDateTime now) {
-            if (!estimated) return afterSunset(now) || now.toLocalTime().isBefore(sunrise);
+            if (!estimated) return afterSunset(now) || !reached(now, sunrise);
             return now.isBefore((afterSunset(now) ? after : before).rise);
         }
 
         boolean nightUntilDawn(ZonedDateTime now) {
-            if (!estimated) return afterSunset(now) || now.toLocalTime().isBefore(dawn);
+            if (!estimated) return afterSunset(now) || !reached(now, dawn);
             return now.isBefore((afterSunset(now) ? after : before).dawn);
         }
     }
@@ -105,6 +113,12 @@ public final class SkyClock {
             set = event(base, zone, lat, longitude, 90.833, true);
         }
         if (set == null || !set.toLocalDate().equals(date)) return fixed(fallback);
+        // A distant sunset can cross phone midnight in either direction. Keep exactly
+        // one rollover per phone date and never present an arbitrary sunset as iftar.
+        for (int delta = -1; delta <= 1; delta += 2) {
+            ZonedDateTime adjacent = event(base.plusDays(delta), zone, lat, longitude, 90.833, true);
+            if (adjacent != null && adjacent.toLocalDate().equals(date)) return fixed(fallback);
+        }
         // Keep the two mornings around this sunset. Zero or two sunrises can fall within a
         // single phone date, including on a clock change or when sunrise crosses midnight.
         Morning before = new Morning(base, zone, lat, longitude);

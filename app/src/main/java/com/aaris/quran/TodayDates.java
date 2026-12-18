@@ -21,6 +21,8 @@ import com.aaris.quran.core.HijriCalendar;
 import com.aaris.quran.core.HijriCalendar.Today;
 import com.aaris.quran.core.SkyClock;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -32,7 +34,8 @@ import static com.aaris.quran.core.HijriCalendar.formatPaired;
 
 /** Owns only the date strip, conditional reader shortcuts and the existing bottom sheet. */
 final class TodayDates extends LinearLayout {
-    private static final DateTimeFormatter FAST_DATE = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter CIVIL_DATE = DateTimeFormatter.ofPattern("d MMM uuuu", Locale.ENGLISH);
+    private static final ZoneId INDIA = ZoneId.of("Asia/Kolkata");
     private final SharedPreferences prefs;
     private final DateStrip card;
     private final TextView juz, kahf;
@@ -147,6 +150,47 @@ final class TodayDates extends LinearLayout {
         return time.format(DateTimeFormatter.ofPattern(format, Locale.ENGLISH));
     }
 
+    private String sunsetClock(SkyClock.SunTimes sun) {
+        String label = clock(sun.sunset);
+        ZonedDateTime set = sun.setAt;
+        if (set != null && set.getZone().getRules().getValidOffsets(set.toLocalDateTime()).size() > 1) {
+            label += ZoneOffset.UTC.equals(set.getOffset()) ? " (UTC)" : " (UTC" + set.getOffset() + ")";
+        }
+        return label;
+    }
+
+    private String calendarNote(City city, LocalTime fixed) {
+        String note = today.hijri.occasion();
+        if (today.ramadanNight != 0) {
+            note = (today.oddNight != 0 ? "Ramadan  ·  Odd night " : "Ramadan  ·  Night ")
+                    + formatPaired(today.ramadanNight);
+        } else if (today.ramadanFast != 0) {
+            note = "Fast " + formatPaired(today.ramadanFast);
+        }
+        if (today.expectedFirstFast != null) {
+            return (note.isEmpty() ? "" : note + "\n")
+                    + "First fast expected on " + CIVIL_DATE.format(today.expectedFirstFast);
+        }
+        if (today.expectedEid != null) {
+            return "Eid al-Fitr expected on " + CIVIL_DATE.format(today.expectedEid);
+        }
+        boolean upcomingToday = today.ramadanNight != 0 && !today.afterSunset;
+        if (city == null || !today.sun.estimated || (today.ramadanFast == 0 && !upcomingToday)) return note;
+
+        // The next fast can already have started in the city before the phone reaches
+        // midnight. Use the following sunset, never the time of an iftar that has passed.
+        SkyClock.SunTimes end = today.afterSunset
+                ? SkyClock.solar(today.civil.plusDays(1), today.sun.setAt.getZone(), city.lat, city.lon, fixed)
+                : today.sun;
+        if (!end.estimated) return note;
+        note += "  ·  " + city.name + " Iftar ≈ " + sunsetClock(end);
+        if (today.afterSunset) note += " on " + CIVIL_DATE.format(end.setAt);
+        if (!end.setAt.getOffset().equals(end.setAt.withZoneSameInstant(INDIA).getOffset())) {
+            note += " (phone time)";
+        }
+        return note;
+    }
+
     private void refresh() {
         removeCallbacks(tick);
         ZonedDateTime now = clockSource.get();
@@ -156,18 +200,7 @@ final class TodayDates extends LinearLayout {
                 : SkyClock.solar(now.toLocalDate(), now.getZone(), city.lat, city.lon, fixed);
         today = new Today(now, prefs.getInt("offset", 0), prefs.getBoolean("maghrib", true), sun);
         HijriCalendar h = today.hijri;
-        String note = h.occasion();
-        if (today.ramadanNight != 0) {
-            note = (today.oddNight != 0 ? "Ramadan  ·  Odd night " : "Ramadan  ·  Night ")
-                    + formatPaired(today.ramadanNight);
-        } else if (today.expectedFirstFast != null) {
-            note = "First fast expected on " + FAST_DATE.format(today.expectedFirstFast);
-        } else if (h.month == 9 && !today.afterSunset) {
-            note = "Fast " + formatPaired(h.day);
-        }
-        if (h.month == 9 && !today.afterSunset && sun.estimated) {
-            note += "  ·  " + city.name + " Iftar ≈ " + clock(sun.sunset);
-        }
+        String note = calendarNote(city, fixed);
         card.update(today, note);
         juz.setVisibility(h.month == 9 ? VISIBLE : GONE);
         if (h.month == 9) juz.setText("Juz " + formatPaired(h.day));
@@ -338,7 +371,7 @@ final class TodayDates extends LinearLayout {
                     + " · " + formatPaired(today.civil.getMonthValue()) + " / 12"
                     + "\n" + (today.sun.estimated ? "Estimated sunset · phone time" : "Fixed Maghrib")
                     + (chosen != null && !today.sun.estimated ? " · City estimate unavailable" : "")
-                    + " · " + clock(today.sun.sunset) + (today.rolledOver ? " · New Hijri day" : ""));
+                    + " · " + sunsetClock(today.sun) + (today.rolledOver ? " · New Hijri day" : ""));
             String hints = h.sacredMonth() ? "Sacred month" : "";
             if (h.whiteDays()) hints += (hints.isEmpty() ? "" : " · ") +
                     (h.month == 9 ? "Ayyam al-Bid" : "Ayyam al-Bid · White days");

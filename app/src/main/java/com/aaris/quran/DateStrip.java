@@ -55,6 +55,7 @@ final class DateStrip extends LinearLayout {
         }
         status = label(context, 12, MINT);
         status.setGravity(Gravity.CENTER);
+        status.setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED);
         status.setPadding(0, dp(context, 3), 0, 0);
         addView(status, new LayoutParams(-1, -2));
         progress = new Progress(context);
