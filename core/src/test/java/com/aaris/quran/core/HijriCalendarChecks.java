@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 
 /** Boundary checks independent of the host's clock, locale, lunar data and time zone. */
@@ -21,6 +22,104 @@ final class HijriCalendarChecks {
     private static HijriCalendar.Today at(LocalDate date, int hour, int minute, int offset, boolean maghrib) {
         return new HijriCalendar.Today(date.atTime(hour, minute).atZone(INDIA),
                 offset, maghrib, SkyClock.fixed(SIX));
+    }
+
+    private static void checkRamadan(LocalDate start, int year) {
+        for (int correction = -2; correction <= 2; correction++) {
+            LocalDate firstFast = start.minusDays(correction);
+            LocalDate lastFast = firstFast.plusDays(29);
+            for (boolean maghrib : new boolean[]{true, false}) {
+                check(firstFast.equals(at(firstFast.minusDays(2), 18, 0, correction, maghrib).expectedFirstFast)
+                        && firstFast.equals(at(firstFast.minusDays(1), 17, 59, correction, maghrib).expectedFirstFast),
+                        "The first fast stays on the same civil date across sunset and midnight");
+                HijriCalendar.Today eve = at(firstFast.minusDays(1), 18, 0, correction, maghrib);
+                HijriCalendar.Today first = at(firstFast, 0, 0, correction, maghrib);
+                check(eve.sightingEvening && eve.ramadanNight == 1 && eve.hijri.month == (maghrib ? 9 : 8)
+                        && eve.hijri.day == (maghrib ? 1 : 29), "Start of Ramadan " + year);
+                check(first.expectedFirstFast == null && first.hijri.year == year
+                        && first.hijri.month == 9 && first.hijri.day == 1
+                        && !first.sightingEvening && !first.rolledOver, "First fast " + year);
+                for (int day = 1; day <= 30; day++) {
+                    LocalDate fast = firstFast.plusDays(day - 1);
+                    int odd = day >= 21 && day % 2 == 1 ? day : 0;
+                    check(at(fast.minusDays(1), 17, 59, correction, maghrib).oddNight == 0
+                            && at(fast.minusDays(1), 18, 0, correction, maghrib).oddNight == odd
+                            && at(fast, 4, 59, correction, maghrib).oddNight == odd
+                            && at(fast, 5, 0, correction, maghrib).oddNight == 0,
+                            "Odd-night boundaries on Ramadan " + day);
+                }
+                HijriCalendar.Today last = at(lastFast, 17, 59, correction, maghrib);
+                HijriCalendar.Today end = at(lastFast, 18, 0, correction, maghrib);
+                HijriCalendar.Today eid = at(lastFast.plusDays(1), 0, 0, correction, maghrib);
+                check(at(lastFast.minusDays(1), 18, 0, correction, maghrib).sightingEvening
+                        && !end.sightingEvening && last.hijri.day == 30, "Only Ramadan 29 gets the sighting reminder");
+                check(end.ramadanNight == 0 && (end.hijri.juzStart() == null) == maghrib && eid.hijri.juzStart() == null
+                        && eid.hijri.occasion().equals("Eid al-Fitr"), "End of Ramadan " + year);
+            }
+        }
+    }
+
+    private static void checkSunset(String iso, double lat, double lon, String expected) {
+        LocalDate date = LocalDate.parse(iso);
+        SkyClock.SunTimes sun = SkyClock.solar(date, INDIA, lat, lon, SIX);
+        check(sun.estimated && Math.abs(ChronoUnit.MINUTES.between(LocalTime.parse(expected), sun.sunset)) <= 1,
+                "Sunset near " + expected + " on " + date + ", got " + sun.sunset);
+        ZonedDateTime boundary = date.atTime(sun.sunset).atZone(INDIA);
+        check(!new HijriCalendar.Today(boundary.minusNanos(1), 0, true, sun).rolledOver
+                && new HijriCalendar.Today(boundary, 0, true, sun).rolledOver
+                && !new HijriCalendar.Today(boundary, 0, false, sun).rolledOver, "Sunset minute on " + date);
+    }
+
+    private static void checkSolarClocks() {
+        // USNO /api/rstt/oneday, city-centre coordinates, UTC+05:30. Times are approximate.
+        checkSunset("2024-02-29", 28.61, 77.21, "18:21");
+        checkSunset("2026-06-21", 9.93, 76.27, "18:48");
+        checkSunset("2026-12-21", 26.14, 91.74, "16:36");
+        checkSunset("2027-02-08", 28.61, 77.21, "18:06");
+        checkSunset("2027-03-09", 19.08, 72.88, "18:46");
+        checkSunset("2029-01-22", 34.08, 74.80, "17:51");
+        checkSunset("2029-08-26", 34.08, 74.80, "19:05");
+
+        LocalDate date = LocalDate.of(2027, 2, 27);
+        SkyClock.SunTimes india = SkyClock.solar(date, INDIA, 28.61, 77.21, SIX);
+        Instant sunset = date.atTime(india.sunset).atZone(INDIA).toInstant();
+        for (String id : new String[]{"UTC", "Asia/Kathmandu", "America/New_York", "Pacific/Kiritimati"}) {
+            ZoneId zone = ZoneId.of(id);
+            ZonedDateTime local = sunset.atZone(zone);
+            SkyClock.SunTimes city = SkyClock.solar(local.toLocalDate(), zone, 28.61, 77.21, SIX);
+            check(city.estimated && city.sunset.equals(local.toLocalTime()), "Delhi sunset in " + zone);
+            HijriCalendar.Today before = new HijriCalendar.Today(local.minusSeconds(1), 0, true, city);
+            HijriCalendar.Today after = new HijriCalendar.Today(local, 0, true, city);
+            check(!before.night && !before.rolledOver && after.night && after.rolledOver,
+                    "Daylight can span local midnight in " + zone);
+        }
+        for (int hour : new int[]{0, 5, 6, 11}) {
+            SkyClock.SunTimes invalid = SkyClock.fixed(LocalTime.of(hour, 0));
+            HijriCalendar.Today noon = new HijriCalendar.Today(date.atTime(12, 0).atZone(INDIA), 0, true, invalid);
+            check(!invalid.estimated && invalid.sunset.equals(SIX) && !noon.night && noon.oddNight == 0
+                    && noon.hijri.day == 20, "An invalid AM setting cannot start an odd night at noon");
+        }
+        // The same wall time occurs twice. Guwahati's sunset is in the second 1 AM hour.
+        ZoneId adak = ZoneId.of("America/Adak");
+        LocalDate fold = LocalDate.of(2024, 11, 3);
+        SkyClock.SunTimes guwahati = SkyClock.solar(fold, adak, 26.14, 91.74, SIX);
+        ZonedDateTime repeated = fold.atTime(guwahati.sunset).atZone(adak);
+        check(guwahati.estimated && !new HijriCalendar.Today(repeated.withEarlierOffsetAtOverlap(),
+                0, true, guwahati).afterSunset && new HijriCalendar.Today(repeated.withLaterOffsetAtOverlap(),
+                0, true, guwahati).afterSunset, "Use the instant of sunset in a repeated hour");
+
+        ZoneId utc = ZoneId.of("UTC");
+        SkyClock.SunTimes noRise = SkyClock.solar(LocalDate.of(2027, 7, 7), utc, 28.61, 77.21, SIX);
+        check(noRise.estimated && noRise.sunset.equals(LocalTime.of(13, 53)),
+                "A phone date without Delhi sunrise still has its own sunset");
+        SkyClock.SunTimes twoDawns = SkyClock.solar(date, utc, 28.61, 77.21, SIX);
+        check(new HijriCalendar.Today(date.atTime(23, 58).atZone(utc), 0, true, twoDawns).oddNight == 21
+                && new HijriCalendar.Today(date.atTime(23, 59).atZone(utc), 0, true, twoDawns).oddNight == 0,
+                "Second dawn on the same phone date ends the correct night");
+        SkyClock.SunTimes absent = SkyClock.solar(LocalDate.of(2024, 3, 9), ZoneId.of("Australia/Sydney"),
+                12.97, 77.59, LocalTime.of(18, 19));
+        check(!absent.estimated && absent.sunset.equals(LocalTime.of(18, 19)),
+                "A phone date with no sunset retains the chosen fixed time without an iftar prediction");
     }
 
     static int run() {
@@ -85,6 +184,13 @@ final class HijriCalendarChecks {
         HijriCalendar eid = at(ramadan.plusDays(29), 18, 0, 0, true).hijri;
         check(eid.juzStart() == null && eid.occasion().equals("Eid al-Fitr"), "Eid clears Juz action");
         check(at(ramadan.plusDays(29), 18, 0, -1, true).hijri.month == 9, "Correction delays Eid");
+        // USNO tabular Islamic observances, including two Ramadan starts in one Gregorian year.
+        checkRamadan(LocalDate.of(2026, 2, 18), 1447);
+        checkRamadan(ramadan, 1448);
+        checkRamadan(LocalDate.of(2030, 1, 6), 1451);
+        checkRamadan(LocalDate.of(2030, 12, 26), 1452);
+        checkRamadan(LocalDate.of(2100, 11, 3), 1524);
+        checkSolarClocks();
         int sacred = 0, white = 0, occasions = 0;
         for (LocalDate d = LocalDate.of(2026, 6, 17); ; d = d.plusDays(1)) {
             HijriCalendar h = HijriCalendar.from(d, 0);
@@ -101,8 +207,10 @@ final class HijriCalendarChecks {
         check(!SkyClock.solar(thu, INDIA, 89, 22, SIX).estimated
                 && SkyClock.solar(thu, INDIA, Double.NaN, 0, SIX).sunset.equals(SIX), "Missing or polar sunset fallback");
         ZonedDateTime utc = Instant.parse("2026-12-17T21:00:00Z").atZone(ZoneId.of("UTC"));
-        HijriCalendar.Today local = new HijriCalendar.Today(utc.withZoneSameInstant(INDIA), 0, true, delhi);
-        check(local.civil.equals(thu.plusDays(1)) && local.phase == SkyClock.phase(utc.toInstant()), "Local date, UTC phase");
+        HijriCalendar.Today local = new HijriCalendar.Today(utc.withZoneSameInstant(INDIA), 0, true,
+                SkyClock.solar(thu.plusDays(1), INDIA, 28.61, 77.21, SIX));
+        check(local.civil.equals(thu.plusDays(1)) && !local.rolledOver
+                && local.phase == SkyClock.phase(utc.toInstant()), "Local date, UTC phase");
         // https://aa.usno.navy.mil/calculated/moon/phases?year=2026
         String[] phases = {"09T00:52", "17T05:42", "24T01:28", "30T18:59"};
         for (int i = 0; i < phases.length; i++) {

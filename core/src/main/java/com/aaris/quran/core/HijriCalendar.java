@@ -2,7 +2,6 @@ package com.aaris.quran.core;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.ZonedDateTime;
 
 /** Offline civil (tabular) Hijri dates. Local sightings can differ from the arithmetic calendar. */
@@ -67,23 +66,25 @@ public final class HijriCalendar {
     }
 
     public static final class Today {
-        public final LocalDate civil;
+        public final LocalDate civil, expectedFirstFast;
         public final HijriCalendar hijri;
         public final String weekday;
         public final SkyClock.SunTimes sun;
         public final double phase;
         public final boolean afterSunset, night, rolledOver, friday, sightingEvening;
-        public final int oddNight;
+        public final int ramadanNight, oddNight;
 
         public Today(ZonedDateTime now, int offset, boolean atMaghrib, SkyClock.SunTimes sun) {
             this.sun = sun;
             civil = now.toLocalDate();
-            LocalTime time = now.toLocalTime();
-            afterSunset = !time.isBefore(sun.sunset);
-            night = afterSunset || time.isBefore(sun.sunrise);
+            afterSunset = sun.afterSunset(now);
+            night = sun.night(now);
             rolledOver = atMaghrib && afterSunset;
             LocalDate shown = rolledOver ? civil.plusDays(1) : civil;
             hijri = from(shown, offset);
+            // Count from the displayed day. At Maghrib the phone can still show yesterday.
+            int remaining = hijri.daysToRamadan();
+            expectedFirstFast = remaining == 0 ? null : shown.plusDays(remaining);
             weekday = WEEKDAYS[shown.getDayOfWeek().getValue() - 1];
             phase = SkyClock.phase(now.toInstant());
 
@@ -92,11 +93,12 @@ public final class HijriCalendar {
             LocalDate sunsetDay = afterSunset ? civil.plusDays(1) : civil;
             friday = sunsetDay.getDayOfWeek() == DayOfWeek.FRIDAY;
             HijriCalendar evening = sunsetDay.equals(shown) ? hijri : from(sunsetDay, offset);
-            oddNight = (afterSunset || time.isBefore(sun.dawn)) && evening.month == 9
-                    && evening.day >= 21 && evening.day % 2 == 1 ? evening.day : 0;
+            ramadanNight = evening.month == 9 && sun.nightUntilDawn(now) ? evening.day : 0;
+            oddNight = ramadanNight >= 21 && ramadanNight % 2 == 1 ? ramadanNight : 0;
             // On the evening of the 29th the displayed date may already read 1 or 30.
             HijriCalendar daytime = rolledOver ? from(civil, offset) : hijri;
-            sightingEvening = afterSunset && daytime.day == 29 && (daytime.month == 8 || daytime.month == 9);
+            sightingEvening = afterSunset && night && daytime.day == 29
+                    && (daytime.month == 8 || daytime.month == 9);
         }
     }
 
