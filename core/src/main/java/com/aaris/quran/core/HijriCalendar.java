@@ -66,13 +66,13 @@ public final class HijriCalendar {
     }
 
     public static final class Today {
-        public final LocalDate civil, expectedFirstFast;
+        public final LocalDate civil, expectedFirstFast, expectedEid;
         public final HijriCalendar hijri;
         public final String weekday;
         public final SkyClock.SunTimes sun;
         public final double phase;
         public final boolean afterSunset, night, rolledOver, friday, sightingEvening;
-        public final int ramadanNight, oddNight;
+        public final int ramadanNight, ramadanFast, oddNight;
 
         public Today(ZonedDateTime now, int offset, boolean atMaghrib, SkyClock.SunTimes sun) {
             this.sun = sun;
@@ -82,22 +82,30 @@ public final class HijriCalendar {
             rolledOver = atMaghrib && afterSunset;
             LocalDate shown = rolledOver ? civil.plusDays(1) : civil;
             hijri = from(shown, offset);
-            // Count from the displayed day. At Maghrib the phone can still show yesterday.
-            int remaining = hijri.daysToRamadan();
-            expectedFirstFast = remaining == 0 ? null : shown.plusDays(remaining);
             weekday = WEEKDAYS[shown.getDayOfWeek().getValue() - 1];
             phase = SkyClock.phase(now.toInstant());
 
             // The weekday is local. Changing the sighting correction cannot move Friday.
-            // Night observances start at sunset even with the midnight display preference.
+            // A night and the fast that follows it belong to the same sunset interval.
+            // In a distant phone zone the next dawn can precede phone midnight.
             LocalDate sunsetDay = afterSunset ? civil.plusDays(1) : civil;
             friday = sunsetDay.getDayOfWeek() == DayOfWeek.FRIDAY;
             HijriCalendar evening = sunsetDay.equals(shown) ? hijri : from(sunsetDay, offset);
-            ramadanNight = evening.month == 9 && sun.nightUntilDawn(now) ? evening.day : 0;
+            boolean beforeDawn = sun.nightUntilDawn(now);
+            int ramadanDay = evening.month == 9 ? evening.day : 0;
+            ramadanNight = beforeDawn ? ramadanDay : 0;
+            ramadanFast = beforeDawn ? 0 : ramadanDay;
             oddNight = ramadanNight >= 21 && ramadanNight % 2 == 1 ? ramadanNight : 0;
+
+            // Keep the Gregorian date visible on the opening evening. The Gregorian
+            // half of the card still shows the day before the first fast or Eid.
+            int remaining = hijri.daysToRamadan();
+            if (afterSunset && ramadanNight == 1) expectedFirstFast = sunsetDay;
+            else expectedFirstFast = remaining > 0 && ramadanFast == 0 ? shown.plusDays(remaining) : null;
+            expectedEid = afterSunset && evening.month == 10 && evening.day == 1 ? sunsetDay : null;
             // On the evening of the 29th the displayed date may already read 1 or 30.
             HijriCalendar daytime = rolledOver ? from(civil, offset) : hijri;
-            sightingEvening = afterSunset && night && daytime.day == 29
+            sightingEvening = afterSunset && beforeDawn && daytime.day == 29
                     && (daytime.month == 8 || daytime.month == 9);
         }
     }
