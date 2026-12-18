@@ -172,9 +172,12 @@ public final class RecitationService extends Service {
             pending=app.recitationWorker.submit(()->{
                 try{
                     UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
-                    File file=translation?track.file:app.recitationDownloads.obtain(voice,record);
+                    RecitationCuts.Clip clip=translation?null:RecitationCuts.prepare(getCacheDir(),voice,record,
+                            app.recitationDownloads.obtain(voice,record),
+                            ()->app.recitationDownloads.obtain(voice,app.content.ayah("Q:"+record.surah+":"+(record.number-1))));
+                    File file=translation?track.file:clip.file;
                     long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
-                    long length=translation?track.length(record.number,continuous):file.length()-start;
+                    long length=translation?track.length(record.number,continuous):clip.length-start;
                     main.post(()->prepare(token,file,start,length,continuous?track:null));
                 }catch(Exception e){
                     main.post(()->{if(ownsPlayback(token))fail(translation?
@@ -191,7 +194,7 @@ public final class RecitationService extends Service {
             MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            if(phase==ListeningMode.Phase.ARABIC&&start==0)next.setDataSource(file.getAbsolutePath());
+            if(phase==ListeningMode.Phase.ARABIC&&start==0&&length==file.length())next.setDataSource(file.getAbsolutePath());
             else{
                 // Android duplicates the descriptor. A precise byte limit protects the next ayah
                 // even if the main thread is busy or the device is asleep.
