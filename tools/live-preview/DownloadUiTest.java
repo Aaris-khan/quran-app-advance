@@ -589,10 +589,11 @@ public final class DownloadUiTest {
         assertTrue(app.recitationDownloads.ready("ar.alafasy",1,7));
         assertNull("Saving must not start playback",Shadows.shadowOf(app).getNextStartedService());
         ((Dialog)field(activity,"recitationControlsDialog")).dismiss();pumpFrames(100);
-        host.recreate();pumpFrames(200);
-        View play=(View)((Map<?,?>)field(host.get(),"readerPlayButtons")).get("Q:1:2");
+        host.close();host=null;pumpFrames(100);
+        MainActivity reopened=activity();pumpFrames(100);
+        View play=(View)((Map<?,?>)field(reopened,"readerPlayButtons")).get("Q:1:2");
         assertTrue(play.performClick());pumpFrames(45);
-        assertNull(field(host.get(),"recitationControlsDialog"));
+        assertNull(field(reopened,"recitationControlsDialog"));
         Intent request=Shadows.shadowOf(app).getNextStartedService();
         assertNotNull(request);assertEquals(RecitationService.PLAY,request.getAction());
         assertEquals(1,request.getIntExtra("surah",0));assertEquals(2,request.getIntExtra("ayah",0));
