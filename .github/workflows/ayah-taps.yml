@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
           path: project
-          ref: 3c73fc45f65e4d058ff50dcf1d539b292a9c3233
+          ref: e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
@@ -40,13 +40,20 @@ jobs:
           image='system-images;android-33;default;x86_64'
           grep -qF "$image" "$RUNNER_TEMP/list.txt" || image='system-images;android-33;google_apis;x86_64'
           sdkmanager --install platform-tools emulator "$image" >"$RUNNER_TEMP/install.log" 2>&1 || { tail -c 1800 "$RUNNER_TEMP/install.log"; exit 1; }
-          echo no | avdmanager create avd --name aaris --force --package "$image" --device pixel_5
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | avdmanager create avd --name aaris --force --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/aaris.avd"
+          test -s "$ANDROID_AVD_HOME/aaris.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/aaris.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/aaris.ini"
+          emulator -list-avds | grep -Fx aaris
+          ls -lh "$ANDROID_AVD_HOME"
           emulator -accel-check
       - name: Assemble production sources with a separate test APK
         working-directory: project
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 3c73fc45f65e4d058ff50dcf1d539b292a9c3233
+          test "$(git rev-parse HEAD)" = e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
           mkdir -p app/src/androidTest/java/com/aaris/quran/
           cp ../tools/ayah_audio/AudioTapProbe.java app/src/androidTest/java/com/aaris/quran/
           sed -i "s/testInstrumentationRunner 'android.test.InstrumentationTestRunner'/testInstrumentationRunner 'com.aaris.quran.AudioTapProbe'/" app/build.gradle
@@ -57,6 +64,8 @@ jobs:
         working-directory: project
         run: |
           set -euo pipefail
+          test -s "$ANDROID_AVD_HOME/aaris.ini"
+          emulator -list-avds
           adb start-server
           emulator -avd aaris -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -memory 3000 -cores 2 -partition-size 6000 -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
           pid=$!
@@ -76,8 +85,18 @@ jobs:
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell pm list instrumentation
           adb logcat -c
-          for phase in online offline; do
-            if [ "$phase" = offline ]; then
+          adb logcat -s AarisProbe:I AndroidRuntime:E MediaPlayer:E MediaPlayerNative:E &
+          for phase in save offlineFirst online offline; do
+            echo "Starting instrumentation $phase"
+            if [ "$phase" = online ]; then
+              adb shell am force-stop com.aaris.quran
+              adb shell cmd connectivity airplane-mode disable
+              adb shell svc wifi enable
+              adb shell svc data enable
+              adb shell pm clear com.aaris.quran
+              adb shell pm grant com.aaris.quran android.permission.POST_NOTIFICATIONS
+              sleep 6
+            elif [ "$phase" = offline ] || [ "$phase" = offlineFirst ]; then
               adb shell am force-stop com.aaris.quran
               adb shell cmd connectivity airplane-mode enable
               adb shell svc wifi disable
@@ -87,4 +106,5 @@ jobs:
             timeout 390 adb shell am instrument -w -e phase "$phase" com.aaris.quran.test/com.aaris.quran.AudioTapProbe | tee "$RUNNER_TEMP/$phase.log"
             adb logcat -d -s AarisProbe:I
             grep -F "AARIS_PASS $phase" "$RUNNER_TEMP/$phase.log"
+            adb logcat -c
           done

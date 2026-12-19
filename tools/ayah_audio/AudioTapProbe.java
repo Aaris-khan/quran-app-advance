@@ -192,7 +192,7 @@ public final class AudioTapProbe extends Instrumentation {
         await("word completed",12,()->!audio.isMusicActive());
     }
     private void test()throws Exception{
-        offline="offline".equals(phase);
+        offline=phase.startsWith("offline");
         host=(MainActivity)startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         app=(QuranApp)host.getApplication();
         audio=app.getSystemService(AudioManager.class);
@@ -206,6 +206,17 @@ public final class AudioTapProbe extends Instrumentation {
             try{int code=c.getResponseCode();throw new AssertionError("Expected no network, HTTP "+code);}
             catch(IOException expected){log("Network unreachable on cold launch "+expected.getClass().getSimpleName());}
             finally{c.disconnect();}
+            if("offlineFirst".equals(phase)){
+                checkSaved(RecitationDownloads.IDS[0]);
+                play(0,2,ListeningMode.ARABIC);
+                log("First Play after download and cold launch worked without another chooser");
+                return;
+            }
+        }else if("save".equals(phase)){
+            require(!app.getSharedPreferences("recitation",0).getBoolean("chosen",false),"unexpected initial choice");
+            download(RecitationDownloads.IDS[0]);
+            require(!app.recitationActive && !audio.isMusicActive(),"unexpected autoplay on download");
+            return;
         }else{
             ui(()->{click(ayah(1),"Play on a clean install");return true;});
             await("first-listen selector",10,()->ui(()->panel()!=null&&panel().isShowing()));
