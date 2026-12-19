@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
           path: project
-          ref: e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
+          ref: 6240a03239d0dd73d5662628472b897877276c2c
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
@@ -53,10 +53,23 @@ jobs:
         working-directory: project
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
+          test "$(git rev-parse HEAD)" = 6240a03239d0dd73d5662628472b897877276c2c
+          test -s "$ANDROID_AVD_HOME/aaris.ini"
+          emulator -list-avds
+          adb start-server
+          nohup emulator -avd aaris -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader -no-snapshot -no-metrics -memory 3000 -cores 2 -partition-size 6000 -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          pid=$!
+          echo "pid=$pid" >> "$GITHUB_ENV"
+          trap 'tail -35 "$RUNNER_TEMP/emulator.log"; timeout 8 adb logcat -d -s AarisProbe:I AndroidRuntime:E MediaPlayer:E MediaPlayerNative:E | tail -130 || true; timeout 8 adb emu kill || true' ERR
+          sleep 4
+          kill -0 "$pid"
           mkdir -p app/src/androidTest/java/com/aaris/quran/
           cp ../tools/ayah_audio/AudioTapProbe.java app/src/androidTest/java/com/aaris/quran/
           sed -i "s/testInstrumentationRunner 'android.test.InstrumentationTestRunner'/testInstrumentationRunner 'com.aaris.quran.AudioTapProbe'/" app/build.gradle
+          # Match the Google mirror of Maven Central used by the native reader tests.
+          mirror=$(python3 -c "import xml.etree.ElementTree as E; print(E.parse('docs/easy-hindi-reviews/native-reader/ci-settings.xml').find('.//{*}url').text)")
+          test "$mirror" = 'https://maven-central.storage-download.googleapis.com/maven2'
+          sed -i "s|mavenCentral()|maven { url = uri('$mirror') }; mavenCentral()|g" settings.gradle
           ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
           git diff --exit-code -- app/src/main/java
           find app/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
@@ -64,11 +77,6 @@ jobs:
         working-directory: project
         run: |
           set -euo pipefail
-          test -s "$ANDROID_AVD_HOME/aaris.ini"
-          emulator -list-avds
-          adb start-server
-          emulator -avd aaris -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -memory 3000 -cores 2 -partition-size 6000 -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
-          pid=$!
           trap 'tail -35 "$RUNNER_TEMP/emulator.log"; timeout 8 adb logcat -d -s AarisProbe:I AndroidRuntime:E MediaPlayer:E MediaPlayerNative:E | tail -130 || true; timeout 8 adb emu kill || true' EXIT
           for i in $(seq 1 115); do
             kill -0 "$pid" || break
