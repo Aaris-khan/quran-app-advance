@@ -1,0 +1,145 @@
+name: Aaris Quran offline preview 310891b
+on:
+  push:
+    branches: [fix/github-next-ayah]
+    paths: [.github/workflows/preview-310891b.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: 310891b06b3b5acb6d2446f789fda4bb90b287d8
+  TAG: offline-preview-310891b
+  APK: Aaris-Quran-Offline.apk
+
+jobs:
+  voice:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.event.before == '310891b06b3b5acb6d2446f789fda4bb90b287d8'
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [alafasy, urdu, words]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+          sparse-checkout: |
+            tools/opus
+            app/src/main/assets
+            app/src/main/java
+            source-vault/quran-audio
+      - name: Prepare audio encoder
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+      - name: Generate indexed Opus streams
+        run: python3 tools/opus/pack.py --only "${{ matrix.edition }}" --jobs 4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: voice-${{ matrix.edition }}
+          path: |
+            build/*.opus.json
+            build/offline-assets/voice/*
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  apk:
+    needs: voice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: voice-*
+          path: build
+          merge-multiple: true
+      - name: Build the standalone preview
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools/opus python3 - <<'PY'
+          import pack
+          for voice in ('alafasy','urdu','words'):
+              assert pack.available(voice, pack.ROOT/'build/offline-assets/voice'), voice
+          PY
+          ./gradlew --no-daemon --max-workers=2 :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+      - name: Check the signature, embedded database and playback ranges
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          python3 - <<'PY'
+          import os, sqlite3, struct, zipfile
+          with zipfile.ZipFile(os.environ['APK']) as apk:
+              assert apk.testzip() is None
+              apk.extract('assets/quran.sqlite', 'build/preview')
+              db=sqlite3.connect('build/preview/assets/quran.sqlite')
+              ayahs=list(db.execute('select surah, number, 0 from ayah order by surah, number'))
+              words=list(db.execute('select a.surah, a.number, w.position from word w join ayah a on a.id=w.ayah_id where w.position>0 order by 1,2,3'))
+              assert len(ayahs)==6236 and len(words)==77433
+              for voice,keys in [('alafasy',ayahs),('urdu',ayahs),('words',words)]:
+                  base='assets/voice/'+voice
+                  assert apk.getinfo(base+'.ogg').compress_type == zipfile.ZIP_STORED
+                  data=apk.read(base+'.ogg')
+                  index=apk.read(base+'.vix')
+                  assert index[:16]==struct.pack('>8sII',b'AAROP01\n',len(keys),len(data))
+                  ranges=set()
+                  for (s,a,w),(key,offset,size) in zip(keys,struct.iter_unpack('>III',index[16:]),strict=True):
+                      assert key == (s<<20 | a<<10 | w)
+                      assert size>32 and offset+size<=len(data)
+                      assert data[offset:offset+4]==b'OggS' and b'OpusHead' in data[offset:offset+80]
+                      ranges.add((offset,size))
+                  pos=0
+                  for off,size in sorted(ranges):
+                      assert off==pos
+                      pos += size
+                  assert pos==len(data)
+                  print(voice,len(keys),len(ranges),len(data))
+          PY
+          sha256sum "$APK" > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-preview
+          path: |
+            Aaris-Quran-Offline.apk
+            SHA256SUMS
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: apk
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verified-preview
+      - name: Publish a separate preview without changing the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          printf '%s\n\n' 'Android 8+ testing build, com.aaris.quran.preview. Installs separately from Aaris Quran. This is a debug-signed, non-commercial preview.' \
+            'Alafasy (Islamic Network / AlQuran Cloud), Urdu translation and Muallim word recordings are included offline. Husary and Minshawi download on request. Credits and recording details are in source-vault/quran-audio.' \
+            "Source $SOURCE. SHA-256 $(cut -d' ' -f1 SHA256SUMS)" > notes.md
+          gh release create "$TAG" "$APK" --target "$SOURCE" --prerelease --latest=false \
+            --title 'Aaris Quran Offline · Android preview 310891b' --notes-file notes.md
+          gh release view "$TAG" --json assets --jq '.assets[].url'
