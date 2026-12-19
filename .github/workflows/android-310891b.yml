@@ -1,0 +1,155 @@
+name: Android offline playback for preview 310891b
+on:
+  push:
+    branches: [fix/github-next-ayah]
+    paths: [.github/workflows/android-310891b.yml]
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.repository == 'sundamunda299-rok/quran-app-advance' && github.event.before == 'def10561850ef0e01eb1095743831ed49649893f'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      TAG: offline-preview-310891b
+      APK: Aaris-Quran-Offline.apk
+    steps:
+      - name: Start a clean Android 15 virtual phone
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          if [[ ! -w /dev/kvm ]]; then
+            if ! command -v setfacl >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y acl; fi
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install "$image" "emulator" "platform-tools" > "$RUNNER_TEMP/sdk.log" 2>&1 || { tail -30 "$RUNNER_TEMP/sdk.log" && exit 1; }
+          echo no | avdmanager create avd -f -n quran -k "$image" -d pixel_6
+          adb start-server
+          nohup emulator -avd quran -accel on -cores 2 -memory 3072 -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader_indirect -camera-front none -camera-back none -partition-size 6000 > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          for i in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 3
+          done
+          if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]]; then tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 320
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 3600000
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+      - name: Check release metadata and download the APK anonymously
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in {1..62}; do
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json 2>/dev/null; then
+              digest=$(jq -r --arg name "$APK" '.assets[] | select(.name == $name) | .digest' release.json)
+              if [[ "$digest" == sha256:* ]]; then break; fi
+            fi
+            sleep 20
+          done
+          unset GH_TOKEN
+          test -n "${digest:-}"
+          curl -q --proto '=https' -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o "$APK"
+          echo "${digest#sha256:}  $APK" | sha256sum --check
+          sha256sum "$APK"
+      - name: Install and play Arabic and Urdu with airplane mode on
+        run: |
+          set -euo pipefail
+          adb install -r "$APK"
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell pm grant com.aaris.quran.preview android.permission.POST_NOTIFICATIONS
+          adb logcat -c
+          python3 -u - <<'PY'
+          import subprocess as sp
+          import time
+          import re
+          import xml.etree.ElementTree as ET
+
+          package = 'com.aaris.quran.preview'
+          def shell(*args):
+              return sp.check_output(['adb','shell',*map(str,args)],text=True,timeout=35).strip()
+
+          def open_reader(s,a):
+              shell('am','force-stop',package)
+              print(shell('am','start','-W','-n',package+'/com.aaris.quran.MainActivity',
+                          '--ez','recitation.open_reader','true','--ei','recitation.open_surah',s,
+                          '--ei','recitation.open_ayah',a),flush=True)
+
+          def read_ui():
+              for _ in range(3):
+                  info=shell('uiautomator','dump','/sdcard/window.xml')
+                  if 'dumped' in info:
+                      tree=ET.fromstring(shell('cat','/sdcard/window.xml'))
+                      return [(n.get('content-desc') or n.get('text') or '',n.get('bounds'))
+                              for n in tree.iter('node') if n.get('content-desc') or n.get('text')]
+              raise RuntimeError('UI snapshot unavailable')
+
+          def tap(rx, scroll=False, tries=8):
+              for i in range(tries):
+                  entries=read_ui()
+                  for title,bounds in entries:
+                      if not re.search(rx,title): continue
+                      l,t,r,b=map(int,re.findall(r'\d+',bounds))
+                      if l>=r or t>=b: continue
+                      print('Tapping',title,bounds,flush=True)
+                      shell('input','tap',(l+r)//2,(t+b)//2)
+                      time.sleep(.65)
+                      return
+                  print('Waiting for',rx,[s[:60] for s,_ in entries[:18]],flush=True)
+                  if scroll and i>=1:
+                      shell('input','swipe',535,1670,535,1040,450)
+                  time.sleep(1)
+              raise RuntimeError(rx+' missing')
+
+          def expect_playing(expected, timeout=42):
+              pending=list(expected)
+              expires=time.monotonic()+timeout
+              last=''
+              while time.monotonic()<expires:
+                  dump=shell('dumpsys','media_session')
+                  rows=[line.strip() for line in dump.splitlines() if 'PlaybackState {' in line or
+                        'description=' in line or 'AarisRecitation' in line or 'Alafasy' in line or 'Urdu translation' in line]
+                  trace=' | '.join(rows)
+                  if trace!=last and trace:
+                      print(trace[:840],flush=True)
+                      last=trace
+                  if re.search(r'state=(?:PLAYING\(3\)|3\b|PLAYING\b)',trace):
+                      voice,location=pending[0]
+                      if voice in trace and location in trace:
+                          print('Playing offline',voice,location,flush=True)
+                          pending.pop(0)
+                          if not pending:return
+                  time.sleep(.2)
+              print(dump[:3500])
+              raise RuntimeError('Missing playback '+str(pending))
+
+          print('Airplane mode',shell('settings','get','global','airplane_mode_on'))
+          assert shell('settings','get','global','airplane_mode_on')=='1'
+          open_reader(1,1)
+          tap(r'^Listen (?:to|from) ayah 1\b',tries=24)
+          tap(r'^Arabic \+ Urdu',scroll=True)
+          tap(r'^Listen from 1:1\b',scroll=True)
+          expect_playing([('Alafasy','1:1'),('Urdu translation','1:1'),('Alafasy','1:2')])
+          open_reader(2,255)
+          tap(r'^Listen (?:to|from) ayah 255\b')
+          expect_playing([('Alafasy','2:255')],20)
+          print('Offline Android playback checks passed')
+          PY
+      - name: Report playback errors and shut down the virtual phone
+        if: always()
+        run: |
+          adb logcat -d -t 3500 'OfflineOpus:W' 'AndroidRuntime:E' 'MediaPlayer:E' 'ActivityManager:E' '*:S' | tail -55 || true
+          adb emu kill || true
