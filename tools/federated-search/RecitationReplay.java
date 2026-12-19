@@ -40,7 +40,8 @@ public final class RecitationReplay {
             VoiceFollowTracker.Candidate target = tracker.update(new ArrayList<>(candidates.values()), ticket.update,
                     VoiceFollowTracker.evidenceKey(phrases), anchor.id, anchor.ordinal, now);
             if (target != null) anchor = content.ayah(target.id);
-            queue.complete(ticket.id);
+            if (tracker.awaitsEndingFinal()) queue.completeAwaitingEnding(ticket.id);
+            else queue.complete(ticket.id);
             return target;
         }
     }
@@ -84,6 +85,92 @@ public final class RecitationReplay {
                 n, maxWindow, early, eligible, completed);
         System.out.printf(Locale.ROOT, "Host ms median %.3f p95 %.3f p99 %.3f max %.3f, sampled JVM heap up to %.1f MiB%n",
                 times[n/2]/1e6, times[n*95/100]/1e6, times[n*99/100]/1e6, times[n-1]/1e6, used/1048576.);
+        verifyEndings(content);
+        verifySegments(content, 49, 1, false);
+        verifySegments(content, 10, 1, true);
+        verifySegments(content, 15, 3, false);
+    }
+
+    /** Replay every cumulative prefix, including those beyond the provider's rolling window. */
+    private static void verifyEndings(ContentStore content) {
+        int events = 0, held = 0, endings = 0;
+        for (int surah = 1; surah <= 114; surah++) {
+            Reader reader = new Reader(content, "Q:" + surah + ":1");
+            for (int block = 1; block <= content.surah(surah).count; block += 30) {
+                for (Ayah ayah : content.page(surah, block, 30)) {
+                    List<String> words = TextMatch.tokens(ayah.arabic);
+                    StringJoiner heard = new StringJoiner(" ");
+                    for (int i = 0; i < words.size(); i++) {
+                        boolean last = i + 1 == words.size();
+                        VoiceFollowTracker.Candidate target = reader.accept(ayah.ordinal + 1,
+                                heard.add(words.get(i)).toString(), last, 430L * events++);
+                        if (target == null && !last) { held++; continue; }
+                        if (target == null || !target.id.equals(ayah.id) || target.match.activeWordIndex != i
+                                || target.primaryEnding != last)
+                            throw new AssertionError("Unexpected reader position or ending at " + ayah.id + " word " + (i + 1));
+                        if (last) endings++;
+                    }
+                }
+            }
+        }
+        if (endings != 6236) throw new AssertionError("Missing ayah endings");
+        System.out.printf("Word updates %d, matched %d, held %d, confirmed endings %d%n",
+                events, events - held, held, endings);
+    }
+
+    /** Speech endpoints need not coincide with ayah boundaries. Exercise the
+     * actual queue with unchanged finals, clipped text and stale alternatives. */
+    private static void verifySegments(ContentStore content, int segmentSize, int batch, boolean echo) {
+        int updates = 0, held = 0, endings = 0, wordsSeen = 0;
+        long endpoint = 1;
+        for (int surah = 1; surah <= 114; surah++) {
+            Reader reader = new Reader(content, "Q:" + surah + ":1");
+            StringJoiner heard = new StringJoiner(" ");
+            String previous = "";
+            int count = 0;
+            for (int block = 1; block <= content.surah(surah).count; block += 30) {
+                for (Ayah ayah : content.page(surah, block, 30)) {
+                    List<String> words = TextMatch.tokens(ayah.arabic);
+                    for (int i = 0; i < words.size(); i++) {
+                        heard.add(words.get(i));
+                        wordsSeen++;
+                        boolean last = i + 1 == words.size();
+                        boolean done = ++count == segmentSize || last && ayah.number == content.surah(surah).count;
+                        if (!done && count % batch != 0) continue;
+                        updates++;
+                        List<String> speech = echo && !previous.isEmpty()
+                                ? List.of(heard.toString(), previous) : List.of(heard.toString());
+                        long now = 400L * wordsSeen;
+                        VoiceFollowTracker.Candidate partial = reader.accept(endpoint, speech, false, now);
+                        VoiceFollowTracker.Candidate committed = done ? reader.accept(endpoint, speech, true, now + 50) : null;
+                        if (partial != null && committed != null && partial.primaryEnding && committed.primaryEnding)
+                            throw new AssertionError("Duplicate advance at " + ayah.id);
+                        for (VoiceFollowTracker.Candidate match : Arrays.asList(partial, committed)) {
+                            if (match != null && (!match.id.equals(ayah.id) || match.match.activeWordIndex != i
+                                    || match.primaryEnding && !last))
+                                throw new AssertionError("Misplaced segment at " + ayah.id + " word " + (i + 1));
+                        }
+                        if (partial == null && committed == null) held++;
+                        if (last) {
+                            VoiceFollowTracker.Candidate result = committed != null ? committed : partial;
+                            if (result == null || !result.primaryEnding)
+                                throw new AssertionError("Missed ending at " + ayah.id + " in segment " + segmentSize);
+                            endings++;
+                        }
+                        if (done) {
+                            previous = VoiceTranscript.trailingQuery(heard.toString(), 4);
+                            endpoint++;
+                            heard = new StringJoiner(" ");
+                            count = 0;
+                        }
+                    }
+                }
+            }
+        }
+        if (wordsSeen != 77881 || batch == 1 && endings != 6236)
+            throw new AssertionError("Incomplete segmented corpus");
+        System.out.printf(Locale.ROOT, "Segment %d, batch %d, old alternative %b, updates %d, holds %d, observed endings %d%n",
+                segmentSize, batch, echo, updates, held, endings);
     }
 
     public static void main(String[] args) throws Exception {

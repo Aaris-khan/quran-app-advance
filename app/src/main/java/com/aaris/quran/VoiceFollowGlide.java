@@ -32,7 +32,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private final Runnable afterYield = this::schedule;
     private final ReaderLookAhead lookAhead = new ReaderLookAhead();
     private final ViewTreeObserver.OnGlobalLayoutListener afterLayout = this::onLayoutComplete;
-    private boolean readingQuran;
+    private boolean readingQuran, primaryEnding;
     private View card;
     private TextView text;
     private int offset = -1, wordIndex = -1, bottomOcclusionPx;
@@ -82,6 +82,8 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
 
     boolean isYieldingToUser() { return userYield.isBlocked(SystemClock.uptimeMillis()); }
 
+    boolean isShowingOpening() { return readingQuran && wordIndex < 0; }
+
     long remainingUserYieldMs() { return userYield.remainingDelay(SystemClock.uptimeMillis()); }
 
     // The click that requests Play finishes in the ScrollView too. It is
@@ -127,16 +129,24 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
             // Only travel between source lines counts. A change to the reading
             // margin on the same line is not evidence of faster recitation.
             measureSource();
-            motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY, reposition);
+            if (isShowingOpening())
+                motion.rebaseLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY);
+            else motion.onLine(SystemClock.uptimeMillis(), scroll.getScrollY() + sourceY, reposition);
         }
         schedule();
     }
 
     void followQuran(QuranText verse, int activeOffset, boolean reposition, int word, int matched,
                      QuranText nextVerse, Ayah nextSource) {
+        followQuran(verse, activeOffset, reposition, word, matched, nextVerse, nextSource, false);
+    }
+
+    void followQuran(QuranText verse, int activeOffset, boolean reposition, int word, int matched,
+                     QuranText nextVerse, Ayah nextSource, boolean primaryEnding) {
         if (disposed || !enabled) return;
         readingQuran = true;
-        if (verse != text) openingTop = reposition ? Integer.MIN_VALUE : lookAhead.openingTopFor(verse);
+        this.primaryEnding = primaryEnding;
+        if (verse != text) openingTop = reposition || word < 0 ? Integer.MIN_VALUE : lookAhead.openingTopFor(verse);
         if (lookAhead.bind(verse, nextVerse, nextSource)) {
             // Removing a preview above the new target changes its window Y on
             // the next traversal. Never jump to the pre-removal coordinates.
@@ -146,8 +156,16 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         follow((View) verse.getParent(), verse, activeOffset, reposition, word, matched);
     }
 
+    /** Scroll only. The highlighted word, checkpoint and speech context stay with the reader. */
+    void showOpening(QuranText next) {
+        if (disposed || !enabled || next == null) return;
+        revealTarget = true;
+        followQuran(next, 0, false, -1, 0, null, null);
+    }
+
     void clearTarget() {
         readingQuran = false;
+        primaryEnding = false;
         waitingForLayout = false;
         openingTop = Integer.MIN_VALUE;
         lookAhead.clear();
@@ -235,7 +253,14 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
                 // The real ayah can be several screens below its opening.
                 // Place it where that opening was before Android draws the
                 // first frame. Only the confirmed word drives later motion.
-                if (openingTop != Integer.MIN_VALUE && text.getLayout() != null && offset >= 0) {
+                if (isShowingOpening() && revealTarget && text.getLayout() != null) {
+                    // The preview disappeared above the target. Cross the gap
+                    // before drawing a frame of the intervening translation.
+                    int delta = (int) Math.round(distanceToAnchor());
+                    applyingScroll = true;
+                    try { scroll.scrollBy(0, delta); } finally { applyingScroll = false; }
+                    revealTarget = false;
+                } else if (openingTop != Integer.MIN_VALUE && text.getLayout() != null && offset >= 0) {
                     scroll.getLocationInWindow(scrollLocation);
                     text.getLocationInWindow(anchorLocation);
                     int top = scrollLocation[1] + scroll.getPaddingTop();
@@ -266,7 +291,13 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
             scroll.postDelayed(afterYield, delay);
             return;
         }
-        if (readingQuran && !scroll.isInLayout()) lookAhead.prepare(offset, motion, readableHeight());
+        if (readingQuran && !scroll.isInLayout()) {
+            QuranText next = lookAhead.prepare(offset, motion, readableHeight(), primaryEnding);
+            if (next != null) {
+                showOpening(next);
+                return;
+            }
+        }
         if (posted) return;
         double distance = distanceToAnchor();
         // A small correction can still expose a clipped line above the microphone.
@@ -302,14 +333,16 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         boolean reveal = revealTarget && Math.abs(distance) > readableHeight() * .38
                 || sourceY > scroll.getPaddingTop() + readableHeight()
                 || sourceY < scroll.getPaddingTop() && readingQuran && sourceHeight > 0;
+        boolean skipTranslation = revealTarget && isShowingOpening();
         revealTarget = false;
-        int delta = reveal ? (int) (distance - Math.copySign(readableHeight() * .12, distance))
+        int delta = skipTranslation ? (int) Math.round(distance)
+                : reveal ? (int) (distance - Math.copySign(readableHeight() * .12, distance))
                 : motion.step(distance, elapsed);
         // The center may be in view while the baseline or vowel marks
         // are still behind the mic. Use actual shaped line bounds.
         int minimum = lineReveal();
         if (readingQuran && offset >= 0 && distance > 0 && minimum >= 0)
-            minimum = Math.max(minimum, lookAhead.revealOpening(sourceY - scroll.getPaddingTop(), readableHeight()));
+            minimum = Math.max(minimum, lookAhead.revealNextLine(sourceY - scroll.getPaddingTop(), readableHeight()));
         if (Math.abs(minimum) > Math.abs(delta) && Math.signum(minimum) == Math.signum(distance))
             delta = (int) Math.copySign(Math.min(Math.abs(distance), Math.abs(minimum)), distance);
         if (delta != 0) {
@@ -341,7 +374,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
         if (line == -2)
             return sourceY - scroll.getPaddingTop() - readableHeight() * VoiceGlideMotion.LONG_PASSAGE_TOP;
         if (readingQuran && line >= 0)
-            return sourceY - scroll.getPaddingTop() - lookAhead.anchor(motion, line, readableHeight());
+            return sourceY - scroll.getPaddingTop() - lookAhead.anchor(motion, line, readableHeight(), primaryEnding);
         return sourceY - opticalTarget();
     }
 

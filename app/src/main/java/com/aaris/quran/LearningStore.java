@@ -6,6 +6,7 @@ import android.database.sqlite.*;
 import com.aaris.quran.core.Recall;
 import org.json.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Precious user history lives in its own database. No destructive upgrade fallback. */
 final class LearningStore extends SQLiteOpenHelper {
@@ -13,6 +14,7 @@ final class LearningStore extends SQLiteOpenHelper {
     private static final long MAX_FUTURE_EVENT_SKEW=5*Recall.MINUTE;
     private Map<String,Recall.State> cachedStates;
     private long lastEventTime;
+    private final AtomicLong readingRevision = new AtomicLong();
     LearningStore(Context context){super(context,"learning.sqlite",null,1);setWriteAheadLoggingEnabled(true);}
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE event(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,target TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,session TEXT NOT NULL,context TEXT NOT NULL,scheduler TEXT NOT NULL)");
@@ -89,8 +91,18 @@ final class LearningStore extends SQLiteOpenHelper {
         db.insertWithOnConflict("setting",null,v,SQLiteDatabase.CONFLICT_REPLACE);
     }
     synchronized void set(String key,String value){putSetting(getWritableDatabase(),key,value);}
-    synchronized void setReadingPosition(String position,String anchor){
+    void setReadingPosition(String position,String anchor){
+        saveReadingPosition(readingRevision.incrementAndGet(),position,anchor);
+    }
+    /** Reserve the order when the UI accepts speech. A delayed worker must
+     * never replace a more recent lifecycle save or another activity's spot. */
+    Runnable readingCheckpoint(String position,String anchor){
+        long revision=readingRevision.incrementAndGet();
+        return ()->saveReadingPosition(revision,position,anchor);
+    }
+    private synchronized void saveReadingPosition(long revision,String position,String anchor){
         if(position==null||anchor==null)throw new IllegalArgumentException("Reading position is required");
+        if(revision!=readingRevision.get())return;
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{putSetting(db,"position",position);putSetting(db,"reader_anchor",anchor);db.setTransactionSuccessful();}
         finally{db.endTransaction();}

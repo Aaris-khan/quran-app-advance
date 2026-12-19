@@ -67,6 +67,8 @@ public final class VoiceFollowTracker {
         // Only the worker's primary-source checks can authorize these exceptions.
         private final String restartWitness;
         private final boolean localStep;
+        /** Permission to show the next opening only. Never evidence of speech in that ayah. */
+        public final boolean primaryEnding;
         public boolean isReposition() { return restartWitness != null; }
         public Candidate(String id, int ordinal, Match match) {
             this(id, ordinal, match, false, Collections.emptyList());
@@ -76,14 +78,23 @@ public final class VoiceFollowTracker {
         }
         private Candidate(String id, int ordinal, Match match, boolean singleWordAyahBody,
                           List<String> wholeBodyKeys, String restartWitness, boolean localStep) {
+            this(id, ordinal, match, singleWordAyahBody, wholeBodyKeys, restartWitness, localStep, false);
+        }
+        private Candidate(String id, int ordinal, Match match, boolean singleWordAyahBody,
+                          List<String> wholeBodyKeys, String restartWitness, boolean localStep, boolean primaryEnding) {
             this.restartWitness = restartWitness;
             this.localStep = localStep;
+            this.primaryEnding = primaryEnding;
             if (id == null || id.isEmpty() || match == null) throw new IllegalArgumentException("Voice evidence");
             this.id = id; this.ordinal = ordinal; this.match = match;
             this.singleWordAyahBody = singleWordAyahBody;
             this.wholeBodyKeys = wholeBodyKeys;
         }
         public Candidate(Ayah ayah, Match match) { this(ayah.id, ayah.ordinal, match); }
+
+        private Candidate withPrimaryEnding() {
+            return new Candidate(id, ordinal, match, singleWordAyahBody, wholeBodyKeys, restartWitness, localStep, true);
+        }
     }
 
     private String lastEvidence = "", contenderId = "";
@@ -96,9 +107,55 @@ public final class VoiceFollowTracker {
     private SourceContext completionParent, completionPrefix;
     private long lastTranscriptRevision = -1, lastAcceptedUtterance = -1;
     private String lastAcceptedPrimary = "";
+    // An exact ending heard as the very first fragment can locate the reader.
+    // Wait for the provider to commit that fragment before hiding its line.
+    private String pendingEndingPrimary;
     // Normalized words of the current provider endpoint, only while every
     // increment has been accounted for at the accepted source position.
     private List<String> localPrefix = Collections.emptyList();
+    private VoiceTranscript.ReaderProgress verifiedProgress;
+    private OpeningProof openingProof;
+
+    /** The provider can end a segment in the middle of a shared opening.
+     * Keep only the verified words, never an inferred or competing phrase. */
+    private static final class OpeningProof {
+        final String id;
+        final long utterance, revision;
+        final List<String> words, primary;
+        final VoiceTranscript.ReaderProgress progress;
+        final Candidate target; // Null while a shared opening still needs another word.
+
+        OpeningProof(String id, List<String> words, VoiceTranscript.Update update, Candidate target) {
+            this.id = id;
+            this.target = target;
+            this.words = words;
+            primary = TextMatch.tokens(update.utteranceHypotheses.get(0));
+            progress = update.progress;
+            utterance = update.utteranceId;
+            revision = update.revision;
+        }
+
+        List<String> extend(VoiceTranscript.Update update) {
+            List<String> next;
+            if (update.primaryTextTruncated || update.previousPrimaryTextTruncated) {
+                next = update.appendedSince(progress);
+                if (next == null) return null;
+            } else if (update.utteranceId == utterance) {
+                next = TextMatch.tokens(update.utteranceHypotheses.get(0));
+                int length = primary.size();
+                if (next.size() < length || !next.subList(0, length).equals(primary)) return null;
+                next = next.subList(length, next.size());
+            } else {
+                if (update.previousUtteranceId != utterance
+                        || !primary.equals(TextMatch.tokens(update.previousPrimaryText))) return null;
+                next = TextMatch.tokens(update.utteranceHypotheses.get(0));
+            }
+            if (words.size() + next.size() > MAX_QUERY_TOKENS) return null;
+            List<String> result = new ArrayList<>(words);
+            result.addAll(next);
+            return result;
+        }
+    }
 
     // A partial typically revisits the same page several times a second. Keep immutable
     // source data only, never microphone text or alignment matrices, between callbacks.
@@ -187,6 +244,9 @@ public final class VoiceFollowTracker {
         completionParent = completionPrefix = null;
         lastTranscriptRevision = lastAcceptedUtterance = -1;
         lastAcceptedPrimary = "";
+        pendingEndingPrimary = null;
+        openingProof = null;
+        verifiedProgress = null;
         localPrefix = Collections.emptyList();
         nearbySources.clear();
     }
@@ -313,6 +373,28 @@ public final class VoiceFollowTracker {
         Prepared active = nearbySources.get(currentId);
         boolean atEnd = active != null && currentId.equals(lastAcceptedId)
                 && tokenAfter(active, lastAcceptedEnd) == active.keys.length;
+        // An uninterrupted run may outlive the display window. Its addition
+        // can only prove immediate forward steps, never a restart or a skip.
+        List<String> forward = fresh != null ? fresh : clippedAddition(update, currentId);
+        boolean repeated = update.utteranceHypotheses.size() > 1 && repeatsPreviousPrimary(update);
+        boolean primaryOnly = update.utteranceHypotheses.size() == 1 || repeated;
+        if (localOnly && primaryOnly && active != null && !atEnd && forward != null
+                && (repeated || fresh == null || fresh.size() == 1 && update.previousUtteranceId == lastAcceptedUtterance)) {
+            int next = tokenAfter(active, lastAcceptedEnd);
+            int count = forward.size();
+            if (next > 0 && next + count <= active.keys.length
+                    && forward.equals(Arrays.asList(active.keys).subList(next, next + count))) {
+                Match step = new Match(active.source, next, next + count - 1, count, count,
+                        count, Math.min(6, count), true, count);
+                out.put(currentId, new Candidate(currentId, ordinal, step, false, Collections.emptyList(), null, true));
+                return true;
+            }
+        }
+        OpeningProof prior = openingProof;
+        openingProof = null;
+        if (localOnly && primaryOnly && active != null && currentId.equals(lastAcceptedId)
+                && (atEnd || forward != null || prior != null)
+                && verifiedOpening(out, nearby, active, ordinal, update, forward, prior)) return true;
         if (localOnly && atEnd && ordinal >= 0 && fresh != null && fresh.size() == 1
                 && fresh.get(0).length() >= 7 && !update.primaryContextTruncated
                 && joinedOpening(out, nearby, active, currentId, ordinal, fresh, update.utteranceHypotheses))
@@ -500,6 +582,89 @@ public final class VoiceFollowTracker {
             return true;
         }
         return anchored;
+    }
+
+    // A secondary can be a replay of the previous final, even after the
+    // primary has moved several words into a new verse. A single unrelated
+    // alternative restores normal competition between all hypotheses.
+    private static boolean repeatsPreviousPrimary(VoiceTranscript.Update update) {
+        if (update.previousUtteranceId < 0 || update.previousPrimaryTextTruncated) return false;
+        List<String> previous = TextMatch.tokens(update.previousPrimaryText);
+        for (int i = 1; i < update.utteranceHypotheses.size(); i++) {
+            List<String> other = TextMatch.tokens(update.utteranceHypotheses.get(i));
+            int start = previous.size() - other.size();
+            if (start < 0 || other.isEmpty() || !other.equals(previous.subList(start, previous.size()))) return false;
+        }
+        return true;
+    }
+
+    /** Prefer an exact, uninterrupted opening over the rolling tail of the completed ayah. */
+    private boolean verifiedOpening(Map<String, Candidate> out, List<Ayah> nearby, Prepared current,
+                                    int ordinal, VoiceTranscript.Update update, List<String> fresh, OpeningProof prior) {
+        int cursor = tokenAfter(current, lastAcceptedEnd);
+        if (cursor < 1) return false;
+        int remaining = current.keys.length - cursor;
+        // A single callback may contain both the ending and the next opening.
+        // Account for the entire remaining line, including any negative word.
+        if (remaining != 0 && fresh != null) {
+            if (fresh.size() <= remaining || !agreesAt(current, cursor, fresh.subList(0, remaining))) return false;
+            fresh = fresh.subList(remaining, fresh.size());
+        }
+        // Keep a short, fully accounted run across small ayahs. No verse
+        // may be skipped, even if a later opening is a stronger text match.
+        String firstId = null;
+        int offset = 0, expected = ordinal + 1;
+        for (Ayah next : nearby) {
+            if (next.ordinal != expected || expected - ordinal > REVISIT_RADIUS) continue;
+            if (firstId == null) firstId = next.id;
+            if (fresh == null && prior != null && prior.id.equals(next.id)) fresh = prior.extend(update);
+            // Truncation can remove the earlier proof. A shared fragment can
+            // still suppress a rewind, but cannot authorize forward movement.
+            boolean proved = fresh != null;
+            if (!proved) {
+                if (remaining != 0 || update.primaryTextTruncated || update.utteranceHypotheses.size() != 1
+                        || update.previousUtteranceId != lastAcceptedUtterance) return false;
+                fresh = TextMatch.tokens(update.utteranceHypotheses.get(0));
+            }
+            if (fresh.isEmpty() || fresh.size() > MAX_QUERY_TOKENS) return false;
+            Prepared source = prepare(next);
+            int count = Math.min(source.keys.length, fresh.size() - offset);
+            List<String> prefix = fresh.subList(offset, offset + count);
+            if (!agreesAt(source, 0, prefix)) return false;
+            if (offset + count < fresh.size()) {
+                if (!proved || !Arrays.asList(source.keys).equals(prefix)) return false;
+                offset += count;
+                expected++;
+                continue;
+            }
+            // A rolling suffix must not rewind into a shared phrase from
+            // the finished ayah. Wait for a distinctive word or a full match.
+            boolean crossed = offset + remaining > 0;
+            if (!crossed && count < source.keys.length) {
+                boolean wait = count == 1;
+                for (int i = 0; !wait && i + count <= current.keys.length; i++)
+                    wait = agreesAt(current, i, prefix);
+                if (!wait && update.utteranceHypotheses.size() > 1)
+                    for (Ayah other : nearby) if (other.ordinal != next.ordinal && agreesAt(prepare(other), 0, prefix)) {
+                        wait = true;
+                        break;
+                    }
+                if (wait) {
+                    if (proved) openingProof = new OpeningProof(firstId, fresh, update, null);
+                    return true;
+                }
+            }
+            if (!proved) return false;
+            int exact = 0;
+            for (int i = 0; i < count; i++) if (prefix.get(i).equals(source.keys[i])) exact++;
+            if (exact < 2 && !(count == 1 && exact == 1 && (source.keys.length == 1 || crossed))) return false;
+            Match step = new Match(source.source, 0, count - 1, count, exact, count, Math.min(count, 6), true, count);
+            Candidate target = new Candidate(next, step);
+            out.put(next.id, target);
+            openingProof = new OpeningProof(firstId, prefix, update, target);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -881,6 +1046,12 @@ public final class VoiceFollowTracker {
         return false;
     }
 
+    private List<String> clippedAddition(VoiceTranscript.Update update, String id) {
+        if (!id.equals(lastAcceptedId) || !(update.primaryTextTruncated || update.previousPrimaryTextTruncated))
+            return null;
+        return update.appendedSince(verifiedProgress);
+    }
+
     // Multiple complete endpoints can exceed the 24-word retrieval window.
     // Check the full prior final or the full growing primary, never just its
     // visible tail. This proof is local only and cannot select a distant page.
@@ -929,6 +1100,15 @@ public final class VoiceFollowTracker {
                         OpeningLetters.readerKey(String.join(" ", primary), end == 5))) return primary;
         if (update.previousUtteranceId < 0 && (primary.size() >= 2 || accepted.match.sourceTokens == 1)
                 && agreesAt(source, end - primary.size(), primary)) return primary;
+        // Slow readers may start with one committed word per endpoint. A
+        // literal, uncut primary history can establish the first local run.
+        if (lastAcceptedUtterance < 0 && !update.primaryContextTruncated && !update.previousPrimaryTextTruncated
+                && accepted.match.exact >= 2 && update.utteranceHypotheses.size() == 1
+                && !update.primaryContextHypotheses.isEmpty()) {
+            List<String> history = TextMatch.tokens(update.primaryContextHypotheses.get(0));
+            if (history.size() >= 2 && agreesAt(source, end - history.size(), history)
+                    && agreesAt(source, end - primary.size(), primary)) return primary;
+        }
         // Reacquire after a dropped update once both neighboring endpoints
         // are independently witnessed. An old rolling suffix cannot do this.
         if (fresh == null && previousOrdinal >= 0 && accepted.ordinal == previousOrdinal + 1
@@ -942,8 +1122,14 @@ public final class VoiceFollowTracker {
         if (fresh == null || !agreesAt(source, end - fresh.size(), fresh)) return Collections.emptyList();
         // A lone word may extend an established run, never establish a new one
         // on the authority of a longer secondary hypothesis.
-        if (fresh.size() == 1 && !(accepted.id.equals(previousId) && tokenAfter(source, previousEnd) == end - 1))
-            return Collections.emptyList();
+        if (fresh.size() == 1 && !(accepted.id.equals(previousId) && tokenAfter(source, previousEnd) == end - 1)) {
+            Prepared previous = nearbySources.get(previousId);
+            // A whole one-word ayah such as 55:64 is itself a boundary.
+            if (source.keys.length != 1 || previousOrdinal < 0 || accepted.ordinal != previousOrdinal + 1
+                    || previous == null || tokenAfter(previous, previousEnd) != previous.keys.length
+                    || update.utteranceHypotheses.size() != 1 || !source.keys[0].equals(fresh.get(0)))
+                return Collections.emptyList();
+        }
         return primary;
     }
 
@@ -1165,7 +1351,8 @@ public final class VoiceFollowTracker {
         List<Candidate> candidates = new ArrayList<>();
         if (supplied != null) for (Candidate candidate : supplied) {
             if (candidates.size() >= MAX_CANDIDATES) break;
-            if (candidate != null && eligible(candidate, currentId, currentOrdinal)) candidates.add(candidate);
+            if (candidate != null && (eligible(candidate, currentId, currentOrdinal) || verifiedStep(candidate)))
+                candidates.add(candidate);
         }
         // Only a verified multi-ayah location can account for more words
         // than its displayed span. Discard copies of that very same suffix
@@ -1231,7 +1418,7 @@ public final class VoiceFollowTracker {
             if (!continuityResolves && !clearEvidence) { resetContender(); return null; }
         }
         int nearby = continuity(best, currentId, currentOrdinal);
-        if (nearby <= 1 || best.isReposition()) { resetContender(); return accepted(best); }
+        if (nearby <= 1 || best.isReposition() || verifiedStep(best)) { resetContender(); return accepted(best); }
         if (!best.id.equals(contenderId) || nowMs < contenderSinceMs || nowMs - contenderSinceMs > CONTENDER_WINDOW_MS) {
             contenderId = best.id;
             contenderSinceMs = nowMs;
@@ -1255,6 +1442,35 @@ public final class VoiceFollowTracker {
             lastEvidence = "";
     }
 
+    // A long ayah can outlive both transcript windows. Check its actual ending
+    // against the primary, independently of the stricter whole-source proof
+    // used for alignment. A first partial fragment can locate a reader at the
+    // end of an ayah without immediately scrolling that new location away.
+    private boolean matchesPrimaryEnding(Candidate target, VoiceTranscript.Update update, String previousId, int previousEnd) {
+        Match match = target.match;
+        if (update == null || update.utteranceHypotheses.isEmpty() || target.isReposition()
+                || !target.id.startsWith("Q:") || !match.tailMatched
+                || match.activeWordIndex + 1 != match.sourceTokens) return false;
+        Prepared source = nearbySources.get(target.id);
+        if (source == null || source.keys.length != match.sourceTokens) return false;
+        int count = match.sourceTokens;
+        boolean advanced = target.id.equals(previousId) && previousEnd < match.activeEnd;
+        List<String> primary = TextMatch.tokens(update.utteranceHypotheses.get(0));
+        // One isolated final word is sufficient only for a one-word ayah
+        // or a direct step from its already accepted penultimate word.
+        boolean singleStep = advanced && primary.size() == 1 && tokenAfter(source, previousEnd) == count - 1;
+        int needed = count == 1 || target.singleWordAyahBody || singleStep ? 1 : 2;
+        int start = primary.size() - needed;
+        return start >= 0 && agreesAt(source, count - needed, primary.subList(start, primary.size()));
+    }
+
+    /** Only these provisional locks need an otherwise redundant final callback. */
+    public boolean awaitsEndingFinal() { return pendingEndingPrimary != null; }
+
+    private boolean verifiedStep(Candidate target) {
+        return target != null && openingProof != null && openingProof.target == target && openingProof.revision == lastTranscriptRevision;
+    }
+
     /**
      * Metadata-aware entry point. An accepted partial can seed a completed-source proof;
      * the next utterance must later show that its normalized words were committed unchanged. This
@@ -1268,15 +1484,35 @@ public final class VoiceFollowTracker {
             lastTranscriptRevision = transcript.revision;
         }
         boolean unchangedEvidence = distinctEvidenceKey != null && distinctEvidenceKey.equals(lastEvidence);
+        String pendingPrimary = pendingEndingPrimary;
+        pendingEndingPrimary = null;
         List<String> fresh = transcript == null ? null : afterLocalPrefix(transcript, currentId);
         String previousId = lastAcceptedId;
         int previousEnd = lastAcceptedEnd;
         Candidate accepted = update(supplied, distinctEvidenceKey, currentId, currentOrdinal, nowMs);
         if (accepted != null) {
+            boolean verified = transcript != null && verifiedStep(accepted);
+            if (verified) {
+                fresh = openingProof.words;
+                if (fresh.size() == accepted.match.sourceTokens) accepted = accepted.withPrimaryEnding();
+            } else if (matchesPrimaryEnding(accepted, transcript, previousId, previousEnd)) {
+                boolean advanced = accepted.id.equals(previousId) && previousEnd < accepted.match.activeEnd;
+                if (advanced || transcript.isFinal || !accepted.match.wholeSourceKeys.isEmpty()
+                        || !accepted.wholeBodyKeys.isEmpty() || transcript.primaryTextTruncated)
+                    accepted = accepted.withPrimaryEnding();
+                else pendingEndingPrimary = transcript.utteranceHypotheses.get(0);
+            }
             localPrefix = confirmLocalPrefix(accepted, transcript, fresh, previousId, previousEnd,
                     previousId.equals(currentId) ? currentOrdinal : -1);
+            boolean clippedStep = transcript != null && accepted.localStep && accepted.id.equals(previousId)
+                    && accepted.match.exact > 0 && clippedAddition(transcript, previousId) != null;
+            if ((verified || clippedStep) && !transcript.primaryTextTruncated)
+                localPrefix = TextMatch.tokens(transcript.utteranceHypotheses.get(0));
+            verifiedProgress = transcript != null && (verified || !localPrefix.isEmpty() || clippedStep)
+                    ? transcript.progress : null;
             lastAcceptedPrimary = confirmedPrimary(accepted, transcript, currentId, currentOrdinal);
             lastAcceptedUtterance = transcript == null ? -1 : transcript.utteranceId;
+            openingProof = null;
         }
         if (transcript == null || transcript.primaryContextHypotheses.isEmpty()
                 || transcript.utteranceHypotheses.isEmpty() || transcript.primaryTextTruncated) return accepted;
@@ -1293,6 +1529,12 @@ public final class VoiceFollowTracker {
             }
         }
         Candidate attested = accepted != null ? accepted : previouslyAccepted;
+        // The final changes only the permission to reveal the next card. It
+        // supplies no second vote for a location, restart or competing text.
+        if (pendingPrimary != null && transcript.isFinal && transcript.utteranceId == lastAcceptedUtterance
+                && pendingPrimary.equals(primary) && previouslyAccepted != null
+                && previouslyAccepted.id.equals(currentId) && !previouslyAccepted.isReposition())
+            accepted = previouslyAccepted.withPrimaryEnding();
         if (accepted != null && accepted.isReposition()) {
             // Old progress must not pull a reader back after a deliberate repeat. Only
             // a complete, verbatim new source may seed another consumed boundary.

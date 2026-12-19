@@ -26,7 +26,7 @@ final class ReaderLookAhead {
     private Ayah source;
     private LinearLayout opening;
     private TextView excerpt;
-    private double neededBelow, openingLineBelow;
+    private double neededBelow, nextLineBelow;
     private final int[] here = new int[2], there = new int[2];
 
     /** Window position of the visible first line before the preview is removed. */
@@ -55,7 +55,7 @@ final class ReaderLookAhead {
         excerpt = null;
         current = next = null;
         source = null;
-        neededBelow = openingLineBelow = 0;
+        neededBelow = nextLineBelow = 0;
     }
 
     private void showOpening() {
@@ -99,10 +99,10 @@ final class ReaderLookAhead {
         panel.addView(opening, panel.indexOfChild(current) + 1, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    /** Called on a new word or after layout, never from the animation frame loop. */
-    void prepare(int offset, VoiceGlideMotion motion, float height) {
+    /** Return the real successor when a confirmed ending would otherwise leave it hidden. */
+    QuranText prepare(int offset, VoiceGlideMotion motion, float height, boolean primaryEnding) {
         if (current == null || source == null || current.getLayout() == null || offset < 0
-                || !current.isAttachedToWindow() || height <= 1) return;
+                || !current.isAttachedToWindow() || height <= 1) return null;
         Layout layout = current.getLayout();
         int last = layout.getLineCount() - 1;
         int line = layout.getLineForOffset(Math.min(offset, current.length()));
@@ -121,9 +121,9 @@ final class ReaderLookAhead {
         }
         if (last - line >= leadLines) {
             if (opening != null) opening.setVisibility(View.GONE);
-            return;
+            return null;
         }
-        if (next != null && next.getLayout() == null) return;
+        if (next != null && (next.getLayout() == null || next.getHeight() == 0)) return null;
         // Measure the natural gap even after insertion, so the preview cannot
         // cause itself to stay visible when the viewport grows.
         int inserted = opening == null || opening.getVisibility() == View.GONE ? 0 : opening.getHeight();
@@ -132,7 +132,9 @@ final class ReaderLookAhead {
         // the opening into range while the reader is still two lines above it.
         double center = current.getTotalPaddingTop() - current.getScrollY() + (start + end) / 2.;
         double limit = center + motion.readingRoom(height, end - start);
-        boolean blocked = next == null || openingBottom(next) - inserted > limit;
+        int openingLines = primaryEnding ? 2 : 1;
+        boolean blocked = next == null || openingBottom(next, openingLines) - inserted > limit;
+        if (primaryEnding && blocked && next != null) return next;
         if (blocked && opening == null) showOpening();
         if (opening != null) opening.setVisibility(blocked ? View.VISIBLE : View.GONE);
         if (blocked && excerpt.getLayout() != null) {
@@ -156,34 +158,43 @@ final class ReaderLookAhead {
             }
             if (count > 0 && count != excerpt.getMaxLines()) excerpt.setMaxLines(count);
         }
+        return null;
     }
 
-    private int openingBottom(TextView view) {
+    private int openingBottom(TextView view, int lines) {
         current.getLocationInWindow(here);
         view.getLocationInWindow(there);
         // Reserve all visible lines of the compact excerpt when room allows.
-        // For the regular next card only its first line needs to enter view.
+        // After the last word, reserve a second real line when available.
         if (view == excerpt) {
             opening.getLocationInWindow(there);
             return there[1] - here[1] + opening.getHeight();
         }
         return there[1] - here[1] + view.getTotalPaddingTop() - view.getScrollY()
-                + view.getLayout().getLineBottom(0);
+                + view.getLayout().getLineBottom(Math.min(lines, view.getLayout().getLineCount()) - 1);
     }
 
     /** Distances are local to the same TextView. Scrolling never changes the answer. */
-    double anchor(VoiceGlideMotion motion, int line, float height) {
+    double anchor(VoiceGlideMotion motion, int line, float height, boolean primaryEnding) {
         Layout layout = current.getLayout();
         int last = layout.getLineCount() - 1;
         int top = current.getTotalPaddingTop() - current.getScrollY();
         int start = top + layout.getLineTop(line), end = top + layout.getLineBottom(line);
         int ahead = top + layout.getLineBottom(Math.min(last, line + motion.leadLines()));
-        openingLineBelow = 0;
+        // Speech can arrive in batches. The reader needs the following line
+        // before speaking it, even when the marked line is still fully visible.
+        double center = (start + end) / 2.;
+        double room = motion.readingRoom(height, end - start);
+        nextLineBelow = 0;
+        if (line < last) {
+            double required = top + layout.getLineBottom(line + 1) - center;
+            if (required <= room) nextLineBelow = required;
+        }
         boolean preview = opening != null && opening.getVisibility() == View.VISIBLE;
         if (preview || last - line < motion.leadLines()) {
             TextView following = preview ? excerpt : next;
             if (following != null && following.getLayout() != null && following.getHeight() > 0) {
-                int bottom = openingBottom(following);
+                int bottom = openingBottom(following, primaryEnding ? 2 : 1);
                 if (line == last) {
                     // A whole opening is useful on the very next frame. The
                     // remaining preview lines can arrive during the normal glide.
@@ -193,25 +204,25 @@ final class ReaderLookAhead {
                         first = there[1] - here[1] + following.getTotalPaddingTop()
                                 - following.getScrollY() + following.getLayout().getLineBottom(0);
                     }
-                    double required = first - (start + end) / 2.;
-                    if (required <= motion.readingRoom(height, end - start)) openingLineBelow = required;
+                    double required = first - center;
+                    if (required <= room) nextLineBelow = required;
                 }
                 // A natural next card needs no duplicate preview. Allow its
                 // second line into the clear area for quick readers too.
-                if (!preview && motion.leadLines() == 3 && following.getLayout().getLineCount() > 1) {
+                if (!preview && !primaryEnding && motion.leadLines() == 3 && following.getLayout().getLineCount() > 1) {
                     Layout lines = following.getLayout();
                     int second = bottom + lines.getLineBottom(1) - lines.getLineBottom(0);
-                    if (second <= (start + end) / 2. + motion.readingRoom(height, end - start)) bottom = second;
+                    if (second <= center + room) bottom = second;
                 }
                 ahead = Math.max(ahead, bottom);
             }
         }
-        neededBelow = ahead - (start + end) / 2.;
+        neededBelow = ahead - center;
         return motion.readingAnchor(height, end - start, neededBelow);
     }
 
-    int revealOpening(double lineCenter, float height) {
-        return openingLineBelow > 0 ? Math.max(0, (int) Math.ceil(lineCenter + openingLineBelow - height)) : 0;
+    int revealNextLine(double lineCenter, float height) {
+        return nextLineBelow > 0 ? Math.max(0, (int) Math.ceil(lineCenter + nextLineBelow - height)) : 0;
     }
 
     boolean clipped(double lineCenter, float height) {

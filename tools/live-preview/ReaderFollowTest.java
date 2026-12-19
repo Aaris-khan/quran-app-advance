@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -145,6 +146,113 @@ public final class ReaderFollowTest {
         }
     }
 
+    @Test @Config(qualifiers="w340dp-h640dp-mdpi")
+    public void confirmedPageEndingTurnsOnceWithoutCreditingTheOpening() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,24);
+            startMicrophone(activity);
+            SpeechRecognizer request=ShadowSpeechRecognizer.getLatestSpeechRecognizer();
+            QuranText heard=verse(activity,"Q:2:24");
+            SourceText words=new SourceText(heard.ayah.arabic);
+            VoiceTranscript speech=new VoiceTranscript();
+            hearLocal(activity,speech.acceptReader(1,List.of(words.range(0,words.tokens.size()-1).text),false,100));
+            pump(450);
+            assertEquals(17,field(activity,"readerStart"));
+            hearLocal(activity,speech.acceptReader(1,List.of(heard.ayah.arabic),false,700));
+            pump(90);
+            assertEquals(25,field(activity,"readerStart"));
+            assertSame(request,ShadowSpeechRecognizer.getLatestSpeechRecognizer());
+            assertEquals(heard.ayah.id,field(activity,"voiceAnchorId"));
+            assertEquals(heard.ayah.id,field(activity,"voiceCheckpointId"));
+            assertEquals(words.tokens.size(),field(field(activity,"voiceDock"),"word"));
+            QuranText next=verse(activity,"Q:2:25");
+            assertOpeningVisible(activity,next);
+            assertEquals(-1,field(next,"voiceStart"));
+            pump(500);
+            assertOpeningVisible(activity,next);
+            SourceText following=new SourceText(next.ayah.arabic);
+            hearLocal(activity,speech.acceptReader(1,List.of(heard.ayah.arabic+" "+following.range(0,4).text),false,1400));
+            pump(60);
+            assertSame("First words reuse the page",next,verse(activity,next.ayah.id));
+            assertEquals(4,next.voiceWord);
+            assertEquals(next.ayah.id,field(activity,"voiceCheckpointId"));
+        }
+    }
+
+    @Test public void backgroundSavesTheSpokenWordEvenWhenThePreviousCardIsVisible() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,55,13);
+            startMicrophone(activity);
+            Ayah ayah=app.content.ayah("Q:55:13");
+            hearLocal(activity,new VoiceTranscript().acceptReader(1,List.of(ayah.arabic),true,200));
+            pump(2300);
+            app.io.submit(()->{}).get(10,TimeUnit.SECONDS);
+            host.pause().stop();
+            assertEquals("Visual scroll restoration uses the card above", "Q:55:12",
+                    ((ReadingPosition)field(activity,"readingPosition")).anchorId);
+            assertSpokenWordSaved(ayah);
+        }
+    }
+
+    @Test public void delayedFirstWordSaveCannotReplaceTheEndingAfterStop() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            Ayah ayah=app.content.ayah("Q:2:282");
+            SourceText source=new SourceText(ayah.arabic);
+            int end=source.tokens.size();
+            VoiceTranscript speech=new VoiceTranscript();
+            CountDownLatch release=new CountDownLatch(1);
+            app.io.submit(()->release.await(30,TimeUnit.SECONDS));
+            try {
+                hearLocal(activity,speech.acceptReader(1,List.of(source.range(end-8,end-1).text),false,100));
+                hearLocal(activity,speech.acceptReader(1,List.of(source.range(end-8,end).text),true,700));
+                pump(900);
+                assertTrue(glide(activity).isShowingOpening());
+                host.pause().stop();
+                assertSpokenWordSaved(ayah);
+            } finally {
+                release.countDown();
+                app.io.submit(()->{}).get(10,TimeUnit.SECONDS);
+            }
+            assertSpokenWordSaved(ayah);
+        }
+    }
+
+    private void assertSpokenWordSaved(Ayah ayah) {
+        ReadingPosition saved=app.content.readingPosition(app.learning.get("reader_anchor",""));
+        assertNotNull(saved);
+        assertEquals(ayah.id,app.learning.get("position",""));
+        assertEquals(ayah.id,saved.anchorId);
+        SourceText source=new SourceText(ayah.arabic);
+        assertEquals("Bookmark retains the last accepted word",source.tokens.get(source.tokens.size()-1).start,saved.codePoint);
+    }
+
+    @Test public void pageEndYieldsToTouchAndSavesOnlyTheHeardSourceOnPause() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,8);
+            startMicrophone(activity);
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            Ayah ayah=app.content.ayah("Q:2:8");
+            touch(scroll,MotionEvent.ACTION_DOWN);
+            hearLocal(activity,new VoiceTranscript().acceptReader(1,List.of(ayah.arabic),true,200));
+            touch(scroll,MotionEvent.ACTION_UP);
+            pump(3200);
+            assertEquals(1,field(activity,"readerStart"));
+            assertEquals("",field(activity,"voiceCheckpointId"));
+            pump(1300);
+            assertEquals(9,field(activity,"readerStart"));
+            assertOpeningVisible(activity,verse(activity,"Q:2:9"));
+            app.io.submit(()->{}).get(10,TimeUnit.SECONDS);
+            host.pause().stop();
+            assertEquals(ayah.id,app.learning.get("position",""));
+            ReadingPosition saved=app.content.readingPosition(app.learning.get("reader_anchor",""));
+            assertEquals(ayah.id,saved.anchorId);
+            SourceText source=new SourceText(ayah.arabic);
+            assertEquals(source.tokens.get(source.tokens.size()-1).start,saved.codePoint);
+        }
+    }
+
     @Test @Config(qualifiers="w360dp-h640dp-mdpi")
     public void largeArabicFitsAboveNavigationAndMicWithoutFocusMode() throws Exception {
         Appearance style=Appearance.load(app);style.arabicSize=34;style.save(app);
@@ -181,6 +289,182 @@ public final class ReaderFollowTest {
             assertTrue("The full line is readable immediately",origin+layout.getLineBottom(line)<=bottom);
             assertTrue("No overshoot above the reader",origin+layout.getLineTop(line)>=windowY(scroll));
             assertEquals("A viewport adjustment cannot mark another verse",-1,field(next,"voiceStart"));
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void aVisibleWordReservesTheNextWrappedLineBeforeItIsSpoken() throws Exception {
+        Appearance style=Appearance.load(app);style.arabicSize=34;style.save(app);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            Layout lines=active.getLayout();
+            int line=lines.getLineCount()/2;
+            VoiceFollowGlide live=glide(activity);
+            live.followQuran(active,lines.getLineStart(line-1),false,40,1,next,next.ayah);
+            pump(900);
+            int bottom=windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom();
+            scroll.scrollBy(0,windowY(active)+active.getTotalPaddingTop()+lines.getLineBottom(line)-bottom);
+            int start=lines.getLineStart(line);
+            active.setVoiceRangeUtf16(start,lines.getLineVisibleEnd(line),0x40338866);
+            live.followQuran(active,start,false,44,4,next,next.ayah);
+            pump(30);
+            int origin=windowY(active)+active.getTotalPaddingTop();
+            assertTrue("Keep the marked line on screen",origin+lines.getLineTop(line)>=windowY(scroll));
+            assertTrue("Expose the entire next line before hearing another word",
+                    origin+lines.getLineBottom(line+1)<=bottom);
+            assertEquals(start,field(active,"voiceStart"));
+            assertEquals(-1,field(next,"voiceStart"));
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void continuousEndingSkipsTheLongTranslationBeforeAnyNextSpeech() throws Exception {
+        Appearance style=Appearance.load(app);style.arabicSize=34;style.save(app);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(450);
+            MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},2,282);pump(450);
+            startMicrophone(activity);
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            SourceText source=new SourceText(active.ayah.arabic);
+            int end=source.tokens.size();
+            VoiceTranscript speech=new VoiceTranscript();
+            hearLocal(activity,speech.acceptReader(1,List.of(source.range(end-9,end-1).text),false,100));
+            pump(800);
+            assertEquals(end-1,active.voiceWord);
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            int bottom=windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom();
+            assertTrue("Wait until the last word",windowY(next)>bottom);
+            String ending=source.range(end-9,end).text;
+            hearLocal(activity,speech.acceptReader(1,List.of(ending),false,900));
+            pump(75);
+            assertEquals(end,active.voiceWord);
+            assertEquals(active.ayah.id,field(activity,"voiceAnchorId"));
+            assertEquals(active.ayah.id,field(activity,"voiceCheckpointId"));
+            assertEquals(-1,field(next,"voiceStart"));
+            assertOpeningVisible(activity,next);
+            pump(1200);
+            assertOpeningVisible(activity,next);
+            VoiceDockLayoutTest.snapshot(activity,"live-handoff-2-283.png");
+            SourceText following=new SourceText(next.ayah.arabic);
+            hearLocal(activity,speech.acceptReader(1,List.of(ending+" "+following.range(0,4).text),false,2300));
+            pump(60);
+            assertEquals(next.ayah.id,field(activity,"voiceCheckpointId"));
+            assertEquals(4,next.voiceWord);
+            assertEquals(-1,field(active,"voiceStart"));
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void unchangedFinalConfirmsAnIsolatedEndingWithoutAnotherWord() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            VoiceTranscript speech=new VoiceTranscript();
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            SourceText source=new SourceText(active.ayah.arabic);
+            int n=source.tokens.size();
+            String tail=source.range(n-6,n).text;
+            hearLocal(activity,speech.acceptReader(1,List.of(tail),false,100));
+            pump(800);
+            assertEquals(n,active.voiceWord);
+            assertFalse("First fragment only locates the ending",glide(activity).isShowingOpening());
+            hearLocal(activity,speech.acceptReader(1,List.of(tail),true,900));
+            pump(90);
+            assertOpeningVisible(activity,next);
+            assertEquals(active.ayah.id,field(activity,"voiceAnchorId"));
+            assertEquals(-1,field(next,"voiceStart"));
+        }
+    }
+
+    @Test @Config(qualifiers="w360dp-h640dp-mdpi")
+    public void slowLookupKeepsTheEndingAheadOfTheNextShortPartial() throws Exception {
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            MainActivity activity=openFocusReader(host,2,282);
+            startMicrophone(activity);
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            SourceText source=new SourceText(active.ayah.arabic);
+            int n=source.tokens.size();
+            String tail=source.range(n-6,n).text;
+            String opening=new SourceText(next.ayah.arabic).range(0,1).text;
+            VoiceTranscript speech=new VoiceTranscript();
+            VoiceDispatchQueue queue=(VoiceDispatchQueue)field(activity,"voiceDispatchQueue");
+            PersistentVoiceController.Listener listener=(PersistentVoiceController.Listener)field(voice(activity),"listener");
+            CountDownLatch release=new CountDownLatch(1);
+            ((ExecutorService)field(activity,"voiceWorker")).submit(()->release.await(30,TimeUnit.SECONDS));
+            try {
+                listener.onTranscript(speech.acceptReader(1,List.of(tail),false,100));
+                pump(60);
+                assertTrue("The provisional lookup owns the worker",queue.isBusy());
+                listener.onTranscript(speech.acceptReader(1,List.of(tail),true,450));
+                listener.onTranscript(speech.acceptReader(2,List.of(opening),false,700));
+            } finally {
+                release.countDown();
+            }
+            for(int i=0;i<12&&(queue.hasPending()||queue.isBusy());i++){pump(15);worker(activity);}
+            pump(150);
+            assertFalse(queue.hasPending()||queue.isBusy());
+            assertTrue("A short new partial cannot erase the previous committed ending",glide(activity).isShowingOpening());
+            assertOpeningVisible(activity,next);
+            assertEquals(active.ayah.id,field(activity,"voiceAnchorId"));
+            assertEquals(-1,field(next,"voiceStart"));
+        }
+    }
+
+    private static void assertOpeningVisible(MainActivity activity,QuranText next) throws Exception {
+        ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+        int top=windowY(scroll)+scroll.getPaddingTop();
+        int bottom=Math.min(windowY((View)field(activity,"voiceDock")),
+                windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom());
+        int origin=windowY(next)+next.getTotalPaddingTop()-next.getScrollY();
+        assertTrue("First line remains below the header",origin>=top);
+        assertTrue("Real Arabic opening clears the mic, origin "+origin+", bottom "+bottom,
+                origin+next.getLayout().getLineBottom(Math.min(1,next.getLayout().getLineCount()-1))<=bottom);
+    }
+
+    @Test @Config(qualifiers="w320dp-h480dp-mdpi")
+    public void compactReaderKeepsTheOpeningAboveTheMicrophone() throws Exception {
+        verifyCompactOpening(34);
+    }
+
+    @Test @Config(qualifiers="w640dp-h360dp-land-mdpi")
+    public void landscapeReaderKeepsTheOpeningAboveTheMicrophone() throws Exception {
+        verifyCompactOpening(38);
+    }
+
+    @Test @Config(qualifiers="w568dp-h320dp-land-mdpi")
+    public void shortLandscapeReaderPreservesOneFullLine() throws Exception {
+        verifyCompactOpening(38);
+    }
+
+    private void verifyCompactOpening(int fontSize) throws Exception {
+        Appearance style=Appearance.load(app);style.arabicSize=fontSize;style.save(app);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(450);
+            MainActivity activity=host.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},2,282);pump(450);
+            startMicrophone(activity);
+            ScrollView scroll=(ScrollView)field(activity,"readerScroll");
+            QuranText active=verse(activity,"Q:2:282"),next=verse(activity,"Q:2:283");
+            SourceText source=new SourceText(active.ayah.arabic);
+            VoiceTranscript speech=new VoiceTranscript();
+            int end=source.tokens.size();
+            hearLocal(activity,speech.acceptReader(1,List.of(source.range(end-8,end-1).text),false,150));
+            pump(600);
+            hearLocal(activity,speech.acceptReader(1,List.of(source.range(end-8,end).text),true,750));
+            pump(150);
+            int top=windowY(scroll)+scroll.getPaddingTop();
+            int bottom=Math.min(windowY((View)field(activity,"voiceDock")),
+                    windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom());
+            int y=windowY(next)+next.getTotalPaddingTop();
+            int lineBottom=y+next.getLayout().getLineBottom(0);
+            VoiceDockLayoutTest.snapshot(activity,"compact-handoff-"+scroll.getWidth()+".png");
+            assertTrue("Opening "+y+".."+lineBottom+" must fit within "+top+".."+bottom,
+                    y>=top&&lineBottom<=bottom);
+            assertEquals(-1,field(next,"voiceStart"));
         }
     }
 
