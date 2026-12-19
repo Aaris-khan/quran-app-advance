@@ -1,0 +1,54 @@
+name: Verify the Android audio catalog inside the APK
+on:
+  push:
+    branches: [data/ayah-mirror-128-v1]
+    paths: [.github/workflows/ayah-packaging.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 608745f908488369c5d9610816a7d55d40285dad
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Assemble a clean debug APK for inspection only
+        run: |
+          test "$(git rev-parse HEAD)" = 608745f908488369c5d9610816a7d55d40285dad
+          python3 tools/check_offline_contract.py
+          ./gradlew --no-daemon --no-parallel --max-workers=1 --stacktrace :app:assembleDebug
+      - name: Compare the packaged indexes, all recorded audio URLs and file sizes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json,zipfile
+          lock=json.loads(Path("source-vault/quran-audio/ayah-source.json").read_text())
+          root=Path("app/src/main/assets")
+          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
+              assert not any(p.startswith('assets/') and p.endswith(('.zip','.aqp','.mp3','.m4a','.aac','.opus')) for p in apk.namelist())
+              def packaged(name):
+                  data=apk.read("assets/"+name)
+                  assert data==(root/name).read_bytes()
+                  return data
+              words=json.loads(packaged('quran-audio-word-catalog.json'))
+              assert len(words['packs'])==114
+              assert all(f["url"].startswith(lock["releaseBase"]) for f in words["packs"].values())
+              urdu=json.loads(packaged('urdu-audio.json'))
+              assert urdu['release'].startswith(lock["releaseBase"]) and len(urdu['surahs'])==114
+              for voice,meta in lock['editions'].items():
+                  index=packaged('ayah-audio/'+voice+'.idx')
+                  assert len(index)==6236*44 and hashlib.sha256(index).hexdigest()==meta['indexSha256']
+                  print(voice, "6236 packaged entries, verified")
+              for name in apk.namelist():
+                  if name.endswith('.dex'):
+                      dex=apk.read(name)
+                      assert b'cdn.islamic.network' not in dex and b'financial-record-diarybook-last' not in dex
+          print("Verified public catalog and indexes. No audio payloads or obsolete runtime hosts in debug APK.")
+          PY
