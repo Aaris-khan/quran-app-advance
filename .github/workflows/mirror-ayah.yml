@@ -1,0 +1,49 @@
+name: Mirror verified ayah recordings
+on:
+  push:
+    branches: [data/ayah-mirror-128-v1]
+    paths: [tools/ayah_audio/mirror.py]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: quran-ayah-128-v1
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [ar.alafasy, ar.husary, ar.minshawi]
+    env:
+      EDITION: ${{ matrix.edition }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/ayah_audio
+            app/src/main/java/com/aaris/quran
+            core/src/main/java/com/aaris/quran/core
+      - name: Install MP3 decoder
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Fetch and check all 6236 original MP3 files
+        run: python3 -u tools/ayah_audio/mirror.py build "$EDITION" "$RUNNER_TEMP/ayah"
+      - name: Save the exact byte ranges and hashes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ayah-index-${{ matrix.edition }}
+          path: |
+            ${{ runner.temp }}/ayah/*.idx
+            ${{ runner.temp }}/ayah/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify the uploaded assets before publishing the data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u tools/ayah_audio/mirror.py publish "$EDITION" "$RUNNER_TEMP/ayah"
