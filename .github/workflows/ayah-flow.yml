@@ -1,0 +1,29 @@
+name: Verify first Play after a recitation download
+on:
+  push:
+    branches: [data/ayah-mirror-128-v1]
+    paths: [.github/workflows/ayah-flow.yml]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run Android recitation, download, UI, and speech regressions
+        run: |
+          test "$(git rev-parse HEAD)" = e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
+          python3 tools/check_offline_contract.py
+          python3 tools/live_preview.py --state-dir "$RUNNER_TEMP/recitation" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
+            --check-downloads --check-audio
+      - if: failure()
+        run: find "$RUNNER_TEMP/recitation" -name '*.log' -exec tail -60 {} \;
