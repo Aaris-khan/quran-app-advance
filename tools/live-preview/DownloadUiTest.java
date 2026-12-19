@@ -574,6 +574,30 @@ public final class DownloadUiTest {
         second.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();pump(10);assertNull(app.peekRestoreImportResult());
     }
 
+    @Test public void downloadingTheSelectedSurahLetsTheFirstPlayStartWithoutAnotherPicker()throws Exception{
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",false)
+                .putString("reciter","ar.alafasy").putString("listeningMode","ARABIC").commit();
+        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,7);
+        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),
+                url->DownloadLifecycleTest.ayahResponse(bytes,new ByteArrayInputStream(bytes)));
+        MainActivity activity=activity();
+        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));
+        await(()->((View)field(activity,"recitationCurrentDownloadButton")).isEnabled(),10);
+        assertTrue(((View)field(activity,"recitationCurrentDownloadButton")).performClick());
+        await(()->!app.recitationDownloads.busy,15);
+        assertTrue(app.recitationDownloads.ready("ar.alafasy",1,7));
+        assertNull("Saving must not start playback",Shadows.shadowOf(app).getNextStartedService());
+        ((Dialog)field(activity,"recitationControlsDialog")).dismiss();pumpFrames(100);
+        host.recreate();pumpFrames(200);
+        View play=(View)((Map<?,?>)field(host.get(),"readerPlayButtons")).get("Q:1:2");
+        assertTrue(play.performClick());pumpFrames(45);
+        assertNull(field(host.get(),"recitationControlsDialog"));
+        Intent request=Shadows.shadowOf(app).getNextStartedService();
+        assertNotNull(request);assertEquals(RecitationService.PLAY,request.getAction());
+        assertEquals(1,request.getIntExtra("surah",0));assertEquals(2,request.getIntExtra("ayah",0));
+    }
+
     @Test public void firstPlayWithWordsInstalledStillOffersTheReciterPicker()throws Exception{
         enableRealFrames();
         app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",false).commit();
