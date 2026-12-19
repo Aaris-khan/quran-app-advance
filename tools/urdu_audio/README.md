@@ -80,12 +80,17 @@ from the Arabic. The audio follows the Arabic words for “or a little less”
 in 73:3 and “or a little more” in 73:4. The reader labels the audible
 wording separately on these two cards and preserves the archived edition.
 
-The original recording ends abruptly at 45:37. The last byte is already
-included. Also listen to the short endings of 51:60, 77:50 and 79:46.
-The same endings are audible in the source M4As. Extending the timestamps
-cannot recover additional speech. Recheck if full masters become available.
-At 74:37 the second “chaahe” sounds truncated in the continuous source
-before “har shakhs” as well. The cut stays in the gap between them.
+## Juz 21–30 follow-up
+
+The [listening report](../../docs/JUZ_21_30_AUDIO_REVIEW.md) details two additional
+AAC lead-ins and the five Urdu ending repairs. Keep the original track offsets in
+`surahs`. The `ENDINGS` entries in `catalog.py` use zero-based AAC frames relative to
+the original verse, with an exclusive donor end. Rebuild the catalog after any
+timing change and listen to each splice again. The generated `endings` entries
+hold the replacement cue suffixes, source ranges and verified playback hashes.
+Use `-Daaris.endingOutput=/absolute/existing/directory` with the real-file tests
+to export the five Java playback files for independent decoding outside Git.
+
 The reciter of the translation says “Ameen” after 1:7. It remains part of the recording.
 The reader identifies Jalandhari as a written reference. Spoken wording varies.
 

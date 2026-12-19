@@ -387,7 +387,7 @@ public final class AudioLifecycleTest {
         UrduAudio library=new UrduAudio(context.getAssets(),context.getFilesDir());
         int count=0;
         for(int s=1;s<=114;s++){
-            UrduAudio.Track track=library.track(s);
+            UrduAudio.Track track=library.track(s).playback();
             assertTrue(track.url.endsWith("/"+s+".m4a"));
             int[] cues=(int[])field(track,"ms");
             assertEquals(s==1||s==9,track.start(1)==0);
@@ -771,6 +771,130 @@ public final class AudioLifecycleTest {
         checkReviewedClips(app,dir,fixtures);
     }
 
+    @Test public void reviewedUrduEndingsPreserveEveryOtherAyah()throws Exception{
+        UrduAudio library=new UrduAudio(context.getAssets(),context.getFilesDir());
+        for(int[] cue:new int[][]{{45,37},{51,60},{74,37},{77,50},{79,46}}){
+            UrduAudio.Track source=library.track(cue[0]),fixed=source.playback();
+            assertNotEquals(source.file,fixed.file);
+            int verse=cue[1];
+            for(int a=1;a<=source.count;a++){
+                if(a<=verse)assertEquals(source.start(a),fixed.start(a));
+                if(a!=verse)assertEquals(source.length(a,false),fixed.length(a,false));
+            }
+        }
+        UrduAudio.Track fixed=library.track(74).playback();
+        assertEquals(2539567L,fixed.start(38));
+        int[] cues=(int[])field(fixed,"ms");
+        assertEquals(155759,cues[37]);
+        assertEquals(37,fixed.ayahAt(37,155758-cues[36]));
+        assertEquals(38,fixed.ayahAt(37,155759-cues[36]));
+    }
+
+    @Test public void realUrduEndingsUseOnlyVerifiedLocalAudioOrExactSmallRanges()throws Exception{
+        String dir=System.getProperty("aaris.joinFixtures21to30","");
+        org.junit.Assume.assumeTrue("Supply the Juz 21–30 fixtures",!dir.isEmpty());
+        File root=new File(context.getFilesDir(),"recitations-v2-coordinate");
+        UrduAudio library=new UrduAudio(context.getAssets(),root);
+        List<String> requests=new ArrayList<>();
+        AtomicBoolean corrupt=new AtomicBoolean(true);
+        RecitationDownloads.ConnectionFactory factory=url->{
+            String name=new File(url.getPath()).getName();
+            byte[] source=Files.readAllBytes(Path.of(dir,name));
+            int start=name.equals("45.m4a")?813426:727009;
+            int end=name.equals("45.m4a")?823885:733815;
+            return new java.net.HttpURLConnection(url){
+                public void disconnect(){}
+                public boolean usingProxy(){return false;}
+                public void connect(){}
+                public int getResponseCode(){
+                    requests.add(name);
+                    assertEquals("bytes="+start+"-"+end,getRequestProperty("Range"));
+                    return 206;
+                }
+                public String getHeaderField(String key){return "bytes "+start+"-"+end+"/"+source.length;}
+                public long getContentLengthLong(){return end-start+1;}
+                public java.io.InputStream getInputStream(){
+                    if(corrupt.get())source[start]^=1;
+                    return new java.io.ByteArrayInputStream(source,start,end-start+1);
+                }
+            };
+        };
+        RecitationDownloads downloads=new RecitationDownloads(context,factory);
+        for(int s:new int[]{77,79,45,51,74}){
+            UrduAudio.Track original=library.track(s);
+            Files.createDirectories(original.file.getParentFile().toPath());
+            library.install(s,original,new File(dir,s+".m4a"));
+            assertFalse(downloads.ready("ur.translation",s,original.count));
+            if(s==77){
+                assertEquals(original.file,downloads.obtainUrdu(s).file);
+                assertFalse(original.playback().file.exists());
+                assertFalse(downloads.ready("ur.translation",s,original.count));
+                corrupt.set(false);
+                requests.clear();
+            }
+            RecitationDownloads worker=new RecitationDownloads(context,factory);
+            UrduAudio.Track result=worker.obtainUrdu(s);
+            assertEquals(original.playback().file,result.file);
+            assertTrue(result.valid());
+            assertTrue(original.valid());
+            assertTrue(worker.ready("ur.translation",s,original.count));
+            assertEquals(result.file,worker.obtainUrdu(s).file);
+            String output=System.getProperty("aaris.endingOutput","");
+            if(!output.isEmpty())Files.copy(result.file.toPath(),Path.of(output,s+".aac"),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        assertEquals(Arrays.asList("45.m4a","89.m4a"),requests);
+        // With the donors cached, both targets can be rebuilt entirely offline.
+        library.install(89,library.track(89),new File(dir,"89.m4a"));
+        RecitationDownloads offline=new RecitationDownloads(context,url->{throw new AssertionError("Unexpected fetch "+url);});
+        for(int s:new int[]{77,79}){
+            UrduAudio.Track corrected=library.track(s).playback();
+            Files.delete(corrected.file.toPath());
+            assertEquals(corrected.file,offline.obtainUrdu(s).file);
+            assertTrue(corrected.valid());
+        }
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void repairedUrduTracksPlayThroughTheServiceOffline()throws Exception{
+        String dir=System.getProperty("aaris.joinFixtures21to30","");
+        org.junit.Assume.assumeTrue("Supply the Juz 21–30 fixtures",!dir.isEmpty());
+        QuranApp app=readyApplication();
+        app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
+        UrduAudio library=new UrduAudio(app.getAssets(),new File(app.getFilesDir(),"recitations-v2-coordinate"));
+        app.getSharedPreferences("recitation",0).edit().putString("listeningMode","TRANSLATION")
+                .putInt("repeat",1).putBoolean("continuous",true).commit();
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            for(int s:new int[]{89,45,51,74,77,79}){
+                UrduAudio.Track original=library.track(s);
+                Files.createDirectories(original.file.getParentFile().toPath());
+                library.install(s,original,new File(dir,s+".m4a"));
+                if(s==89)continue;
+                int verse=s==74?37:original.count;
+                UrduAudio.Track expected=original.playback();
+                service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                        .putExtra("surah",s).putExtra("ayah",verse),0,s);
+                MediaPlayer player=awaitPrepared(service,app);
+                InspectMediaPlayer source=(InspectMediaPlayer)Shadows.shadowOf(player);
+                assertTrue(app.recitationTranslation);
+                assertEquals(verse,app.recitationAyah);
+                assertEquals(expected.start(verse),source.sourceStart);
+                assertEquals(expected.length(verse,true),source.sourceLength);
+                if(s==74){
+                    int duration=155759-((int[])field(expected,"ms"))[36];
+                    source.setCurrentPosition(duration-300);
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(110));
+                    assertEquals(37,app.recitationAyah);
+                    source.setCurrentPosition(duration+20);
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(110));
+                    assertEquals(38,app.recitationAyah);
+                    assertSame(player,field(service,"player"));
+                }
+            }
+        }finally{host.destroy();}
+    }
+
     @Test public void juz21To30UrduOnsetsHaveAacLeadIn()throws Exception{
         UrduAudio library=new UrduAudio(context.getAssets(),context.getFilesDir());
         for(int[] cue:new int[][]{{38,35,301256,4911527},{44,46,231131,3767918}}){
@@ -795,11 +919,12 @@ public final class AudioLifecycleTest {
         ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
         try{
             RecitationService service=host.get();
-            for(int[] cue:new int[][]{{38,35,4005},{44,46,4460}}){
+            for(int[] cue:new int[][]{{38,35,4005},{44,46,4460},{74,38,5533}}){
                 int surah=cue[0],next=cue[1];
                 UrduAudio.Track track=library.track(surah);
                 Files.createDirectories(track.file.getParentFile().toPath());
                 library.install(surah,track,new File(dir,surah+".m4a"));
+                track=track.playback();
                 File folder=new File(root,"ar.alafasy/"+surah);
                 Files.createDirectories(folder.toPath());
                 for(int v=next-1;v<=next;v++){

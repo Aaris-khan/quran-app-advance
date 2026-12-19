@@ -33,12 +33,32 @@ Verified all 86 source hashes and the app's Java AAC rewrap. The 10 ms energy tr
 | 38:35 | 301279 | 301256 | 4911527 | Keep the initial “aur” in “aur dua ki” after “ruju ki”. |
 | 44:46 | 231155 | 231131 | 3767918 | Keep “jis tarah” together after “khaulega”. |
 
-Each cut moves one quiet AAC frame into the next range to prime the decoder. The app shares the boundary between both verses. The remaining timing and audio hashes are unchanged.
+Each cut moves one quiet AAC frame into the next range to prime the decoder. The app shares the boundary between both verses. These two changes keep their original audio hashes.
 
-**Source limitations.** The last syllables at 45:37, 51:60, 77:50 and 79:46 sound short or incomplete in the original files. Each range already ends at the last available byte. The second “chaahe” in 74:37 also cuts short in the continuous recording before 74:38. A longer source is needed to restore missing speech. The narration sometimes paraphrases the written Urdu. Automated comparison and targeted listening cannot certify every word or Android device playback.
+### Five repaired Urdu endings
+
+The original files end during speech at four Surah endings. The second “chaahe” at 74:37 also cuts short in the continuous recording. A longer interval alone cannot restore those words. After checking the wording against the Jalandhari reference and listening to the source and alternate occurrences, we used complete AAC frames from the same recording series. These are editorial reconstructions. There is no synthesized speech, re-encoding or change to the written Quran or Urdu text. The original masters with complete endings were unavailable.
+
+| Ayah | Spoken ending | Source of replacement | Original end (ms) | Edited end (ms) |
+| --- | --- | --- | ---: | ---: |
+| 45:37 | دانا ہے | 45:2 | 386148 | 386543 |
+| 51:60 | ہے | 51:55 | 303322 | 303624 |
+| 74:37 | چاہے | First occurrence in 74:37 | 155272 | 155759 |
+| 77:50 | لائیں گے | 45:6 | 176913 | 177284 |
+| 79:46 | تھے | 89:11 | 176448 | 176774 |
+
+At 74:38 the next verse now starts at byte 2,539,567. Its first word “har” stays with “shakhs”. All later cues move by 21 AAC frames and are independently rounded to the nearest millisecond. Frames outside the five replaced endings remain byte-identical.
+
+The app verifies a separate playback copy and retains the original download. The five copies take 20,513,299 bytes combined. For 77:50 and 79:46 a missing donor requires an HTTPS range of 10,460 or 6,807 bytes respectively on a Play or Download action. Both ranges returned HTTP 206 and matched the corresponding bytes in the verified source files. A mismatched digest cannot install a repair. If an ending is unavailable during playback, the original remains playable with its original cues, including the short ending. Explicit downloads require the repair to succeed. Once installed the corrected tracks work offline.
+
+### Verification after repair
+
+The Android simulator ran the playback service with genuine recordings. In continuous Urdu, 74:37 stayed highlighted during the added word and the player advanced to 74:38 without restarting. Mixed mode used the new adjacent descriptor ranges. The tests also covered cached originals, missing donors, a deliberately corrupted range, repeat playback and rebuilding from cached donors with network access disabled.
+
+All 249 ayahs in the five exported Java playback files were independently decoded. The largest timing difference was 0.966 ms. The 244 unedited ranges matched their original bytes. All five endings were heard again from the app-generated audio, including the continuous passage 74:36–38. The series sometimes paraphrases the reference text. The audit combined automated coverage and targeted listening. It does not certify every word or physical phone playback.
 
 ## Repeating the playback tests
 
-Pass `-Daaris.joinFixtures21to30=/absolute/fixture/directory` to the JVM running `tools/live_preview.py --check-audio` via `JAVA_TOOL_OPTIONS`. Stage the 83 original MP3s named in `AudioLifecycleTest.juz21To30JoinsOnlyApplyToReviewedRecordings` as `husary-<global>.mp3` or `minshawi-<global>.mp3`. Include the original Urdu release files `38.m4a` and `44.m4a` and Alafasy MP3s named `alafasy-4004.mp3`, `alafasy-4005.mp3`, `alafasy-4459.mp3` and `alafasy-4460.mp3`. Keep all fixtures outside Git.
+Pass `-Daaris.joinFixtures21to30=/absolute/fixture/directory` to the JVM running `tools/live_preview.py --check-audio` via `JAVA_TOOL_OPTIONS`. Stage the 83 original MP3s named in `AudioLifecycleTest.juz21To30JoinsOnlyApplyToReviewedRecordings` as `husary-<global>.mp3` or `minshawi-<global>.mp3`. Include the original Urdu release files `38.m4a`, `44.m4a`, `45.m4a`, `51.m4a`, `74.m4a`, `77.m4a`, `79.m4a` and `89.m4a` and Alafasy MP3s named `alafasy-4004.mp3`, `alafasy-4005.mp3`, `alafasy-4459.mp3`, `alafasy-4460.mp3`, `alafasy-5532.mp3` and `alafasy-5533.mp3`. Keep all fixtures outside Git.
 
-The simulator checks output hashes on direct taps in reverse order, then exercises Arabic → Urdu → next Arabic → next Urdu at both changed Urdu boundaries. The continuous Urdu test checks cue transitions at every indexed millisecond boundary. Use a physical device to confirm hardware decoding and audio routes.
+The simulator checks output hashes on direct taps in reverse order, then exercises Arabic → Urdu → next Arabic → next Urdu at 38:34–35, 44:45–46 and 74:37–38. The continuous Urdu test checks cue transitions at every indexed millisecond boundary. Use a physical device to confirm hardware decoding and audio routes.

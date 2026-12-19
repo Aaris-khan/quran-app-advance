@@ -48,7 +48,11 @@ The uploader lists CC0. Recording rights and narrator attribution have not been 
 verified. The app labels the recording as Urdu translation. The Jalandhari Urdu text is the
 alignment reference. Some spoken wording differs, including substitutions for the word for God.
 
-The app obtains one file per Surah only following a Play or Download action.
+The app obtains each Surah following a Play or Download action.
+Five cut-off Urdu endings use words from the same recording series.
+The [listening report](../../docs/JUZ_21_30_AUDIO_REVIEW.md) lists the source verses.
+If needed, 77 and 79 also fetch a short byte range from 45 and 89 respectively.
+The five additional playback copies use about 20.5 MB together.
 Urdu uses approximately 1.05 GB for the complete set. Allow additional working space
 for the current download, up to about 85 MB. The three Arabic voices share this cache.
 Both mode downloads the missing recordings for the selected reciter and the shared Urdu track.

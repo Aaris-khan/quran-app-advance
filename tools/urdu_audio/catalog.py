@@ -69,6 +69,57 @@ def compile_track(s, source, aac, offsets, review, verses, fixes, samples=None):
             'bytes':aac.stat().st_size,'sha256':sha256(aac),'ms':ms,'offset':positions},warnings
 
 
+# Target ayah and first discarded frame, donor Surah and ayah, [start, end).
+# Frame numbers are relative to the start of the original verse.
+ENDINGS = {
+    45: (37, 226, 45, 2, 187, 226),   # daana hai
+    51: (60, 238, 51, 55, 141, 157),  # hai
+    74: (37, 195, 74, 37, 130, 159),  # chaahe
+    77: (50, 119, 45, 6, 377, 405),   # laayenge
+    79: (46, 304, 89, 11, 92, 109),   # the
+}
+
+
+def compile_endings(tracks, source, work):
+    """Keep the release and original cache unchanged. Pin a second playback file."""
+    repairs = {}
+    for s, (verse, keep, donor, donor_verse, first, last) in ENDINGS.items():
+        target = tracks[str(s)]
+        other = tracks[str(donor)]
+        audio = (work / f'{s}.aac').read_bytes()
+        donor_audio = (work / f'{donor}.aac').read_bytes()
+        dest = frame_index(audio)
+        src = frame_index(donor_audio)
+        cut = dest[dest.index(target['offset'][verse-1]) + keep]
+        stop = target['offset'][verse]
+        base = src.index(other['offset'][donor_verse-1])
+        left, right = src[base+first], src[base+last]
+        if not cut < stop or right > other['offset'][donor_verse]:
+            raise ValueError(f'Ending outside reviewed verse at {s}:{verse}')
+        if donor == s and right > cut:
+            raise ValueError('Local donor must precede the cut')
+        clip = donor_audio[left:right]
+        repaired = audio[:cut] + clip + audio[stop:]
+        frames = frame_index(repaired)
+        delta = len(repaired) - len(audio)
+        offsets = [x if i < verse else x + delta for i,x in enumerate(target['offset'])]
+        ms = [round(frames.index(x)*1024/44.1) for x in offsets]
+        patch = dict(verse=verse, cut=cut, donor=donor, start=left, end=right,
+                     sha256=hashlib.sha256(repaired).hexdigest(), bytes=len(repaired),
+                     offset=offsets[verse:], ms=ms[verse:])
+        if s != donor:
+            # Only a contiguous small range of the original M4A is needed on a cold cache.
+            packets = [donor_audio[src[j]+7:src[j+1]] for j in range(base+first,base+last)]
+            payload = b''.join(packets)
+            original = (source / f'{donor}.m4a').read_bytes()
+            pos = original.find(payload)
+            if pos < 0 or original.count(payload) != 1:
+                raise ValueError('Donor must be a unique contiguous range of M4A payloads')
+            patch.update(position=pos, sizes=list(map(len, packets)))
+        repairs[str(s)] = patch
+    return repairs
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--source',type=Path,required=True)
@@ -94,6 +145,7 @@ def main():
         track,flags=compile_track(s,source,aac,offsets,review,verses[s],fixes,a.samples)
         asset['surahs'][str(s)]=track
         warnings+=flags
+    asset['endings']=compile_endings(asset['surahs'],a.source,a.work)
     (a.work/'review-flags.json').write_text(json.dumps(warnings,indent=2))
     print('114 tracks, 6236 ayahs,',len(warnings),'automated review flags')
     a.output.write_text(json.dumps(asset,separators=(',',':'))+'\n')

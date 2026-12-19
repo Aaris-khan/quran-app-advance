@@ -74,6 +74,36 @@ def check_urdu_catalog():
             if (len(cuts)!=n+1 or cuts[0]<0 or (cuts[0]==0)!=(s in ("1","9"))
                     or any(a>=b for a,b in zip(cuts,cuts[1:]))):
                 fail("invalid Urdu ayah boundaries in Surah "+s)
+    # Repaired playback can shift later cues, but cannot change any other verse's audio.
+    expected={"45":(37,45),"51":(60,51),"74":(37,74),"77":(50,45),"79":(46,89)}
+    endings=catalog.get("endings",{})
+    if set(endings)!=set(expected):fail("missing or unreviewed Urdu ending")
+    for s,(verse,donor) in expected.items():
+        edit=endings[s]
+        original=tracks[s]
+        other=tracks[str(donor)]
+        start,end,cut=edit["start"],edit["end"],edit["cut"]
+        offsets=original["offset"]
+        delta=cut+end-start-offsets[verse]
+        if ((edit["verse"],edit["donor"])!=(verse,donor)
+                or not offsets[verse-1]<cut<offsets[verse]
+                or not 0<=start<end<=other["bytes"] or end-start>65536
+                or (s==str(donor) and end>cut)
+                or edit["sha256"]==original["sha256"] or not re.fullmatch("[a-f0-9]{64}",edit["sha256"])
+                or edit["bytes"]!=original["bytes"]+delta
+                or edit["offset"]!=[x+delta for x in offsets[verse:]]):
+            fail("invalid Urdu ending in Surah "+s)
+        ms=edit["ms"]
+        before=original["ms"][verse:]
+        if (len(ms)!=len(before) or ms[0]<=original["ms"][verse-1]
+                or any(abs((t-u)-(ms[0]-before[0]))>1 for t,u in zip(ms,before))):
+            fail("invalid Urdu ending times in Surah "+s)
+        if s!=str(donor):
+            sizes=edit["sizes"]
+            if (not sizes or any(x<1 or x>8184 for x in sizes)
+                    or sum(sizes)+7*len(sizes)!=end-start
+                    or not 0<=edit["position"]<=other["sourceBytes"]-sum(sizes)):
+                fail("invalid Urdu source interval in Surah "+s)
     # A review entry identifies one shared boundary. A catalog rebuilt without
     # the overrides would still be contiguous, but could split a spoken phrase.
     reviewed=json.loads((ROOT/"tools/urdu_audio/review.json").read_text())
