@@ -333,9 +333,10 @@ In bilingual mode each Arabic ayah is followed by its Urdu translation before th
 next ayah starts. One outline stays around the active card. The highlight moves
 from the Arabic to your selected translation without changing the text or scrolling
 again. The Urdu recording can differ in wording from the translation you read.
-Switching modes keeps the current ayah. Play saves missing audio
-for offline listening. The [Urdu collection](source-vault/quran-audio/RECITATION.md)
-covers all 114 Surahs and shares one download per Surah across reciters.
+Switching modes keeps the current ayah. All recorded audio comes from
+[this repository’s GitHub releases](source-vault/quran-audio/RECITATION.md).
+Play fetches a missing Arabic ayah by byte range and saves it for offline listening.
+All three reciters share the same 114 Urdu Surah downloads.
 The separate pronunciation download lets you tap a word to hear just that word, including
 on recall cards. Installing it never changes Play. Core builds never fetch audio.
 Earlier native/offline verification is recorded in [the fix report](docs/SEARCH_READING_FIXES_2026_09.md) and the

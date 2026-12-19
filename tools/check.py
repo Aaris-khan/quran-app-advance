@@ -177,7 +177,7 @@ def main():
     for surah in range(1,115):
         key=f'{surah:03d}'; meta=audio_catalog['packs'][key]
         assert len(meta['sha256']) == 64 and int(meta['bytes']) > 64 and int(meta['words']) > 0
-        assert meta['url'].startswith('https://github.com/Aaris-khan/financial-record-diarybook-last/releases/download/quran-word-audio-public-v1-9796e08/')
+        assert meta['url'].startswith('https://github.com/sundamunda299-rok/quran-app-advance/releases/download/quran-word-audio-muallim-v1-9796e08/')
         assert meta['url'].endswith('/'+key+'.aqp')
 
     # Hadith is a separate optional immutable Arabic-only pack. A build must contain both files or neither.
@@ -313,7 +313,7 @@ def main():
     offline_contract_text = (ROOT / 'tools/check_offline_contract.py').read_text(encoding='utf-8')
     assert 'private static final String REPO=' not in quran_audio_downloads_text and 'private static final String REVISION=' not in quran_audio_downloads_text, 'Do not keep dead download-source constants outside the verified audio catalog'
     assert 'runtime pack host repository changed' not in offline_contract_text, 'Offline contract must not bind runtime downloads to a dead Java constant'
-    assert 'release_base.startswith("https://github.com/Aaris-khan/financial-record-diarybook-last/releases/download/quran-word-audio-public-v1-9796e08")' in offline_contract_text, 'Offline contract must bind runtime word-audio packs to the public distribution release through the catalog'
+    assert 'release_base!=RELEASE_BASE+"quran-word-audio-muallim-v1-9796e08"' in offline_contract_text, 'Offline contract must bind runtime word-audio packs to the public distribution release through the catalog'
     assert 'if(Build.VERSION.SDK_INT>=21)spinner.setIndeterminateTintList' not in main_activity_text, 'minSdk 26 must not retain obsolete API-21 spinner compatibility branches'
     word_audio_player_text = (ROOT / 'app/src/main/java/com/aaris/quran/WordAudioPlayer.java').read_text(encoding='utf-8')
     recitation_downloads_text = (ROOT / 'app/src/main/java/com/aaris/quran/RecitationDownloads.java').read_text(encoding='utf-8')
@@ -338,8 +338,9 @@ def main():
     assert 'legacyRoot=new File(c.getFilesDir(),"recitations-v1")' in recitation_downloads_text and 'void cleanupLegacyCache()' in recitation_downloads_text, 'Wrong-coordinate legacy recitation bytes must have an explicit cleanup path'
     assert 'connection.setInstanceFollowRedirects(true)' in recitation_downloads_text and 'connection.setInstanceFollowRedirects(false)' not in recitation_downloads_text, 'Whole-ayah recitation downloads must tolerate normal HTTPS CDN redirects'
     assert 'connection.getURL().getProtocol()' in recitation_downloads_text and 'redirected away from HTTPS' in recitation_downloads_text, 'Recitation redirect handling must reject transport downgrade'
-    assert 'connection.setRequestProperty("Range","bytes="+existing+"-")' in recitation_downloads_text and 'connection.setRequestProperty("If-Range",state.validator)' in recitation_downloads_text, 'Interrupted whole-ayah downloads must resume only against the validator-bound remote representation'
-    assert 'connection.getHeaderField("Content-Range")' in recitation_downloads_text and 'AudioHttpRange.Range range=response==206?AudioHttpRange.parse(connection.getHeaderField("Content-Range"),existing,expected,declared)' in recitation_downloads_text and 'long responseLength=range==null?declared:range.length;' in recitation_downloads_text, 'Resumed whole-ayah bytes must validate the returned range and enforce its interval length before appending'
+    assert 'connection.setRequestProperty("Range",clip.range(existing))' in recitation_downloads_text and 'connection.setRequestProperty("If-Range",state.validator)' in recitation_downloads_text, 'Interrupted whole-ayah downloads must resume only against the validator-bound remote representation'
+    assert 'connection.getHeaderField("Content-Range")' in recitation_downloads_text and 'AudioHttpRange.Range range=response==206?AudioHttpRange.parse(connection.getHeaderField("Content-Range"),start,objectBytes,declared)' in recitation_downloads_text and 'long responseLength=range==null?declared:range.length;' in recitation_downloads_text, 'Resumed whole-ayah bytes must validate the returned range and enforce its interval length before appending'
+    assert 'range.end>=clip.offset+clip.length' in recitation_downloads_text and 'clip.sha256.equals(sha)' in recitation_downloads_text, 'Only the catalogued MP3 bytes can become a saved ayah'
     assert 'ResumeState readResumeState' in recitation_downloads_text and 'writeResumeState(resume,stableValidator,total)' in recitation_downloads_text, 'Whole-ayah resume metadata must survive cancellation so the current ayah can continue instead of restarting'
     assert 'Incomplete audio; retry will resume' in recitation_downloads_text and 'finally{' in recitation_downloads_text, 'Interrupted whole-ayah transfers must preserve valid partial bytes for retry'
     assert 'clearPartial(temporary,resume)' in recitation_downloads_text, 'Invalid or unbound whole-ayah partials must be discarded before reuse'

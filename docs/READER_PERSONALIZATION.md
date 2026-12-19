@@ -114,10 +114,9 @@ with sample playback and a remembered choice. Network-required voices are exclud
 using Android's Voice metadata. A missing saved voice produces a message instead
 of silently choosing another. These are device voices, not scholar recordings.
 
-Whole-ayah playback, repeat/continue, downloads and word audio are otherwise
-unchanged. Background downloads, byte-range resume, sleep timers and expanded
-audio storage controls remain separate work, as does any rights-cleared recitation
-mirror. See source-vault/quran-audio/RECITATION.md.
+Whole-ayah playback, repeat and continuous listening use the selected reciter.
+The [audio releases](../source-vault/quran-audio/RECITATION.md) support byte-range
+downloads and resume. Keep the app open for bulk downloads.
 
 ## Validation status
 

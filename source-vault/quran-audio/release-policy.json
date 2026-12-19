@@ -4,7 +4,7 @@
   "current_delivery": "ISOLATED_WORD_SURAH_CONTAINER_V1",
   "base_apk_audio_bytes": false,
   "catalog_asset": "app/src/main/assets/quran-audio-word-catalog.json",
-  "pack_release_tag": "quran-word-audio-public-v1-9796e08",
+  "pack_release_tag": "quran-word-audio-muallim-v1-9796e08",
   "source_revision": "9796e08caae700f44266255da320adf6e5ab4114",
-  "note": "Legacy repository-bundled Quran audio is retired. Users explicitly download hash-pinned Surah containers from the public distribution release while source code may remain private."
+  "note": "Legacy repository-bundled Quran audio is retired. Users explicitly download hash-pinned Surah containers from this repository’s GitHub release."
 }
