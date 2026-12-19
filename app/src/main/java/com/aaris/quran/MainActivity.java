@@ -1988,9 +1988,17 @@ public final class MainActivity extends Activity {
         // visible, but its transport belongs to the banner, not this Play button.
         if(followPlayback&&app!=null&&app.recitationActive&&app.recitationSurah==readerSurah&&app.recitationAyah>=readerStart&&app.recitationAyah<=last){
             QuranText current=readerVerses.get("Q:"+readerSurah+":"+app.recitationAyah);
-            if(current!=null)return current.ayah;
+            // Keep Pause reachable throughout playback. Once paused, scrolling the
+            // entire card away makes reader Play local; the banner can still resume it.
+            if(current!=null&&(!app.recitationPaused||readerScroll==restoringReader||!current.isLaidOut()
+                    ||isReaderCardVisible(current)))return current.ayah;
         }
         return visibleReaderAyah();
+    }
+    private boolean isReaderCardVisible(QuranText verse){
+        View card=(View)verse.getParent();
+        int top=readerScroll.getScrollY(),bottom=top+readerScroll.getHeight()-readerScroll.getPaddingBottom();
+        return card.getBottom()>top&&card.getTop()<bottom;
     }
     // Voice begins at the selected or first readable Arabic line, even if the
     // saved bookmark or a paused playback session still points elsewhere.
@@ -2866,6 +2874,9 @@ public final class MainActivity extends Activity {
         peek.announceForAccessibility(word.gloss(language));
     }
     private void playWordAudio(ContentStore.Word word,boolean explicit){
+        // Looking up a meaning must not start a second voice while a recitation
+        // is playing or preparing. Explicit Replay still takes audio ownership.
+        if(!explicit&&app.recitationActive&&!app.recitationPaused)return;
         if(voiceEnabled()){
             if(!explicit)return;
             stopVoice(false);

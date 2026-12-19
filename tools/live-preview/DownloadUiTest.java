@@ -657,6 +657,48 @@ public final class DownloadUiTest {
         assertEquals(112,request.getIntExtra("surah",0));assertEquals(1,request.getIntExtra("ayah",0));
     }
 
+    @Test public void scrollingPastPausedAudioRetargetsReaderPlayButKeepsTheBanner()throws Exception{
+        enableRealFrames();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).commit();
+        MainActivity activity=activity();
+        app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=2;app.recitationAyah=255;
+        invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pumpFrames(450);
+        View play=(View)field(activity,"readerListenButton");
+        assertEquals("Resume ayah 255",play.getContentDescription());
+        View scroll=(View)field(activity,"readerScroll");
+        scroll.scrollTo(0,0);pumpFrames(200);
+        assertEquals("Listen from ayah 249",play.getContentDescription());
+        View banner=(View)field(activity,"recitationBannerToggle");
+        assertTrue(banner.performClick());
+        Intent resume=Shadows.shadowOf(app).getNextStartedService();
+        assertEquals(RecitationService.PAUSE,resume.getAction());
+        assertEquals(255,resume.getIntExtra("ayah",0));
+        assertTrue(play.performClick());
+        Intent request=Shadows.shadowOf(app).getNextStartedService();
+        assertEquals(RecitationService.PLAY,request.getAction());
+        assertEquals(2,request.getIntExtra("surah",0));
+        assertEquals(249,request.getIntExtra("ayah",0));
+    }
+
+    @Test public void inspectingAnotherWordCannotTalkOverRecitation()throws Exception{
+        enableRealFrames();
+        MainActivity activity=activity();
+        installAyahWordFixture(2);
+        ContentStore.Word word=app.content.words("Q:1:2").get(0);
+        assertTrue(app.audio.canPlay(word));
+        app.recitationActive=true;app.recitationSurah=1;app.recitationAyah=1;
+        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
+        for(boolean buffering:new boolean[]{true,false}){
+            app.recitationBuffering=buffering;
+            invoke(activity,"playWordAudio",new Class<?>[]{ContentStore.Word.class,boolean.class},word,false);
+            assertNull("An automatic pronunciation must not compete with the ayah",field(app.audio,"player"));
+            assertEquals(1,app.recitationAyah);
+        }
+        app.recitationPaused=true;
+        invoke(activity,"playWordAudio",new Class<?>[]{ContentStore.Word.class,boolean.class},word,false);
+        assertNotNull("A paused reader can still hear a word",field(app.audio,"player"));
+    }
+
     @Test public void fatihaPlaybackKeepsOneCardAndTheChosenReading()throws Exception{
         enableRealFrames();
         MainActivity activity=activity();
@@ -768,7 +810,10 @@ public final class DownloadUiTest {
 
     @Test public void downloadedPronunciationsNeverReplaceReaderOrAyahPlay()throws Exception{
         enableRealFrames();
-        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy").putBoolean("chosen",true).commit();
+        // This fixture has one recording. Keep next-ayah prefetch out of the
+        // request count for replaying 1:1 from the two different Play buttons.
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy")
+                .putBoolean("chosen",true).putBoolean("continuous",false).commit();
         ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
         byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,1);
         List<String> requests=new CopyOnWriteArrayList<>();
@@ -795,6 +840,7 @@ public final class DownloadUiTest {
                 app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
                 MediaPlayer player=(MediaPlayer)field(service.get(),"player");assertNotNull(player);
                 Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);
                 assertEquals("The second Play reuses the reciter recording",1,requests.size());
                 assertTrue(requests.get(0).endsWith("/quran-ayah-128-ar-alafasy-v1/001.zip"));
                 assertNull(field(app.audio,"player"));

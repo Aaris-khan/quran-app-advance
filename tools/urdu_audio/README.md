@@ -100,3 +100,34 @@ Pass `-Daaris.alafasy3940=/path/to/3940.mp3` and
 `-Daaris.urduFatiha=/path/to/1.m4a` to AudioLifecycleTest to exercise both
 real-file paths. The Android simulator checks descriptor ranges and callbacks.
 Audio hardware and playback on a physical phone require separate testing.
+
+## Offline Opus boundary review
+
+Seventeen Urdu starts moved later by one to twelve AAC frames (23–279 ms).
+At each join the preceding word or its trailing sound extended into the next
+clip. Both playback paths use the same shared boundary. The table lists the
+start of the **next** ayah in milliseconds after frame rounding.
+
+| Ayah | Previous | Updated |
+| --- | ---: | ---: |
+| 2:19 | 154622 | 154691 |
+| 2:144 | 2146383 | 2146499 |
+| 2:171 | 2568150 | 2568266 |
+| 2:197 | 3121017 | 3121110 |
+| 3:113 | 1534351 | 1534444 |
+| 3:153 | 2059169 | 2059285 |
+| 4:2 | 27330 | 27400 |
+| 4:13 | 299119 | 299212 |
+| 4:65 | 1211849 | 1212012 |
+| 6:48 | 598169 | 598448 |
+| 7:144 | 1835909 | 1836002 |
+| 22:8 | 123971 | 124041 |
+| 23:30 | 214994 | 215040 |
+| 26:98 | 490777 | 490800 |
+| 28:71 | 869193 | 869309 |
+| 54:12 | 70473 | 70565 |
+| 54:18 | 106185 | 106278 |
+
+Regenerate the Opus assets after any timing edit. Each Urdu ayah in the
+offline pack is an independent stream. Only the legacy continuous AAC path
+uses the decoder clock to look up the current ayah.

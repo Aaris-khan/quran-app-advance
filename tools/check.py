@@ -410,7 +410,7 @@ def main():
     assert 'styleSearchScope(chip,scopes[i],searchScope==i)' in main_activity_text and 'styleSearchScope(scopeChips[j],scopes[j],searchScope==j)' in main_activity_text, 'Initial and changed search scopes must use the same accessible selection styling'
     search_scope_style = main_activity_text.split('    private void styleSearchScope(', 1)[1].split('\n    }', 1)[0]
     assert 'chip.setSelected(selected);chip.setContentDescription(name+(selected?", selected":""))' in search_scope_style and 'int fill=selected?Appearance.readable(appearance.accent,appearance.background):appearance.buttonSurface()' in search_scope_style and 'chip.setBackground(Glass.roundedTouch(this,fill,' in search_scope_style, 'Search scopes must expose semantic selected state, a spoken selected label and a distinct selected surface'
-    assert 'choice.setSelected(current);choice.setContentDescription(name+(current?", selected":""))' in main_activity_text and 'repeat.setSelected(current);repeat.setContentDescription("Repeat "+n+(current?", selected":""))' in main_activity_text, 'Reciter and repeat choices must expose semantic selected state for accessibility'
+    assert 'choice.setSelected(current);choice.setContentDescription(optionName+(current?", selected":""))' in main_activity_text and 'repeat.setSelected(current);repeat.setContentDescription("Repeat "+n+(current?", selected":""))' in main_activity_text, 'Reciter and repeat choices must expose semantic selected state for accessibility'
     assert 'b.setSelected(current);b.setContentDescription(name+(current?", selected":""))' in main_activity_text, 'Word-meaning language choices must expose semantic selected state for accessibility'
     assert 'settingsRow("download","Export backup",this::backup)' in main_activity_text and 'settingsRow("cards","Restore backup",this::restorePicker)' in main_activity_text, 'Backup settings must describe the actual export and restore actions without ambiguous duplicate wording'
     assert 'private LinearLayout sheet(String title){return sheet(title,null);}' in main_activity_text and 'private LinearLayout sheet(String title,Runnable back)' in main_activity_text and 'if(back!=null){' in main_activity_text and 'iconButton("back","Back",back)' in main_activity_text, 'Nested bottom sheets need one native icon-only back affordance while root sheets keep the existing close-only header'
@@ -574,7 +574,8 @@ def main():
     play_flow = main_activity_text[play_start:play_end]
     assert 'commandRecitation(RecitationService.PLAY,a.surah,a.number)' in play_flow, 'Ayah Play must use the selected reciter'
     assert all(token not in play_flow for token in ('app.wordAudio','app.audio','audioStatusWorker','content.words(','ayahReady(')), 'Play must not depend on pronunciation packs or run cache verification on the UI thread'
-    assert 'playSequence' not in word_audio_player_text and 'List<ContentStore.Word>' not in word_audio_player_text, 'A word tap must own only one pronunciation'
+    assert 'playSequence' not in word_audio_player_text and 'playGroup(Collections.singletonList(word))' in word_audio_player_text, 'A word tap must own only one pronunciation'
+    assert 'app.audio.playGroup(selection.words)' in java_method('linkedWordDetails'), 'Only a requested group should queue linked pronunciations'
     assert 'app.recitationWorker.submit' in recitation_service_text and 'app.recitationDownloads.obtain(voice,record)' in recitation_service_text, 'Recitation checks and downloads run on the service worker'
     assert 'ayahReady(reciter,a,QuranReference.ayahCount(a.surah))' in recitation_downloads_text, 'Verify the selected reciter before reusing a saved MP3'
     assert 'private static boolean verifiedAudioFile(File audio,File digest,long expectedLength)' in recitation_downloads_text, 'Whole-ayah cache reuse needs one strong digest verifier for completed and paused recitations'
@@ -613,11 +614,14 @@ def main():
                   'translation?app.recitationDownloads.obtainUrdu(record.surah):null',
                   'long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);',
                   'long length=translation?track.length(record.number,continuous):file.length()-start;',
-                  'prepare(token,file,start,length,continuous?track:null)',
+                  'offlineClip(voice,translation,record)',
+                  'prepare(token,bundled,null,0,0,null)',
+                  'if(bundled!=null)bundled.bind(next);',
+                  'prepare(token,null,file,start,length,continuous?track:null)',
                   'next.setDataSource(stream.getFD(),start,length);'):
         assert token in recitation_service_text, 'Use the bounded translation for the same ayah: '+token
     assert 'return this==TRANSLATION&&repeat==1&&continuous;' in listening_mode_text and 'continuousTrack.ayahAt(firstInStream,player.getCurrentPosition())' in recitation_service_text, 'Continuous Urdu playback must follow the actual media clock'
-    assert 'case ADVANCE:ayah++;resetRepeat();play();' in recitation_service_text and 'if(continuousTrack!=null){stopRecitation();return;}' in recitation_service_text, 'Advance by one ayah or stop at the end of the Urdu stream'
+    assert 'case ADVANCE:ayah++;resetRepeat();play(true);' in recitation_service_text and 'if(continuousTrack!=null){stopRecitation();return;}' in recitation_service_text, 'Advance by one ayah with the prefetched clip or stop at the end of the Urdu stream'
     audio_controls = java_method('audioControls')
     assert 'if(id.equals(voice))return;' in audio_controls, 'Tapping the already-selected reciter must not restart active playback'
     restart_listening = java_method('restartListeningMode')

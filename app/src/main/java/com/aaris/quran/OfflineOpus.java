@@ -46,19 +46,25 @@ final class OfflineOpus {
             keys = new int[expected];
             starts = new int[expected];
             lengths = new int[expected];
-            int previous = 0;
+            boolean ayahPack = expected == 6236;
+            int previous = 0, nextOffset = 0;
             for (int i = 0; i < expected; i++) {
                 int k = in.readInt(), offset = in.readInt(), length = in.readInt();
                 int surah = k >>> 20, ayah = (k >>> 10) & 1023;
                 if (k <= previous || surah < 1 || surah > 114 || ayah < 1
                         || ayah > QuranReference.ayahCount(surah)
-                        || ((k & 1023) == 0) != (expected == 6236)
+                        || ((k & 1023) == 0) != ayahPack
                         || offset < 0 || length < 32 || offset > bytes - length)
                     throw new IOException("Invalid clip " + i);
+                // A swapped or repeated range can still be in bounds and decode
+                // successfully. Only isolated words may share a recording.
+                if (ayahPack && offset != nextOffset) throw new IOException("Misordered ayah " + i);
+                nextOffset = offset + length;
                 keys[i] = previous = k;
                 starts[i] = offset;
                 lengths[i] = length;
             }
+            if (ayahPack && nextOffset != bytes) throw new IOException("Incomplete ayah pack");
             if (in.read() != -1) throw new IOException("Unexpected audio index data");
         }
     }
