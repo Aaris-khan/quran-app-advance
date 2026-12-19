@@ -19,6 +19,7 @@ final class QuranAudioDownloadManager {
     private final ExecutorService io;
     private final Runnable changed;
     private final ConnectionFactory connections;
+    private final AudioMirror mirror;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final AtomicBoolean busy=new AtomicBoolean(false);
     private final AtomicBoolean notificationPending=new AtomicBoolean(false);
@@ -28,9 +29,13 @@ final class QuranAudioDownloadManager {
     private volatile int percent=-1;
 
     QuranAudioDownloadManager(QuranAudioStore store,ExecutorService io,Runnable changed){
-        this(store,io,changed,url->(HttpURLConnection)url.openConnection());
+        this(store,io,changed,url->(HttpURLConnection)url.openConnection(),AudioMirror.RELEASE);
     }
     QuranAudioDownloadManager(QuranAudioStore store,ExecutorService io,Runnable changed,ConnectionFactory connections){
+        this(store,io,changed,connections,AudioMirror.ORIGIN_ONLY);
+    }
+    QuranAudioDownloadManager(QuranAudioStore store,ExecutorService io,Runnable changed,ConnectionFactory connections,AudioMirror mirror){
+        this.mirror=mirror;
         this.store=store;this.io=io;this.changed=changed;this.connections=connections;
     }
     boolean busy(){return busy.get();}
@@ -129,21 +134,28 @@ final class QuranAudioDownloadManager {
                     title,completedBytes+downloaded,totalBytes,completed,total,total<=1?"Surah":"Surahs",true,"");
             publish(rate.sample(update,System.nanoTime()));
         };
-        try{downloadResumable(meta.url,partial,meta.bytes,progress,rate);}
-        catch(IOException failure){
-            // A pause or read failure can occur between throttled UI updates.
-            long saved=partial.length();
-            progress.changed(saved<=meta.bytes?saved:0,meta.bytes);
-            throw failure;
-        }
-        if(transfer.paused())throw new IOException("Download cancelled");
-        publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""));
-        try{store.installDownloaded(surah,partial);}
-        catch(QuranAudioStore.InvalidPackException invalid){
-            partial.delete();
-            progress.changed(0,meta.bytes);
-            throw invalid;
-        }
+        mirror.fetch(meta.url,address->{
+            checkCancelled();
+            try{
+                if(address.equals(meta.url))downloadResumable(address,partial,meta.bytes,progress,rate);
+                else downloadAttempt(address,partial,meta.bytes,progress);
+            }catch(IOException failure){
+                // A pause or read failure can occur between throttled UI updates.
+                long saved=partial.length();
+                progress.changed(saved<=meta.bytes?saved:0,meta.bytes);
+                checkCancelled();
+                throw failure;
+            }
+            checkCancelled();
+            publish(snapshot.phase(DownloadProgress.Phase.VERIFYING,""));
+            try{store.installDownloaded(surah,partial);}
+            catch(QuranAudioStore.InvalidPackException invalid){
+                partial.delete();
+                progress.changed(0,meta.bytes);
+                throw invalid;
+            }
+            return null;
+        });
         if(!store.installedSurah(surah))throw new IOException("Installed Surah pronunciation verification failed");
         // A pause during the atomic install keeps the newly verified pack. The next pack will stop.
         publish(new DownloadProgress(transfer.paused()?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
@@ -167,7 +179,7 @@ final class QuranAudioDownloadManager {
         }
     }
     private void checkCancelled()throws IOException{
-        if(transfer.paused())throw new IOException("Download cancelled");
+        if(transfer.paused())throw new InterruptedIOException("Download cancelled");
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Audio download interrupted");
     }
     private void downloadAttempt(String address,File target,long expectedBytes,TransferProgress listener)throws IOException{

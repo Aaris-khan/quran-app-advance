@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import org.json.*;
 
-/** Whole-ayah audio from our GitHub releases. Core builds only read the local indexes. */
+/** Whole-ayah audio from the pinned releases or a byte-identical mirror. Core builds only read the local indexes. */
 final class RecitationDownloads {
     interface ConnectionFactory {HttpURLConnection open(URL url)throws IOException;}
     private interface TransferObserver {void update(DownloadProgress.Phase phase,long bytes,long total);}
@@ -32,6 +32,7 @@ final class RecitationDownloads {
     private final UrduAudio urdu;
     private final AyahArchive archive;
     private final ConnectionFactory connections;
+    private final AudioMirror mirror;
     private final ReentrantLock[] locks=new ReentrantLock[LOCK_STRIPES];
     // Worker-only marker/cache publication locks. Render hot paths consume the concurrent
     // state sets without acquiring these locks or waiting for disk verification.
@@ -51,11 +52,17 @@ final class RecitationDownloads {
     // v1 cached ordinal-1 audio under the requested coordinate. Its hashes only verify bytes,
     // not verse identity, so those files must never be reused by the corrected mapping.
     private final File legacyRoot;
-    RecitationDownloads(Context c){this(c,url->(HttpURLConnection)url.openConnection());}
+    RecitationDownloads(Context c){
+        this(c,new AyahArchive(c.getAssets()::open),url->(HttpURLConnection)url.openConnection(),AudioMirror.RELEASE);
+    }
     RecitationDownloads(Context c,ConnectionFactory connections){
         this(c,new AyahArchive(c.getAssets()::open),connections);
     }
     RecitationDownloads(Context c,AyahArchive archive,ConnectionFactory connections){
+        this(c,archive,connections,AudioMirror.ORIGIN_ONLY);
+    }
+    RecitationDownloads(Context c,AyahArchive archive,ConnectionFactory connections,AudioMirror mirror){
+        this.mirror=mirror;
         this.archive=archive;
         this.connections=connections;
         root=new File(c.getFilesDir(),"recitations-v2-coordinate");
@@ -293,14 +300,25 @@ final class RecitationDownloads {
             if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Audio storage unavailable");
             File temporary=new File(directory,a.number+".download"),resume=resumeFile(temporary);
             AyahArchive.Clip clip=archive.clip(reciter,global);
-            URL url=new URL(AyahArchive.url(reciter,a.surah));
-            if(stream==null||!stream.copy(url,reciter,a,clip,temporary,resume,observer))
-                transfer(url,temporary,resume,clip.length,clip,batchDownload,observer);
-            String sha=ContentStore.hash(temporary);
-            if(temporary.length()!=clip.length||!clip.sha256.equals(sha)){
-                clearPartial(temporary,resume);
-                throw new IOException("Ayah recording integrity check failed");
-            }
+            final String voice=reciter;
+            String verifiedHash=mirror.fetch(AyahArchive.url(reciter,a.surah),address->{
+                checkCancelled(batchDownload);
+                URL url=new URL(address);
+                try{
+                    if(stream==null||!stream.copy(url,voice,a,clip,temporary,resume,observer))
+                        transfer(url,temporary,resume,clip.length,clip,batchDownload,observer);
+                    String sha=ContentStore.hash(temporary);
+                    if(temporary.length()!=clip.length||!clip.sha256.equals(sha)){
+                        clearPartial(temporary,resume);
+                        throw new IOException("Ayah recording integrity check failed");
+                    }
+                    return sha;
+                }catch(IOException failure){
+                    if(stream!=null)stream.close();
+                    checkCancelled(batchDownload);
+                    throw failure;
+                }
+            });
             try{
                 MediaMetadataRetriever media=new MediaMetadataRetriever();try{media.setDataSource(temporary.getAbsolutePath());String duration=media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(duration==null||Long.parseLong(duration)<=0)throw new IOException("Invalid audio file");}finally{media.release();}
             }catch(Exception invalid){clearPartial(temporary,resume);throw invalid;}
@@ -309,7 +327,7 @@ final class RecitationDownloads {
             if(!temporary.renameTo(target))throw new IOException("Could not install audio");
             if(resume.exists()&&!resume.delete())throw new IOException("Could not clear completed recitation resume state");
             // Keep the existing sidecar format so verified v2 downloads remain available offline.
-            try(FileOutputStream out=new FileOutputStream(hash)){out.write(sha.getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
+            try(FileOutputStream out=new FileOutputStream(hash)){out.write(verifiedHash.getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
             return target;
         }finally{lock.unlock();}
     }
@@ -563,10 +581,14 @@ final class RecitationDownloads {
                     Long failed=endingFailures.get(surah);
                     if(!batchDownload&&failed!=null&&System.nanoTime()-failed<TimeUnit.SECONDS.toNanos(60))
                         return track;
-                    clip=fetchEnding(edit,batchDownload);
                 }
                 checkCancelled(batchDownload);
-                UrduAudio.Track result=urdu.installEnding(surah,track,clip);
+                UrduAudio.Track result=clip!=null?urdu.installEnding(surah,track,clip):
+                        mirror.fetch(edit.donor.url,address->{
+                            byte[] replacement=fetchEnding(address,edit,batchDownload);
+                            checkCancelled(batchDownload);
+                            return urdu.installEnding(surah,track,replacement);
+                        });
                 endingFailures.remove(surah);
                 return result;
             }catch(IOException failure){
@@ -582,9 +604,9 @@ final class RecitationDownloads {
 
     private final Map<Integer,Long> endingFailures=new java.util.concurrent.ConcurrentHashMap<>();
 
-    private byte[] fetchEnding(UrduAudio.Ending edit,boolean batchDownload)throws IOException{
+    private byte[] fetchEnding(String address,UrduAudio.Ending edit,boolean batchDownload)throws IOException{
         checkCancelled(batchDownload);
-        HttpURLConnection connection=connections.open(new URL(edit.donor.url));
+        HttpURLConnection connection=connections.open(new URL(address));
         connection.setConnectTimeout(batchDownload?15000:3500);
         connection.setReadTimeout(batchDownload?30000:5000);
         connection.setInstanceFollowRedirects(true);
@@ -613,11 +635,15 @@ final class RecitationDownloads {
         long needed=track.bytes+Math.max(0,track.sourceBytes-temp.length())+STORAGE_HEADROOM_BYTES;
         long free=directory.getUsableSpace();
         if(free>0&&free<needed)throw new IOException("Not enough phone storage for Urdu audio");
-        transfer(new URL(track.url),temp,resume,track.sourceBytes,null,batchDownload,observer);
-        if(temp.length()!=track.sourceBytes||!track.sourceHash.equals(ContentStore.hash(temp))){
-            clearPartial(temp,resume);
-            throw new IOException("Urdu recording integrity check failed");
-        }
+        mirror.fetch(track.url,address->{
+            checkCancelled(batchDownload);
+            transfer(new URL(address),temp,resume,track.sourceBytes,null,batchDownload,observer);
+            if(temp.length()!=track.sourceBytes||!track.sourceHash.equals(ContentStore.hash(temp))){
+                clearPartial(temp,resume);
+                throw new IOException("Urdu recording integrity check failed");
+            }
+            return null;
+        });
         checkCancelled(batchDownload);
         urdu.install(surah,track,temp);
         clearPartial(temp,resume);

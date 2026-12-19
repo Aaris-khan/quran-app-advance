@@ -855,6 +855,68 @@ public final class DownloadLifecycleTest {
         assertEquals(3,requested.size());
     }
 
+    @Test public void mirrorIntegrityFailureFallsBackOnceThenUsesVerifiedCache()throws Exception{
+        byte[] original=reciterFixture(context,1,2),corrupt=original.clone();
+        corrupt[33]^=1;
+        List<String> urls=new ArrayList<>();
+        AudioMirror mirror=new AudioMirror("https://audio.example.org/");
+        recitations=new RecitationDownloads(context,archive(original),url->{
+            urls.add(url.toString());
+            return ayahResponse(original,new ByteArrayInputStream(urls.size()==1?corrupt:original));
+        },mirror);
+        Ayah first=new Ayah(1,1,"","",0);
+        File cached=recitations.obtain("ar.alafasy",first);
+        assertArrayEquals(original,Files.readAllBytes(cached.toPath()));
+        assertEquals(cached,recitations.obtain("ar.alafasy",first));
+        recitations.obtain("ar.alafasy",new Ayah(1,2,"","",1));
+        String key="quran-ayah-128-ar-alafasy-v1/001.zip";
+        assertEquals(Arrays.asList("https://audio.example.org/"+key,AyahArchive.BASE+key,AyahArchive.BASE+key),urls);
+    }
+
+    @Test public void mirrorTimeoutFallsBackButCancellationDoesNot()throws Exception{
+        String source=AyahArchive.url("ar.husary",114);
+        List<String> urls=new ArrayList<>();
+        AudioMirror mirror=new AudioMirror("https://audio.example.org/");
+        try{
+            mirror.fetch(source,url->{urls.add(url);throw new InterruptedIOException("Download paused");});
+            fail("Paused request retried");
+        }catch(InterruptedIOException expected){assertEquals(1,urls.size());}
+        assertEquals(source,mirror.fetch(source,url->{
+            urls.add(url);
+            if(!url.equals(source))throw new SocketTimeoutException();
+            return url;
+        }));
+        assertEquals(3,urls.size());
+        assertEquals(urls.get(0),urls.get(1));
+        assertEquals(source,urls.get(2));
+        try{new AudioMirror("http://insecure.example.org/");fail("Accepted HTTP");}
+        catch(IllegalArgumentException expected){}
+    }
+
+    @Test public void realUrduAndWordPacksUseTheirOwnMirrorPaths()throws Exception{
+        String root=System.getProperty("aaris.audioReleases","");
+        org.junit.Assume.assumeTrue("Supply the downloaded release directory",!root.isEmpty());
+        AudioMirror mirror=new AudioMirror("https://audio.example.org/");
+        List<String> urls=new CopyOnWriteArrayList<>();
+        RecitationDownloads.ConnectionFactory fromDisk=url->{
+            urls.add(url.toString());
+            File file=new File(root,url.getPath().substring(1));
+            return new FakeConnection(200,file.length(),new FileInputStream(file));
+        };
+        recitations=new RecitationDownloads(context,new AyahArchive(context.getAssets()::open),fromDisk,mirror);
+        UrduAudio.Track track=recitations.obtainUrdu(1);
+        assertTrue(track.valid());
+        assertEquals(track.file,recitations.obtainUrdu(1).file);
+        words=new QuranAudioDownloadManager(store,worker,()->{},fromDisk::open,mirror);
+        Completion done=new Completion();
+        words.downloadSurah(1,done);
+        await(()->done.complete.get()||done.error.get());
+        assertTrue(words.progress(),done.complete.get());
+        assertTrue(store.installedSurah(1));
+        assertEquals(Arrays.asList("https://audio.example.org/quran-urdu-2-20220903-v1/1.m4a",
+                "https://audio.example.org/quran-word-audio-muallim-v1-9796e08/001.aqp"),urls);
+    }
+
     @Test public void wrongGitHubBytesCannotInstallEvenWhenSizeAndDecoderMatch()throws Exception{
         byte[] bytes=reciterFixture(context,1,1),wrong=bytes.clone();
         wrong[100]^=1;

@@ -37,6 +37,11 @@ final class AudioTransfer {
         disconnectAsync(connection.getAndSet(null));
     }
 
+    static boolean interrupted(IOException failure) {
+        return Thread.currentThread().isInterrupted() ||
+                (failure instanceof InterruptedIOException && !(failure instanceof SocketTimeoutException));
+    }
+
     static void disconnectAsync(HttpURLConnection owned) {
         if (owned == null) return;
         // Some transports wait for a blocked read during disconnect(). A single
