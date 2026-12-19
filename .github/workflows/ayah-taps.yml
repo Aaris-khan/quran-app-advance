@@ -1,0 +1,90 @@
+name: Test real downloads and native Android playback online and offline
+on:
+  push:
+    branches: [data/ayah-mirror-128-v1]
+    paths: [.github/workflows/ayah-taps.yml, tools/ayah_audio/AudioTapProbe.java]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/ayah_audio
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: project
+          ref: 3c73fc45f65e4d058ff50dcf1d539b292a9c3233
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Provision an Android 13 emulator on the disposable runner
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          ls -la "$ANDROID_HOME"/
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          if [ ! -x "$SDK/sdkmanager" ]; then SDK=$(dirname "$(find "$ANDROID_HOME" -name sdkmanager | sort -V | tail -1)"); fi
+          export PATH="$SDK:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          sdkmanager --list > "$RUNNER_TEMP/list.txt"
+          grep -F 'system-images;android-33;' "$RUNNER_TEMP/list.txt"
+          image='system-images;android-33;default;x86_64'
+          grep -qF "$image" "$RUNNER_TEMP/list.txt" || image='system-images;android-33;google_apis;x86_64'
+          sdkmanager --install platform-tools emulator "$image" >"$RUNNER_TEMP/install.log" 2>&1 || { tail -c 1800 "$RUNNER_TEMP/install.log"; exit 1; }
+          echo no | avdmanager create avd --name aaris --force --package "$image" --device pixel_5
+          emulator -accel-check
+      - name: Assemble production sources with a separate test APK
+        working-directory: project
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3c73fc45f65e4d058ff50dcf1d539b292a9c3233
+          mkdir -p app/src/androidTest/java/com/aaris/quran/
+          cp ../tools/ayah_audio/AudioTapProbe.java app/src/androidTest/java/com/aaris/quran/
+          sed -i "s/testInstrumentationRunner 'android.test.InstrumentationTestRunner'/testInstrumentationRunner 'com.aaris.quran.AudioTapProbe'/" app/build.gradle
+          ./gradlew --no-daemon --no-parallel --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+          git diff --exit-code -- app/src/main/java
+          find app/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
+      - name: Exercise real Play and Download buttons and replay after cold restart without network
+        working-directory: project
+        run: |
+          set -euo pipefail
+          adb start-server
+          emulator -avd aaris -accel on -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -memory 3000 -cores 2 -partition-size 6000 -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          pid=$!
+          trap 'tail -35 "$RUNNER_TEMP/emulator.log"; timeout 8 adb logcat -d -s AarisProbe:I AndroidRuntime:E MediaPlayer:E MediaPlayerNative:E | tail -130 || true; timeout 8 adb emu kill || true' EXIT
+          for i in $(seq 1 115); do
+            kill -0 "$pid" || break
+            if [ "$(timeout 4 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          for key in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$key" 0; done
+          adb shell settings put system screen_off_timeout 1200000
+          adb shell wm size 800x1500
+          adb shell wm density 320
+          adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell pm list instrumentation
+          adb logcat -c
+          for phase in online offline; do
+            if [ "$phase" = offline ]; then
+              adb shell am force-stop com.aaris.quran
+              adb shell cmd connectivity airplane-mode enable
+              adb shell svc wifi disable
+              adb shell svc data disable
+              sleep 4
+            fi
+            timeout 390 adb shell am instrument -w -e phase "$phase" com.aaris.quran.test/com.aaris.quran.AudioTapProbe | tee "$RUNNER_TEMP/$phase.log"
+            adb logcat -d -s AarisProbe:I
+            grep -F "AARIS_PASS $phase" "$RUNNER_TEMP/$phase.log"
+          done
