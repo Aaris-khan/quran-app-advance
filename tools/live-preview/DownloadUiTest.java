@@ -810,7 +810,10 @@ public final class DownloadUiTest {
 
     @Test public void downloadedPronunciationsNeverReplaceReaderOrAyahPlay()throws Exception{
         enableRealFrames();
-        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy").putBoolean("chosen",true).commit();
+        // This fixture has one recording. Keep next-ayah prefetch out of the
+        // request count for replaying 1:1 from the two different Play buttons.
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy")
+                .putBoolean("chosen",true).putBoolean("continuous",false).commit();
         ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
         byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,1);
         List<String> requests=new CopyOnWriteArrayList<>();
@@ -837,6 +840,7 @@ public final class DownloadUiTest {
                 app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
                 MediaPlayer player=(MediaPlayer)field(service.get(),"player");assertNotNull(player);
                 Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);
                 assertEquals("The second Play reuses the reciter recording",1,requests.size());
                 assertTrue(requests.get(0).endsWith("/quran-ayah-128-ar-alafasy-v1/001.zip"));
                 assertNull(field(app.audio,"player"));
