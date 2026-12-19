@@ -1,23 +1,33 @@
-name: Mirror verified ayah recordings
+name: Publish all verified ayah recordings by draft ID
 on:
   push:
     branches: [data/ayah-mirror-128-v1]
-    paths: [tools/ayah_audio/mirror.py]
-  workflow_dispatch:
+    paths: [.github/workflows/mirror-ayah.yml, tools/ayah_audio/recover.py]
 permissions:
   contents: write
+  actions: read
 concurrency: quran-ayah-128-v1
-
 jobs:
-  mirror:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        edition: [ar.alafasy, ar.husary, ar.minshawi]
+        include:
+          - voice: ar.alafasy
+            draft: 488829500
+            digest: ec5567a7d4e7dd44818cbf077c20d0f93a9a05b6ef8090b81d6f3cbfd1db1160
+          - voice: ar.minshawi
+            draft: 488829713
+            digest: 7cad7a6fc315037c84bdad181aea6b1bde797e7e17e8728d20d91bcd6800c26b
+          - voice: ar.husary
+            draft: 488830178
+            digest: 9cfd3f2414f7d138ef357ec6ac4e63026769e0b885479aea8aee7bf09aa14c60
     env:
-      EDITION: ${{ matrix.edition }}
+      EDITION: ${{ matrix.voice }}
+      DRAFT_ID: ${{ matrix.draft }}
+      INDEX_SHA: ${{ matrix.digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -26,24 +36,20 @@ jobs:
             tools/ayah_audio
             app/src/main/java/com/aaris/quran
             core/src/main/java/com/aaris/quran/core
-      - name: Install MP3 decoder
+      - name: Restore verified manifests and validate existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: check
+        run: |
+          gh run download 50451275433 --name "ayah-index-$EDITION" --dir "$RUNNER_TEMP/ayah"
+          python3 -u tools/ayah_audio/recover.py
+      - name: Install decoder
         run: |
           if ! command -v ffmpeg; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
-      - name: Fetch and check all 6236 original MP3 files
-        run: python3 -u tools/ayah_audio/mirror.py build "$EDITION" "$RUNNER_TEMP/ayah"
-      - name: Save the exact byte ranges and hashes
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ayah-index-${{ matrix.edition }}
-          path: |
-            ${{ runner.temp }}/ayah/*.idx
-            ${{ runner.temp }}/ayah/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
-      - name: Verify the uploaded assets before publishing the data release
+      - name: Upload each missing Surah immediately after checksum verification
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -u tools/ayah_audio/mirror.py publish "$EDITION" "$RUNNER_TEMP/ayah"
+        run: python3 -u tools/ayah_audio/recover.py
