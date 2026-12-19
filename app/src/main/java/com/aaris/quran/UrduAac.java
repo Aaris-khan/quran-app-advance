@@ -18,11 +18,6 @@ final class UrduAac {
             skipBox(in, 0x6d6f6f76); // moov
             skipBox(in, 0x73696478); // sidx
             byte[] packet = new byte[8191];
-            // ADTS, MPEG-4, no CRC, profile LC, sampling index 4, channel config 2.
-            packet[0] = (byte)0xff;
-            packet[1] = (byte)0xf1;
-            packet[2] = 0x50;
-            packet[6] = (byte)0xfc;
             long written = 0;
             int frames = 0;
             while (written < expectedSize) {
@@ -48,20 +43,39 @@ final class UrduAac {
                 for (int i = 0; i < count; i++) {
                     int size = flags == 1 ? fragment.getInt(48) : fragment.getInt(run + 20 + i * 4);
                     if (size <= 0 || size > packet.length - 7 || size > remaining) throw new IOException("Invalid AAC frame");
-                    int total = size + 7;
-                    packet[3] = (byte)(0x80 | (total >> 11));
-                    packet[4] = (byte)(total >> 3);
-                    packet[5] = (byte)((total << 5) | 31);
-                    in.readFully(packet, 7, size);
-                    out.write(packet, 0, total);
+                    writePacket(in,out,packet,size);
                     remaining -= size;
-                    written += total;
+                    written += size + 7;
                     frames++;
                 }
                 if (remaining != 0) throw new IOException("Unexpected AAC data");
             }
             if (written != expectedSize || in.read() != -1) throw new IOException("Unexpected translation length");
         }
+    }
+
+    static byte[] rewrapRange(InputStream data, int[] sizes) throws IOException {
+        DataInputStream in = new DataInputStream(data);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] packet = new byte[8191];
+        for (int size : sizes) writePacket(in, out, packet, size);
+        if (in.read() != -1) throw new IOException("Unexpected Urdu range length");
+        return out.toByteArray();
+    }
+
+    private static void writePacket(DataInputStream in, OutputStream out, byte[] packet, int size)
+            throws IOException {
+        // ADTS, MPEG-4, no CRC, profile LC, sampling index 4, channel config 2.
+        packet[0] = (byte)0xff;
+        packet[1] = (byte)0xf1;
+        packet[2] = 0x50;
+        packet[6] = (byte)0xfc;
+        int total = size + 7;
+        packet[3] = (byte)(0x80 | (total >> 11));
+        packet[4] = (byte)(total >> 3);
+        packet[5] = (byte)((total << 5) | 31);
+        in.readFully(packet, 7, size);
+        out.write(packet, 0, total);
     }
 
     private static int box(DataInputStream in, int type) throws IOException {

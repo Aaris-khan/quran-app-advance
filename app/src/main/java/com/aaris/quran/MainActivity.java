@@ -2586,7 +2586,8 @@ public final class MainActivity extends Activity {
         page.addView(surahDownloads);
         fillRecitationSurahDownloads(surahDownloads,selected);
         gap(page,12);caption(page,RecitationDownloads.ATTRIBUTION);
-        if(listening!=ListeningMode.ARABIC)caption(page,"Urdu recording · Internet Archive 2_20220903_20220903_0442 · CC0 as listed by the uploader.");
+        if(listening!=ListeningMode.ARABIC)caption(page,"Urdu recording · Internet Archive 2_20220903_20220903_0442 · CC0 as listed by the uploader."
+                +" Five cut-off Urdu endings use words from the same recording series (45:37, 51:60, 74:37, 77:50, 79:46).");
         refreshOperationUi();
     }
     private void updateCurrentRecitationStatus(TextView status,TextView download,boolean offline){

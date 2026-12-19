@@ -304,6 +304,28 @@ final class RecitationDownloads {
             return target;
         }finally{lock.unlock();}
     }
+    private void attach(HttpURLConnection connection,boolean batchDownload)throws InterruptedIOException{
+        if(batchDownload)batch.attach(connection);
+        else{
+            synchronized(playbackConnectionLock){
+                if(Thread.currentThread().isInterrupted()){AudioTransfer.disconnect(connection);throw new InterruptedIOException("Playback cancelled");}
+                activePlaybackConnection=connection;
+            }
+        }
+    }
+
+    private void release(HttpURLConnection connection,boolean batchDownload){
+        if(batchDownload)batch.release(connection);
+        else{
+            boolean owned;
+            synchronized(playbackConnectionLock){
+                owned=activePlaybackConnection==connection;
+                if(owned)activePlaybackConnection=null;
+            }
+            if(owned)AudioTransfer.disconnect(connection);
+        }
+    }
+
     // Both audio sources use the same cancellation, validators, Range and retry rules.
     private void transfer(URL url,File temporary,File resume,long maximum,long expected,boolean batchDownload,TransferObserver observer)throws Exception{
         File directory=temporary.getParentFile();
@@ -329,13 +351,7 @@ final class RecitationDownloads {
                     connection.setRequestProperty("Range","bytes="+existing+"-");
                     connection.setRequestProperty("If-Range",state.validator);
                 }
-                if(batchDownload)batch.attach(connection);
-                else{
-                    synchronized(playbackConnectionLock){
-                        if(Thread.currentThread().isInterrupted()){AudioTransfer.disconnect(connection);throw new InterruptedIOException("Playback cancelled");}
-                        activePlaybackConnection=connection;
-                    }
-                }
+                attach(connection,batchDownload);
                 try{
                     int response=connection.getResponseCode();
                     if(!"https".equalsIgnoreCase(connection.getURL().getProtocol()))throw new IOException("Reciter source redirected away from HTTPS");
@@ -404,15 +420,7 @@ final class RecitationDownloads {
                     if(count<512){clearPartial(temporary,resume);throw new IOException("Incomplete audio");}
                     transferComplete=true;break;
                 }finally{
-                    if(batchDownload)batch.release(connection);
-                    else{
-                        boolean owned;
-                        synchronized(playbackConnectionLock){
-                            owned=activePlaybackConnection==connection;
-                            if(owned)activePlaybackConnection=null;
-                        }
-                        if(owned)AudioTransfer.disconnect(connection);
-                    }
+                    release(connection,batchDownload);
                 }
             }
         }
@@ -428,23 +436,75 @@ final class RecitationDownloads {
         acquireTransferLock(lock,batchDownload);
         try{
             checkCancelled(batchDownload);
-            if(urdu.installed(surah,true))return track;
-            File directory=track.file.getParentFile();
-            if(!directory.isDirectory()&&!directory.mkdirs()&&!directory.isDirectory())throw new IOException("Audio storage unavailable");
-            File temp=new File(directory,track.sourceHash+".download"),resume=resumeFile(temp);
-            long needed=track.bytes+Math.max(0,track.sourceBytes-temp.length())+STORAGE_HEADROOM_BYTES;
-            long free=directory.getUsableSpace();
-            if(free>0&&free<needed)throw new IOException("Not enough phone storage for Urdu audio");
-            transfer(new URL(track.url),temp,resume,track.sourceBytes,track.sourceBytes,batchDownload,observer);
-            if(temp.length()!=track.sourceBytes||!track.sourceHash.equals(ContentStore.hash(temp))){
-                clearPartial(temp,resume);
-                throw new IOException("Urdu recording integrity check failed");
-            }
+            if(urdu.installed(surah,true))return track.playback();
+            UrduAudio.Ending edit=track.ending();
+            if(edit==null||!track.valid())downloadOriginal(surah,track,batchDownload,observer);
+            if(edit==null)return track;
             checkCancelled(batchDownload);
-            urdu.install(surah,track,temp);
-            clearPartial(temp,resume);
-            return track;
+            try{
+                byte[] clip=edit.localClip(track);
+                if(clip==null){
+                    Long failed=endingFailures.get(surah);
+                    if(!batchDownload&&failed!=null&&System.nanoTime()-failed<TimeUnit.SECONDS.toNanos(60))
+                        return track;
+                    clip=fetchEnding(edit,batchDownload);
+                }
+                checkCancelled(batchDownload);
+                UrduAudio.Track result=urdu.installEnding(surah,track,clip);
+                endingFailures.remove(surah);
+                return result;
+            }catch(IOException failure){
+                checkCancelled(batchDownload);
+                if(batchDownload)throw failure;
+                // Keep previously downloaded audio playable offline. Never count it
+                // as a completed repair or pair it with the new cue table.
+                endingFailures.put(surah,System.nanoTime());
+                return track;
+            }
         }finally{lock.unlock();}
+    }
+
+    private final Map<Integer,Long> endingFailures=new java.util.concurrent.ConcurrentHashMap<>();
+
+    private byte[] fetchEnding(UrduAudio.Ending edit,boolean batchDownload)throws IOException{
+        checkCancelled(batchDownload);
+        HttpURLConnection connection=connections.open(new URL(edit.donor.url));
+        connection.setConnectTimeout(batchDownload?15000:3500);
+        connection.setReadTimeout(batchDownload?30000:5000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("Accept-Encoding","identity");
+        int last=edit.position+edit.payload-1;
+        connection.setRequestProperty("Range","bytes="+edit.position+"-"+last);
+        attach(connection,batchDownload);
+        try{
+            int response=connection.getResponseCode();
+            if(!"https".equalsIgnoreCase(connection.getURL().getProtocol()))
+                throw new IOException("Urdu source redirected away from HTTPS");
+            if(response!=206)throw AudioTransfer.responseFailure(connection,response);
+            AudioHttpRange.Range range=AudioHttpRange.parse(connection.getHeaderField("Content-Range"),
+                edit.position,edit.donor.sourceBytes,connection.getContentLengthLong());
+            if(range.end!=last)throw new IOException("Mismatched Urdu ending range");
+            try(InputStream in=connection.getInputStream()){
+                return UrduAac.rewrapRange(in,edit.sizes);
+            }
+        }finally{release(connection,batchDownload);}
+    }
+
+    private void downloadOriginal(int surah,UrduAudio.Track track,boolean batchDownload,TransferObserver observer)throws Exception{
+        File directory=track.file.getParentFile();
+        if(!directory.isDirectory()&&!directory.mkdirs()&&!directory.isDirectory())throw new IOException("Audio storage unavailable");
+        File temp=new File(directory,track.sourceHash+".download"),resume=resumeFile(temp);
+        long needed=track.bytes+Math.max(0,track.sourceBytes-temp.length())+STORAGE_HEADROOM_BYTES;
+        long free=directory.getUsableSpace();
+        if(free>0&&free<needed)throw new IOException("Not enough phone storage for Urdu audio");
+        transfer(new URL(track.url),temp,resume,track.sourceBytes,track.sourceBytes,batchDownload,observer);
+        if(temp.length()!=track.sourceBytes||!track.sourceHash.equals(ContentStore.hash(temp))){
+            clearPartial(temp,resume);
+            throw new IOException("Urdu recording integrity check failed");
+        }
+        checkCancelled(batchDownload);
+        urdu.install(surah,track,temp);
+        clearPartial(temp,resume);
     }
 
     private void downloadUrdu(int surah,int saved,int total,String unit,Runnable changed)throws Exception{
