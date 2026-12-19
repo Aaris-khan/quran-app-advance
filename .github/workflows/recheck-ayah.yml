@@ -1,0 +1,70 @@
+name: Recheck public audio from the merged Android app
+on:
+  push:
+    branches: [data/ayah-mirror-128-v1]
+    paths: [.github/workflows/recheck-ayah.yml]
+permissions:
+  contents: read
+jobs:
+  recitations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [ar.alafasy, ar.husary, ar.minshawi]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 3c73fc45f65e4d058ff50dcf1d539b292a9c3233
+          persist-credentials: false
+          sparse-checkout: |
+            app/src/main/assets/ayah-audio
+            app/src/main/java/com/aaris/quran
+            tools/ayah_audio
+      - name: Verify every public recording and check random access and resume
+        env:
+          VOICE: ${{ matrix.voice }}
+        run: |
+          javac -d "$RUNNER_TEMP" app/src/main/java/com/aaris/quran/{AyahArchive,AudioHttpRange}.java tools/ayah_audio/VerifyMirror.java
+          java -Xmx1400m -cp "$RUNNER_TEMP" com.aaris.quran.VerifyMirror "$VOICE"
+  existing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 3c73fc45f65e4d058ff50dcf1d539b292a9c3233
+          persist-credentials: false
+          sparse-checkout: |
+            app/src/main/assets
+      - name: Check Android emulator test prerequisites
+        run: |
+          ls -l /dev/kvm || true
+          ls "$ANDROID_HOME"/{emulator,system-images} || true
+          which sdkmanager avdmanager adb || true
+          df -h /
+          sdkmanager --list | grep -F 'system-images;android-33;' | head -20 || true
+      - name: Check every existing public word and Urdu download against its bundled hash
+        run: |
+          python3 -u - <<'PY'
+          import hashlib, json, subprocess, tempfile, concurrent.futures
+          from pathlib import Path
+          a=Path("app/src/main/assets")
+          words=json.loads((a/"quran-audio-word-catalog.json").read_text())
+          urdu=json.loads((a/"urdu-audio.json").read_text())
+          items=[(m['url'],m['bytes'],m['sha256']) for m in words['packs'].values()]
+          items+=[(urdu['release']+s+'.m4a',m['sourceBytes'],m['sourceSha256']) for s,m in urdu['surahs'].items()]
+          def check(item):
+              url,size,digest=item
+              assert url.startswith('https://github.com/sundamunda299-rok/quran-app-advance/releases/download/')
+              with tempfile.TemporaryDirectory() as d:
+                  path=Path(d)/'audio'
+                  subprocess.run(['curl','--retry','5','--proto','=https','-fsSL',url,'-o',str(path)],check=True)
+                  assert path.stat().st_size==size and hashlib.sha256(path.read_bytes()).hexdigest()==digest, url
+              return size
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              sizes=list(pool.map(check,items))
+          print("Verified",len(sizes),"public downloads,",sum(sizes),"bytes")
+          assert len(sizes)==228
+          PY
