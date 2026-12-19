@@ -27,6 +27,7 @@ import static com.aaris.quran.Glass.*;
 
 public final class MainActivity extends Activity {
     private QuranApp app;
+    private TodayDates todayDates;
     private ContentStore content;
     private LearningStore learning;
     private Bundle pendingStartupState;
@@ -412,7 +413,9 @@ public final class MainActivity extends Activity {
             voiceController==null?null:voiceController.retryState(),pendingVoiceStart,voiceProviderChoice,voiceHadLanguage);
         return null;
     }
-    @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();if(voiceController!=null){if(voiceController.isEnabled())prepareAudioForVoiceCapture();voiceController.setForeground(true);}resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();schedulePlaybackReveal();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
+    @Override protected void onPostResume(){super.onPostResume();resumed=true;deliverResearchPdfResult();deliverPreparedExportResult();deliverRestoreImportResult();
+        if(todayDates!=null)todayDates.setForeground(true);
+        if(voiceController!=null){if(voiceController.isEnabled())prepareAudioForVoiceCapture();voiceController.setForeground(true);}resumeVoiceAfterConfiguration();resumePendingSearch();refreshVoiceUi();schedulePlaybackReveal();if(ambientResumePending){ambientResumePending=false;beginAmbient();}}
     @Override public void onWindowFocusChanged(boolean hasFocus){
         super.onWindowFocusChanged(hasFocus);
         if(hasFocus&&followPlayback)schedulePlaybackReveal();
@@ -426,7 +429,9 @@ public final class MainActivity extends Activity {
         if(searching&&searchField!=null&&activeSearchRefresh!=null
                 &&!searchQuery.equals(displayedSearchQuery()))activeSearchRefresh.run();
     }
-    @Override protected void onPause(){pausedVoiceAnchorId=visibleVoiceResumeAnchor();resumed=false;if(voiceController!=null)voiceController.setForeground(false);cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();}
+    @Override protected void onPause(){
+        if(todayDates!=null)todayDates.setForeground(false);
+        pausedVoiceAnchorId=visibleVoiceResumeAnchor();resumed=false;if(voiceController!=null)voiceController.setForeground(false);cancelVoiceFollow();refreshVoiceUi();captureReaderPosition();super.onPause();}
     @Override protected void onStop(){if(learning!=null&&readingPosition!=null)learning.setReadingPosition(readingPosition.anchorId,readingPosition.encode());super.onStop();}
     @Override protected void onDestroy(){dismissVoiceLanguagePicker();if(speechConsent!=null)speechConsent.dismiss();if(voiceController!=null)voiceController.close();cancelVoiceFollow();voiceWorker.shutdownNow();disposeReaderGlide();disposeHadithVoice();wordAudioPromptGeneration++;if(root!=null)root.removeCallbacks(voiceDockPosition);ui.removeCallbacksAndMessages(null);searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();hadithBrowseGeneration.incrementAndGet();if(hadithBrowseTask!=null)hadithBrowseTask.cancel(true);hadithBrowseTask=null;Dialog dialog=activeDialog;activeDialog=null;if(dialog!=null)dialog.dismiss();Dialog restore=restorePrompt;restorePrompt=null;if(restore!=null)restore.dismiss();if(app!=null)app.removeRecitationListener(recitationListener);if(app!=null)app.removeExplicitRecitationListener(recitationPlaybackListener);if(app!=null)app.removeHadithListener(hadithListener);if(app!=null)app.removeOperationListener(operationListener);if(app!=null&&app.researchPdfChanged==researchPdfListener)app.researchPdfChanged=null;if(app!=null&&app.preparedExportChanged==preparedExportListener)app.preparedExportChanged=null;if(app!=null&&app.restoreImportChanged==restoreImportListener)app.restoreImportChanged=null;if(translationSpeech!=null)translationSpeech.close();super.onDestroy();}
     private boolean openRecitationIntent(Intent intent){
@@ -466,6 +471,7 @@ public final class MainActivity extends Activity {
     }
     private void show(){
         if(content==null||isDestroyed()||isFinishing())return;
+        todayDates=null;
         if(tab!=1||!reading)detachPlaybackFollow();
         markManualVoiceNavigation();disposeReaderGlide();searchField=null;searchStatus=null;renderedSearchQuery=null;
         wordAudioPromptGeneration++;
@@ -666,8 +672,9 @@ public final class MainActivity extends Activity {
     private void today(){
         mainTabHeading("Today");
         LinearLayout page=scrollBody();pad(page,16,4);
-        page.addView(new TodayDates(this,highContrast,()->sheet("Today's dates"),this::open),
-                new LinearLayout.LayoutParams(-1,-2));
+        todayDates=new TodayDates(this,highContrast,()->sheet("Today's dates"),this::open);
+        todayDates.setForeground(resumed);
+        page.addView(todayDates,new LinearLayout.LayoutParams(-1,-2));
         ContentStore.Surah s=content.surah(readerSurah);
         RecallTarget lastPlace=readingPosition==null?null:RecallTarget.parse(readingPosition.anchorId);
         int resumeAyah=lastPlace==null?readerStart:lastPlace.ayah;
@@ -1397,6 +1404,10 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
+        if(request==TodayDates.LOCATION_PERMISSION){
+            if(todayDates!=null&&!isDestroyed())todayDates.permissionResult(results.length>0);
+            return;
+        }
         if(request==NOTIFICATIONS)beginAmbient();
         if(request!=VOICE_PERMISSION||!pendingVoiceStart||isDestroyed())return;
         if(results.length==0||permissions.length==0){
@@ -4108,7 +4119,9 @@ public final class MainActivity extends Activity {
             c.addView(buttons);
         }
     }
-    private String dueLabel(long due){long delta=due-System.currentTimeMillis(),days=delta/Recall.DAY;return due<=System.currentTimeMillis()?"Due now":delta<Recall.DAY?"Later today":days+" day"+(days==1?"":"s");}
+    private String dueLabel(long due){
+        return Recall.dueLabel(due,java.time.ZonedDateTime.now());
+    }
     private String firstWords(String text,int n){String[] a=text.split("\\s+");return String.join(" ",Arrays.copyOfRange(a,0,Math.min(n,a.length)));}
     private List<Recall.State> dueQueue(){
         captureReaderPosition();
@@ -4281,6 +4294,7 @@ public final class MainActivity extends Activity {
     }
 
     private void searchScreen(){
+        todayDates=null;
         detachPlaybackFollow();
         boolean newVoicePhrase=voiceEnabled()&&voiceFollowMode&&dispatchingVoiceTicket==0;
         // Opening search for this same speech ticket must keep its backpressure owner alive.

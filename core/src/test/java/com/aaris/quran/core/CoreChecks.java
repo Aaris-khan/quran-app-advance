@@ -1,5 +1,6 @@
 package com.aaris.quran.core;
 
+import java.time.ZonedDateTime;
 import java.util.*;
 
 /** Dependency-free behavioral regressions. Synthetic text is never shipped as evidence. */
@@ -95,6 +96,16 @@ public final class CoreChecks {
         check(conceptResult.ayah.number==1&&conceptResult.meaning,"Quran remembered-question lane is ranked and labeled as meaning evidence");
         check(Arabic.safe("أَ").equals("أ"),"Safe lane preserves hamza");
         check(!Arabic.tolerant("نية").equals(Arabic.tolerant("نيه")),"Ta marbuta is not ha");
+        ZonedDateTime late=ZonedDateTime.parse("2026-12-31T23:55+05:45[Asia/Kathmandu]");
+        check(Recall.dueLabel(late.toInstant().toEpochMilli(), late).equals("Due now"),"Due at this instant");
+        check(Recall.dueLabel(late.plusMinutes(10).toInstant().toEpochMilli(), late).equals("Tomorrow"),
+                "A ten-minute delay can cross the local year boundary");
+        ZonedDateTime spring=ZonedDateTime.parse("2026-03-07T23:50-05:00[America/New_York]");
+        check(Recall.dueLabel(spring.plusHours(23).plusMinutes(15).toInstant().toEpochMilli(),spring).equals("In 2 days"),
+                "A short DST day can put two midnights within 24 hours");
+        ZonedDateTime fall=ZonedDateTime.parse("2026-11-01T00:15-04:00[America/New_York]");
+        check(Recall.dueLabel(fall.plusHours(24).toInstant().toEpochMilli(),fall).equals("Later today"),
+                "A repeated hour can keep a 24-hour delay on the same civil date");
         Recall.ConservativeScheduler scheduler=new Recall.ConservativeScheduler();
         Recall.State fresh=new Recall.State("Q:1:1");
         check(scheduler.nextInterval(fresh,Recall.Kind.HARD)<scheduler.nextInterval(fresh,Recall.Kind.GOOD),"First HARD must return sooner than GOOD");

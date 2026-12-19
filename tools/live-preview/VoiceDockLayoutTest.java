@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.location.Location;
+import android.location.LocationManager;
 import android.os.Looper;
 import android.view.Choreographer;
 import android.view.View;
@@ -43,6 +45,7 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowChoreographer;
+import org.robolectric.shadows.ShadowLocationManager;
 import org.robolectric.shadows.ShadowView;
 
 /** Actual-app cold layout and accessible microphone geometry; no speech provider is simulated. */
@@ -261,11 +264,208 @@ public final class VoiceDockLayoutTest {
         }
     }
 
-    private static View findDateItem(View view,String label){
+    private static Location fix(double latitude,double longitude){
+        Location result=new Location(LocationManager.NETWORK_PROVIDER);
+        result.setLatitude(latitude);result.setLongitude(longitude);result.setAccuracy(2000);
+        result.setTime(System.currentTimeMillis());
+        result.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());
+        return result;
+    }
+
+    private static ShadowLocationManager networkOnly(QuranApp app){
+        ShadowLocationManager manager=Shadows.shadowOf(app.getSystemService(LocationManager.class));
+        manager.setLocationEnabled(true);
+        manager.removeProvider(LocationManager.FUSED_PROVIDER);
+        manager.removeProvider(LocationManager.GPS_PROVIDER);
+        manager.setProviderEnabled(LocationManager.NETWORK_PROVIDER,true);
+        return manager;
+    }
+
+    @Test public void calendarPermissionIsOptionalAndOnlyRequestedOnTap() throws Exception {
+        readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        ShadowLocationManager manager=networkOnly(app);
+        Shadows.shadowOf(app).denyPermissions(SunsetLocation.PERMISSION);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(300);
+            MainActivity activity=host.get();
+            LinearLayout nav=(LinearLayout)view(activity,"bottom");
+            assertTrue(nav.getChildAt(0).performClick());pump(150);
+            TodayDates dates=(TodayDates)view(activity,"todayDates");
+            View card=findDateItem(dates,null);
+            assertNull(Shadows.shadowOf(activity).getLastRequestedPermission());
+            assertFalse(card.getContentDescription().toString().contains("Iftar"));
+            assertTrue(findDateItem(dates,"Use my location for sunset").performClick());
+            var request=Shadows.shadowOf(activity).getLastRequestedPermission();
+            assertEquals(TodayDates.LOCATION_PERMISSION,request.requestCode);
+            assertArrayEquals(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION},request.requestedPermissions);
+            activity.onRequestPermissionsResult(request.requestCode,request.requestedPermissions,
+                    new int[]{android.content.pm.PackageManager.PERMISSION_DENIED});pump(60);
+            assertTrue(manager.getLocationUpdateListeners().isEmpty());
+            assertFalse(card.getContentDescription().toString().contains("Local sunset"));
+            host.pause();
+            Shadows.shadowOf(app).grantPermissions(SunsetLocation.PERMISSION);
+            manager.setLastKnownLocation(LocationManager.NETWORK_PROVIDER,fix(19.08,72.88));
+            host.resume();pump(60);
+            assertTrue(card.getContentDescription().toString(),card.getContentDescription().toString().contains("Local sunset"));
+            assertEquals("Only the denial flag may be saved",java.util.Set.of("location_denied"),
+                    activity.getSharedPreferences("today_dates",Context.MODE_PRIVATE).getAll().keySet());
+            host.pause();
+            Shadows.shadowOf(app).denyPermissions(SunsetLocation.PERMISSION);
+            host.resume();pump(60);
+            assertFalse(card.getContentDescription().toString().contains("Local sunset"));
+            assertTrue(manager.getLocationUpdateListeners().isEmpty());
+        }
+    }
+
+    @Test public void automaticSunsetRejectsStaleFixAndMovesWithinOneZone() throws Exception {
+        readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        ShadowLocationManager manager=networkOnly(app);
+        Shadows.shadowOf(app).grantPermissions(SunsetLocation.PERMISSION);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(300);
+            MainActivity activity=host.get();
+            AtomicReference<ZonedDateTime> now=new AtomicReference<>(
+                    ZonedDateTime.parse("2027-02-08T17:45+05:30[Asia/Kolkata]"));
+            LinearLayout screen=new LinearLayout(activity),sheet=new LinearLayout(activity);
+            screen.setOrientation(LinearLayout.VERTICAL);
+            Location old=fix(19.08,72.88);
+            old.setElapsedRealtimeNanos(old.getElapsedRealtimeNanos()-TimeUnit.HOURS.toNanos(2));
+            manager.setLastKnownLocation(LocationManager.NETWORK_PROVIDER,old);
+            TodayDates dates=new TodayDates(activity,false,()->sheet,(s,a)->fail(),now::get);
+            screen.addView(dates);screen.addView(sheet);activity.setContentView(screen);pump(90);
+            View card=findDateItem(dates,null);
+            assertTrue(card.performClick());pump(45);
+            String provisional=card.getContentDescription().toString();
+            assertTrue(provisional,provisional.contains("Kolkata")&&!provisional.contains("Iftar"));
+            assertFalse(manager.getLocationUpdateListeners().isEmpty());
+            manager.simulateLocation(fix(19.08,72.88));pump(120);
+            String west=card.getContentDescription().toString();
+            assertTrue(west,west.contains("Local sunset")&&west.contains("Fast 1 ")&&west.contains("Local Iftar"));
+            assertTrue(west.startsWith(findDateItem(sheet,null).getContentDescription().toString()));
+            assertNotNull(findDateItem(sheet,"Near Mumbai",true));
+            assertTrue(manager.getLocationUpdateListeners().isEmpty());
+            dates.setForeground(false);
+            manager.setLastKnownLocation(LocationManager.NETWORK_PROVIDER,fix(26.14,91.74));
+            dates.setForeground(true);pump(60);
+            String east=card.getContentDescription().toString();
+            assertTrue(east,east.contains("Night 2")&&!east.contains("Iftar"));
+            assertTrue(east.startsWith(findDateItem(sheet,null).getContentDescription().toString()));
+            now.set(now.get().withZoneSameInstant(ZoneId.of("America/New_York")));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIMEZONE_CHANGED));pump(90);
+            String moved=card.getContentDescription().toString();
+            assertTrue(moved,moved.contains("New York")&&!moved.contains("Iftar"));
+            manager.simulateLocation(fix(40.71,-74.01));pump(90);
+            assertTrue(card.getContentDescription().toString().contains("Local Iftar"));
+            manager.setLocationEnabled(false);
+            activity.sendBroadcast(new Intent(LocationManager.MODE_CHANGED_ACTION));pump(90);
+            assertFalse(card.getContentDescription().toString().contains("Iftar"));
+            assertTrue(findDateItem(dates,"Turn on device location").isShown());
+            now.set(ZonedDateTime.parse("2028-06-22T23:59Z[Atlantic/Reykjavik]"));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIMEZONE_CHANGED));pump(90);
+            String late=card.getContentDescription().toString();
+            assertTrue(late,late.contains("on 23 Jun 2028")&&late.contains("22 Jun 2028"));
+            now.set(now.get().plusMinutes(4));
+            activity.sendBroadcast(new Intent(Intent.ACTION_DATE_CHANGED));pump(90);
+            assertFalse(findDateItem(dates,"Al-Kahf · 18 (١٨)").isShown());
+            now.set(now.get().plusMinutes(1));
+            activity.sendBroadcast(new Intent(Intent.ACTION_TIME_CHANGED));pump(90);
+            assertTrue(findDateItem(dates,"Al-Kahf · 18 (١٨)").isShown());
+            assertTrue(activity.getSharedPreferences("today_dates",Context.MODE_PRIVATE).getAll().isEmpty());
+        }
+    }
+
+    @Test public void sunsetRequestExpiresAndRejectsInvalidOrLateResults() throws Exception {
+        readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        ShadowLocationManager manager=networkOnly(app);
+        Shadows.shadowOf(app).grantPermissions(SunsetLocation.PERMISSION);
+        java.util.concurrent.atomic.AtomicInteger updates=new java.util.concurrent.atomic.AtomicInteger();
+        SunsetLocation device=new SunsetLocation(app,updates::incrementAndGet);
+        Location bad=fix(19.08,72.88);bad.setAccuracy(100000);
+        manager.setLastKnownLocation(LocationManager.NETWORK_PROVIDER,bad);
+        assertNull(device.current());
+        assertTrue(device.searching());
+        var request=manager.getLocationUpdateListeners().get(0);
+        request.onLocationChanged(fix(Double.NaN,72.88));
+        Location future=fix(19.08,72.88);
+        future.setElapsedRealtimeNanos(future.getElapsedRealtimeNanos()+TimeUnit.HOURS.toNanos(1));
+        request.onLocationChanged(future);
+        assertEquals(0,updates.get());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(13));
+        assertFalse(device.searching());
+        assertTrue(manager.getLocationUpdateListeners().isEmpty());
+        assertEquals(1,updates.get());
+        request.onLocationChanged(fix(19.08,72.88));
+        assertNull(device.current());
+        assertEquals("No retry loop or stale delivery",1,updates.get());
+        assertFalse(device.searching());
+    }
+
+    @Test public void manualCityOwnsItsDateAndCancelsPendingLocation() throws Exception {
+        readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        ShadowLocationManager manager=networkOnly(app);
+        Shadows.shadowOf(app).grantPermissions(SunsetLocation.PERMISSION);
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create().start().resume().visible();pump(300);
+            MainActivity activity=host.get();
+            SunsetPlaces places=SunsetPlaces.get(activity);
+            assertEquals("Kolkata",places.reference(ZoneId.of("Asia/Calcutta")).name);
+            assertNull(places.reference(ZoneId.of("UTC")));
+            assertEquals("Asia/Kolkata",places.city("Port Blair").zone);
+            assertTrue(places.choices().length>=450);
+            for(SunsetPlaces.Place place:places.choices()){
+                assertTrue(place.name,Math.abs(place.lat)<90&&Math.abs(place.lon)<=180);
+                assertNotNull(place.name,places.city(place.name));
+            }
+            LinearLayout screen=new LinearLayout(activity),sheet=new LinearLayout(activity);
+            screen.setOrientation(LinearLayout.VERTICAL);
+            TodayDates dates=new TodayDates(activity,false,()->sheet,(s,a)->fail(),
+                    ()->ZonedDateTime.parse("2027-02-08T02:00+05:30[Asia/Kolkata]"));
+            screen.addView(dates);screen.addView(sheet);activity.setContentView(screen);pump(90);
+            View card=findDateItem(dates,null);
+            assertTrue(card.performClick());pump(45);
+            assertTrue(findDateItem(sheet,"Choose city").performClick());pump(120);
+            android.app.AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
+            android.widget.ListView list=dialog.getListView();
+            EditText search=(EditText)findDateItem(dialog.getWindow().getDecorView(),"");
+            assertNotNull(search);
+            assertEquals(0,dialog.getWindow().getAttributes().flags
+                    & android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            search.setText("new yo");
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+            while(list.getCount()!=1&&System.nanoTime()<deadline){pump(30);Thread.sleep(10);}
+            assertEquals(1,list.getCount());
+            assertEquals("New York",list.getItemAtPosition(0).toString());
+            manager.simulateLocation(fix(11.62,92.73)); // Delivered after the manual selection.
+            assertTrue(list.performItemClick(null,0,0));pump(120);
+            assertTrue(manager.getLocationUpdateListeners().isEmpty());
+            String city=card.getContentDescription().toString();
+            assertTrue(city,city.contains("New York")&&city.contains("7 Feb 2027")&&city.contains("29 Sha'ban"));
+            assertTrue(findDateItem(sheet,"Phone time").performClick());pump(60);
+            assertTrue(card.getContentDescription().toString().contains("8 Feb 2027"));
+            assertTrue(findDateItem(sheet,"Automatic").performClick());pump(60);
+            assertTrue(card.getContentDescription().toString().contains("Local sunset"));
+            manager.setLastKnownLocation(LocationManager.NETWORK_PROVIDER,null);
+            manager.setLastKnownLocation(LocationManager.PASSIVE_PROVIDER,null);
+            dates.setForeground(false);dates.setForeground(true);pump(60);
+            assertFalse(manager.getLocationUpdateListeners().isEmpty());
+            activity.setContentView(new View(activity));pump(60);
+            assertTrue(manager.getLocationUpdateListeners().isEmpty());
+        }
+    }
+
+    private static View findDateItem(View view,String label){return findDateItem(view,label,false);}
+    private static View findDateItem(View view,String label,boolean partial){
         if(label==null && view instanceof DateStrip)return view;
-        if(label!=null && view instanceof TextView && label.contentEquals(((TextView)view).getText()))return view;
+        if(label!=null && view instanceof TextView){
+            String value=((TextView)view).getText().toString();
+            if(partial?value.contains(label):value.equals(label))return view;
+        }
         if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
-            View result=findDateItem(((ViewGroup)view).getChildAt(i),label);
+            View result=findDateItem(((ViewGroup)view).getChildAt(i),label,partial);
             if(result!=null)return result;
         }
         return null;

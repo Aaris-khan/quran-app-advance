@@ -35,18 +35,22 @@ public final class SkyClock {
         public final boolean estimated;
         /** Actual estimated sunset, including the offset in a repeated hour. Null in fixed mode. */
         public final ZonedDateTime setAt;
+        /** Date of the daylight ending at setAt. Local summer sunset can spill past midnight. */
+        final LocalDate daylightDate;
         private final Morning before, after;
 
         private SunTimes(LocalTime fixed) {
             estimated = false;
             setAt = null;
+            daylightDate = null;
             before = after = null;
             dawn = LocalTime.of(5, 0);
             sunrise = LocalTime.of(6, 0);
             sunset = validMaghrib(fixed) ? fixed : DEFAULT_MAGHRIB;
         }
 
-        private SunTimes(Morning before, ZonedDateTime setAt, Morning after) {
+        private SunTimes(LocalDate daylightDate, Morning before, ZonedDateTime setAt, Morning after) {
+            this.daylightDate = daylightDate;
             estimated = true;
             this.before = before;
             this.after = after;
@@ -119,12 +123,43 @@ public final class SkyClock {
             ZonedDateTime adjacent = event(base.plusDays(delta), zone, lat, longitude, 90.833, true);
             if (adjacent != null && adjacent.toLocalDate().equals(date)) return fixed(fallback);
         }
+        return withMornings(date, base, set, lat, longitude, fallback);
+    }
+
+    /**
+     * For a local observer use the solar day containing local noon. Around the summer solstice,
+     * a sunset just after midnight still ends yesterday's daylight. A civil date with no sunset
+     * (or two) need not be a polar day. Distant cities shown in phone time use solar() instead.
+     */
+    public static SunTimes localSolar(ZonedDateTime now, double latitude, double longitude, LocalTime fallback) {
+        if (!(Math.abs(latitude) < 90 && Math.abs(longitude) <= 180)) return fixed(fallback);
+        LocalDate day = now.toLocalDate();
+        ZoneId zone = now.getZone();
+        double lat = Math.toRadians(latitude);
+        // Shift UTC by the observer's longitude to identify the mean solar date, including
+        // islands across the date line. Do not assume that the day's UTC offset is constant.
+        LocalDate base = day.atTime(LocalTime.NOON).atZone(zone).withZoneSameInstant(ZoneOffset.UTC)
+                .plusMinutes(Math.round(4 * longitude)).toLocalDate();
+        if (now.toLocalTime().isBefore(LocalTime.NOON)) {
+            ZonedDateTime previous = event(base.minusDays(1), zone, lat, longitude, 90.833, true);
+            if (previous != null && previous.toLocalDate().equals(day) && now.isBefore(previous)) {
+                return withMornings(day.minusDays(1), base.minusDays(1), previous, lat, longitude, fallback);
+            }
+        }
+        ZonedDateTime set = event(base, zone, lat, longitude, 90.833, true);
+        if (set == null) return fixed(fallback);
+        return withMornings(day, base, set, lat, longitude, fallback);
+    }
+
+    private static SunTimes withMornings(LocalDate day, LocalDate base, ZonedDateTime set,
+                                         double lat, double longitude, LocalTime fallback) {
+        ZoneId zone = set.getZone();
         // Keep the two mornings around this sunset. Zero or two sunrises can fall within a
         // single phone date, including on a clock change or when sunrise crosses midnight.
         Morning before = new Morning(base, zone, lat, longitude);
         Morning after = new Morning(base.plusDays(1), zone, lat, longitude);
         if (before.rise == null || after.rise == null) return fixed(fallback);
-        return new SunTimes(before, set, after);
+        return new SunTimes(day, before, set, after);
     }
 
     private static ZonedDateTime event(LocalDate date, ZoneId zone, double lat, double longitude,

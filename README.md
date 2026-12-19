@@ -5,6 +5,9 @@ A calm native Android Quran reader with a private learning ledger and local evid
 The front is a quiet Mushaf. The durable foundation is original source text, stable coordinates,
 an append-only learning history and rebuildable indexes. AI never supplies scripture or citations.
 
+On **Today**, [the calendar](docs/TODAY_DATES.md) estimates sunset automatically using the phone's time zone.
+Tap **Use my location for sunset** for a local estimate, or choose a city or fixed time without sharing location.
+
 ## Build
 
 Requirements: Python 3.10+, JDK 17, Android SDK 35. No paid service or API key.

@@ -79,8 +79,10 @@ public final class HijriCalendar {
             civil = now.toLocalDate();
             afterSunset = sun.afterSunset(now);
             night = sun.night(now);
-            rolledOver = atMaghrib && afterSunset;
-            LocalDate shown = rolledOver ? civil.plusDays(1) : civil;
+            LocalDate daylight = sun.daylightDate == null ? civil : sun.daylightDate;
+            LocalDate sunsetDay = afterSunset ? daylight.plusDays(1) : daylight;
+            LocalDate shown = atMaghrib ? sunsetDay : civil;
+            rolledOver = shown.isAfter(civil);
             hijri = from(shown, offset);
             weekday = WEEKDAYS[shown.getDayOfWeek().getValue() - 1];
             phase = SkyClock.phase(now.toInstant());
@@ -88,7 +90,6 @@ public final class HijriCalendar {
             // The weekday is local. Changing the sighting correction cannot move Friday.
             // A night and the fast that follows it belong to the same sunset interval.
             // In a distant phone zone the next dawn can precede phone midnight.
-            LocalDate sunsetDay = afterSunset ? civil.plusDays(1) : civil;
             friday = sunsetDay.getDayOfWeek() == DayOfWeek.FRIDAY;
             HijriCalendar evening = sunsetDay.equals(shown) ? hijri : from(sunsetDay, offset);
             boolean beforeDawn = sun.nightUntilDawn(now);
@@ -104,7 +105,7 @@ public final class HijriCalendar {
             else expectedFirstFast = remaining > 0 && ramadanFast == 0 ? shown.plusDays(remaining) : null;
             expectedEid = afterSunset && evening.month == 10 && evening.day == 1 ? sunsetDay : null;
             // On the evening of the 29th the displayed date may already read 1 or 30.
-            HijriCalendar daytime = rolledOver ? from(civil, offset) : hijri;
+            HijriCalendar daytime = daylight.equals(shown) ? hijri : from(daylight, offset);
             sightingEvening = afterSunset && beforeDawn && daytime.day == 29
                     && (daytime.month == 8 || daytime.month == 9);
         }

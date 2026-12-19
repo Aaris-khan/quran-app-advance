@@ -698,6 +698,7 @@ def main():
     assert 'hadith&&app.hadith.record(id)==null' not in main_activity_text, 'Saved Hadith shortcut validation must not query SQLite on the UI thread'
     assert 'Loading Arabic source evidence and grades' in main_activity_text and 'hadithBrowseWorker.submit' in research_pdf_share, 'Hadith comparison preview must load grades off the UI thread'
     assert permissions == {'android.permission.INTERNET', 'android.permission.RECORD_AUDIO', 'android.permission.SYSTEM_ALERT_WINDOW',
+                           'android.permission.ACCESS_COARSE_LOCATION',
                            'android.permission.FOREGROUND_SERVICE',
                            'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
                            'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',

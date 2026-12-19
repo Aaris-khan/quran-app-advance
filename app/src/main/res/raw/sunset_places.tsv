@@ -1,0 +1,469 @@
+# IANA tzdb 2026c zone.tab and aliases (public domain). Degrees east and north are positive.
+# Name, time zone, latitude, longitude, optional zone aliases. First entry per zone is its reference.
+Abidjan	Africa/Abidjan	5.3167	-4.0333
+Accra	Africa/Accra	5.55	-0.2167
+Addis Ababa	Africa/Addis_Ababa	9.0333	38.7
+Algiers	Africa/Algiers	36.7833	3.05
+Asmara	Africa/Asmara	15.3333	38.8833	Africa/Asmera
+Bamako	Africa/Bamako	12.65	-8.0	Africa/Timbuktu
+Bangui	Africa/Bangui	4.3667	18.5833
+Banjul	Africa/Banjul	13.4667	-16.65
+Bissau	Africa/Bissau	11.85	-15.5833
+Blantyre	Africa/Blantyre	-15.7833	35.0
+Brazzaville	Africa/Brazzaville	-4.2667	15.2833
+Bujumbura	Africa/Bujumbura	-3.3833	29.3667
+Cairo	Africa/Cairo	30.05	31.25	Egypt
+Casablanca	Africa/Casablanca	33.65	-7.5833
+Ceuta	Africa/Ceuta	35.8833	-5.3167
+Conakry	Africa/Conakry	9.5167	-13.7167
+Dakar	Africa/Dakar	14.6667	-17.4333
+Dar es Salaam	Africa/Dar_es_Salaam	-6.8	39.2833
+Djibouti	Africa/Djibouti	11.6	43.15
+Douala	Africa/Douala	4.05	9.7
+El Aaiun	Africa/El_Aaiun	27.15	-13.2
+Freetown	Africa/Freetown	8.5	-13.25
+Gaborone	Africa/Gaborone	-24.65	25.9167
+Harare	Africa/Harare	-17.8333	31.05
+Johannesburg	Africa/Johannesburg	-26.25	28.0
+Juba	Africa/Juba	4.85	31.6167
+Kampala	Africa/Kampala	0.3167	32.4167
+Khartoum	Africa/Khartoum	15.6	32.5333
+Kigali	Africa/Kigali	-1.95	30.0667
+Kinshasa	Africa/Kinshasa	-4.3	15.3
+Lagos	Africa/Lagos	6.45	3.4
+Libreville	Africa/Libreville	0.3833	9.45
+Lome	Africa/Lome	6.1333	1.2167
+Luanda	Africa/Luanda	-8.8	13.2333
+Lubumbashi	Africa/Lubumbashi	-11.6667	27.4667
+Lusaka	Africa/Lusaka	-15.4167	28.2833
+Malabo	Africa/Malabo	3.75	8.7833
+Maputo	Africa/Maputo	-25.9667	32.5833
+Maseru	Africa/Maseru	-29.4667	27.5
+Mbabane	Africa/Mbabane	-26.3	31.1
+Mogadishu	Africa/Mogadishu	2.0667	45.3667
+Monrovia	Africa/Monrovia	6.3	-10.7833
+Nairobi	Africa/Nairobi	-1.2833	36.8167
+Ndjamena	Africa/Ndjamena	12.1167	15.05
+Niamey	Africa/Niamey	13.5167	2.1167
+Nouakchott	Africa/Nouakchott	18.1	-15.95
+Ouagadougou	Africa/Ouagadougou	12.3667	-1.5167
+Porto-Novo	Africa/Porto-Novo	6.4833	2.6167
+Sao Tome	Africa/Sao_Tome	0.3333	6.7333
+Tripoli	Africa/Tripoli	32.9	13.1833	Libya
+Tunis	Africa/Tunis	36.8	10.1833
+Windhoek	Africa/Windhoek	-22.5667	17.1
+Adak	America/Adak	51.88	-176.6581	US/Aleutian	America/Atka
+Anchorage	America/Anchorage	61.2181	-149.9003	US/Alaska
+Anguilla	America/Anguilla	18.2	-63.0667
+Antigua	America/Antigua	17.05	-61.8
+Araguaina	America/Araguaina	-7.2	-48.2
+Buenos Aires	America/Argentina/Buenos_Aires	-34.6	-58.45	America/Buenos_Aires
+Catamarca	America/Argentina/Catamarca	-28.4667	-65.7833	America/Catamarca	America/Argentina/ComodRivadavia
+Cordoba	America/Argentina/Cordoba	-31.4	-64.1833	America/Cordoba	America/Rosario
+Jujuy	America/Argentina/Jujuy	-24.1833	-65.3	America/Jujuy
+La Rioja	America/Argentina/La_Rioja	-29.4333	-66.85
+Mendoza	America/Argentina/Mendoza	-32.8833	-68.8167	America/Mendoza
+Rio Gallegos	America/Argentina/Rio_Gallegos	-51.6333	-69.2167
+Salta	America/Argentina/Salta	-24.7833	-65.4167
+San Juan	America/Argentina/San_Juan	-31.5333	-68.5167
+San Luis	America/Argentina/San_Luis	-33.3167	-66.35
+Tucuman	America/Argentina/Tucuman	-26.8167	-65.2167
+Ushuaia	America/Argentina/Ushuaia	-54.8	-68.3
+Aruba	America/Aruba	12.5	-69.9667
+Asuncion	America/Asuncion	-25.2667	-57.6667
+Atikokan	America/Atikokan	48.7586	-91.6217	America/Coral_Harbour
+Bahia	America/Bahia	-12.9833	-38.5167
+Bahia Banderas	America/Bahia_Banderas	20.8	-105.25
+Barbados	America/Barbados	13.1	-59.6167
+Belem	America/Belem	-1.45	-48.4833
+Belize	America/Belize	17.5	-88.2
+Blanc-Sablon	America/Blanc-Sablon	51.4167	-57.1167
+Boa Vista	America/Boa_Vista	2.8167	-60.6667
+Bogota	America/Bogota	4.6	-74.0833
+Boise	America/Boise	43.6136	-116.2025
+Cambridge Bay	America/Cambridge_Bay	69.1139	-105.0528
+Campo Grande	America/Campo_Grande	-20.45	-54.6167
+Cancun	America/Cancun	21.0833	-86.7667
+Caracas	America/Caracas	10.5	-66.9333
+Cayenne	America/Cayenne	4.9333	-52.3333
+Cayman	America/Cayman	19.3	-81.3833
+Chicago	America/Chicago	41.85	-87.65	CST6CDT	US/Central
+Chihuahua	America/Chihuahua	28.6333	-106.0833
+Ciudad Juarez	America/Ciudad_Juarez	31.7333	-106.4833
+Costa Rica	America/Costa_Rica	9.9333	-84.0833
+Coyhaique	America/Coyhaique	-45.5667	-72.0667
+Creston	America/Creston	49.1	-116.5167
+Cuiaba	America/Cuiaba	-15.5833	-56.0833
+Curacao	America/Curacao	12.1833	-69.0
+Danmarkshavn	America/Danmarkshavn	76.7667	-18.6667
+Dawson	America/Dawson	64.0667	-139.4167
+Dawson Creek	America/Dawson_Creek	55.7667	-120.2333
+Denver	America/Denver	39.7392	-104.9842	MST7MDT	Navajo	US/Mountain	America/Shiprock
+Detroit	America/Detroit	42.3314	-83.0458	US/Michigan
+Dominica	America/Dominica	15.3	-61.4
+Edmonton	America/Edmonton	53.55	-113.4667	Canada/Mountain	America/Yellowknife
+Eirunepe	America/Eirunepe	-6.6667	-69.8667
+El Salvador	America/El_Salvador	13.7	-89.2
+Fort Nelson	America/Fort_Nelson	58.8	-122.7
+Fortaleza	America/Fortaleza	-3.7167	-38.5
+Glace Bay	America/Glace_Bay	46.2	-59.95
+Goose Bay	America/Goose_Bay	53.3333	-60.4167
+Grand Turk	America/Grand_Turk	21.4667	-71.1333
+Grenada	America/Grenada	12.05	-61.75
+Guadeloupe	America/Guadeloupe	16.2333	-61.5333
+Guatemala	America/Guatemala	14.6333	-90.5167
+Guayaquil	America/Guayaquil	-2.1667	-79.8333
+Guyana	America/Guyana	6.8	-58.1667
+Halifax	America/Halifax	44.65	-63.6	Canada/Atlantic
+Havana	America/Havana	23.1333	-82.3667	Cuba
+Hermosillo	America/Hermosillo	29.0667	-110.9667
+Indianapolis	America/Indiana/Indianapolis	39.7683	-86.1581	US/East-Indiana	America/Indianapolis	America/Fort_Wayne
+Knox	America/Indiana/Knox	41.2958	-86.625	US/Indiana-Starke	America/Knox_IN
+Marengo	America/Indiana/Marengo	38.3756	-86.3447
+Petersburg	America/Indiana/Petersburg	38.4919	-87.2786
+Tell City	America/Indiana/Tell_City	37.9531	-86.7614
+Vevay	America/Indiana/Vevay	38.7478	-85.0672
+Vincennes	America/Indiana/Vincennes	38.6772	-87.5286
+Winamac	America/Indiana/Winamac	41.0514	-86.6031
+Inuvik	America/Inuvik	68.3497	-133.7167
+Iqaluit	America/Iqaluit	63.7333	-68.4667	America/Pangnirtung
+Jamaica	America/Jamaica	17.9681	-76.7933	Jamaica
+Juneau	America/Juneau	58.3019	-134.4197
+Louisville	America/Kentucky/Louisville	38.2542	-85.7594	America/Louisville
+Monticello	America/Kentucky/Monticello	36.8297	-84.8492
+Kralendijk	America/Kralendijk	12.1508	-68.2767
+La Paz	America/La_Paz	-16.5	-68.15
+Lima	America/Lima	-12.05	-77.05
+Los Angeles	America/Los_Angeles	34.0522	-118.2428	US/Pacific	PST8PDT
+Lower Princes	America/Lower_Princes	18.0514	-63.0472
+Maceio	America/Maceio	-9.6667	-35.7167
+Managua	America/Managua	12.15	-86.2833
+Manaus	America/Manaus	-3.1333	-60.0167	Brazil/West
+Marigot	America/Marigot	18.0667	-63.0833
+Martinique	America/Martinique	14.6	-61.0833
+Matamoros	America/Matamoros	25.8333	-97.5
+Mazatlan	America/Mazatlan	23.2167	-106.4167	Mexico/BajaSur
+Menominee	America/Menominee	45.1078	-87.6142
+Merida	America/Merida	20.9667	-89.6167
+Metlakatla	America/Metlakatla	55.1269	-131.5764
+Mexico City	America/Mexico_City	19.4	-99.15	Mexico/General
+Miquelon	America/Miquelon	47.05	-56.3333
+Moncton	America/Moncton	46.1	-64.7833
+Monterrey	America/Monterrey	25.6667	-100.3167
+Montevideo	America/Montevideo	-34.9092	-56.2125
+Montserrat	America/Montserrat	16.7167	-62.2167
+Nassau	America/Nassau	25.0833	-77.35
+New York	America/New_York	40.7142	-74.0064	EST5EDT	US/Eastern
+Nome	America/Nome	64.5011	-165.4064
+Noronha	America/Noronha	-3.85	-32.4167	Brazil/DeNoronha
+Beulah	America/North_Dakota/Beulah	47.2642	-101.7778
+Center	America/North_Dakota/Center	47.1164	-101.2992
+New Salem	America/North_Dakota/New_Salem	46.845	-101.4108
+Nuuk	America/Nuuk	64.1833	-51.7333	America/Godthab
+Ojinaga	America/Ojinaga	29.5667	-104.4167
+Panama	America/Panama	8.9667	-79.5333	EST
+Paramaribo	America/Paramaribo	5.8333	-55.1667
+Phoenix	America/Phoenix	33.4483	-112.0733	MST	US/Arizona
+Port-au-Prince	America/Port-au-Prince	18.5333	-72.3333
+Port of Spain	America/Port_of_Spain	10.65	-61.5167
+Porto Velho	America/Porto_Velho	-8.7667	-63.9
+Puerto Rico	America/Puerto_Rico	18.4683	-66.1061
+Punta Arenas	America/Punta_Arenas	-53.15	-70.9167
+Rankin Inlet	America/Rankin_Inlet	62.8167	-92.0831
+Recife	America/Recife	-8.05	-34.9
+Regina	America/Regina	50.4	-104.65	Canada/Saskatchewan
+Resolute	America/Resolute	74.6956	-94.8292
+Rio Branco	America/Rio_Branco	-9.9667	-67.8	Brazil/Acre	America/Porto_Acre
+Santarem	America/Santarem	-2.4333	-54.8667
+Santiago	America/Santiago	-33.45	-70.6667	Chile/Continental
+Santo Domingo	America/Santo_Domingo	18.4667	-69.9
+Sao Paulo	America/Sao_Paulo	-23.5333	-46.6167	Brazil/East
+Scoresbysund	America/Scoresbysund	70.4833	-21.9667
+Sitka	America/Sitka	57.1764	-135.3019
+St Barthelemy	America/St_Barthelemy	17.8833	-62.85
+St Johns	America/St_Johns	47.5667	-52.7167	Canada/Newfoundland
+St Kitts	America/St_Kitts	17.3	-62.7167
+St Lucia	America/St_Lucia	14.0167	-61.0
+St Thomas	America/St_Thomas	18.35	-64.9333	America/Virgin
+St Vincent	America/St_Vincent	13.15	-61.2333
+Swift Current	America/Swift_Current	50.2833	-107.8333
+Tegucigalpa	America/Tegucigalpa	14.1	-87.2167
+Thule	America/Thule	76.5667	-68.7833
+Tijuana	America/Tijuana	32.5333	-117.0167	Mexico/BajaNorte	America/Ensenada	America/Santa_Isabel
+Toronto	America/Toronto	43.65	-79.3833	Canada/Eastern	America/Montreal	America/Nipigon	America/Thunder_Bay
+Tortola	America/Tortola	18.45	-64.6167
+Vancouver	America/Vancouver	49.2667	-123.1167	Canada/Pacific
+Whitehorse	America/Whitehorse	60.7167	-135.05	Canada/Yukon
+Winnipeg	America/Winnipeg	49.8833	-97.15	Canada/Central	America/Rainy_River
+Yakutat	America/Yakutat	59.5469	-139.7272
+Casey	Antarctica/Casey	-66.2833	110.5167
+Davis	Antarctica/Davis	-68.5833	77.9667
+DumontDUrville	Antarctica/DumontDUrville	-66.6667	140.0167
+Macquarie	Antarctica/Macquarie	-54.5	158.95
+Mawson	Antarctica/Mawson	-67.6	62.8833
+McMurdo	Antarctica/McMurdo	-77.8333	166.6	Antarctica/South_Pole
+Palmer	Antarctica/Palmer	-64.8	-64.1
+Rothera	Antarctica/Rothera	-67.5667	-68.1333
+Syowa	Antarctica/Syowa	-69.0061	39.59
+Troll	Antarctica/Troll	-72.0114	2.535
+Vostok	Antarctica/Vostok	-78.4	106.9
+Longyearbyen	Arctic/Longyearbyen	78.0	16.0
+Aden	Asia/Aden	12.75	45.2
+Almaty	Asia/Almaty	43.25	76.95
+Amman	Asia/Amman	31.95	35.9333
+Anadyr	Asia/Anadyr	64.75	177.4833
+Aqtau	Asia/Aqtau	44.5167	50.2667
+Aqtobe	Asia/Aqtobe	50.2833	57.1667
+Ashgabat	Asia/Ashgabat	37.95	58.3833	Asia/Ashkhabad
+Atyrau	Asia/Atyrau	47.1167	51.9333
+Baghdad	Asia/Baghdad	33.35	44.4167
+Bahrain	Asia/Bahrain	26.3833	50.5833
+Baku	Asia/Baku	40.3833	49.85
+Bangkok	Asia/Bangkok	13.75	100.5167
+Barnaul	Asia/Barnaul	53.3667	83.75
+Beirut	Asia/Beirut	33.8833	35.5
+Bishkek	Asia/Bishkek	42.9	74.6
+Brunei	Asia/Brunei	4.9333	114.9167
+Chita	Asia/Chita	52.05	113.4667
+Colombo	Asia/Colombo	6.9333	79.85
+Damascus	Asia/Damascus	33.5	36.3
+Dhaka	Asia/Dhaka	23.7167	90.4167	Asia/Dacca
+Dili	Asia/Dili	-8.55	125.5833
+Dubai	Asia/Dubai	25.3	55.3
+Dushanbe	Asia/Dushanbe	38.5833	68.8
+Famagusta	Asia/Famagusta	35.1167	33.95
+Gaza	Asia/Gaza	31.5	34.4667
+Hebron	Asia/Hebron	31.5333	35.095
+Ho Chi Minh	Asia/Ho_Chi_Minh	10.75	106.6667	Asia/Saigon
+Hong Kong	Asia/Hong_Kong	22.2833	114.15	Hongkong
+Hovd	Asia/Hovd	48.0167	91.65
+Irkutsk	Asia/Irkutsk	52.2667	104.3333
+Jakarta	Asia/Jakarta	-6.1667	106.8
+Jayapura	Asia/Jayapura	-2.5333	140.7
+Jerusalem	Asia/Jerusalem	31.7806	35.2239	Israel	Asia/Tel_Aviv
+Kabul	Asia/Kabul	34.5167	69.2
+Kamchatka	Asia/Kamchatka	53.0167	158.65
+Karachi	Asia/Karachi	24.8667	67.05
+Kathmandu	Asia/Kathmandu	27.7167	85.3167	Asia/Katmandu
+Khandyga	Asia/Khandyga	62.6564	135.5539
+Kolkata	Asia/Kolkata	22.57	88.36	Asia/Calcutta
+Krasnoyarsk	Asia/Krasnoyarsk	56.0167	92.8333
+Kuala Lumpur	Asia/Kuala_Lumpur	3.1667	101.7
+Kuching	Asia/Kuching	1.55	110.3333
+Kuwait	Asia/Kuwait	29.3333	47.9833
+Macau	Asia/Macau	22.1972	113.5417	Asia/Macao
+Magadan	Asia/Magadan	59.5667	150.8
+Makassar	Asia/Makassar	-5.1167	119.4	Asia/Ujung_Pandang
+Manila	Asia/Manila	14.5867	120.9678
+Muscat	Asia/Muscat	23.6	58.5833
+Nicosia	Asia/Nicosia	35.1667	33.3667	Europe/Nicosia
+Novokuznetsk	Asia/Novokuznetsk	53.75	87.1167
+Novosibirsk	Asia/Novosibirsk	55.0333	82.9167
+Omsk	Asia/Omsk	55.0	73.4
+Oral	Asia/Oral	51.2167	51.35
+Phnom Penh	Asia/Phnom_Penh	11.55	104.9167
+Pontianak	Asia/Pontianak	-0.0333	109.3333
+Pyongyang	Asia/Pyongyang	39.0167	125.75
+Qatar	Asia/Qatar	25.2833	51.5333
+Qostanay	Asia/Qostanay	53.2	63.6167
+Qyzylorda	Asia/Qyzylorda	44.8	65.4667
+Riyadh	Asia/Riyadh	24.6333	46.7167
+Sakhalin	Asia/Sakhalin	46.9667	142.7
+Samarkand	Asia/Samarkand	39.6667	66.8
+Seoul	Asia/Seoul	37.55	126.9667	ROK
+Shanghai	Asia/Shanghai	31.2333	121.4667	PRC	Asia/Chongqing	Asia/Harbin	Asia/Chungking
+Singapore	Asia/Singapore	1.2833	103.85	Singapore
+Srednekolymsk	Asia/Srednekolymsk	67.4667	153.7167
+Taipei	Asia/Taipei	25.05	121.5	ROC
+Tashkent	Asia/Tashkent	41.3333	69.3
+Tbilisi	Asia/Tbilisi	41.7167	44.8167
+Tehran	Asia/Tehran	35.6667	51.4333	Iran
+Thimphu	Asia/Thimphu	27.4667	89.65	Asia/Thimbu
+Tokyo	Asia/Tokyo	35.6544	139.7447	Japan
+Tomsk	Asia/Tomsk	56.5	84.9667
+Ulaanbaatar	Asia/Ulaanbaatar	47.9167	106.8833	Asia/Choibalsan	Asia/Ulan_Bator
+Urumqi	Asia/Urumqi	43.8	87.5833	Asia/Kashgar
+Ust-Nera	Asia/Ust-Nera	64.5603	143.2267
+Vientiane	Asia/Vientiane	17.9667	102.6
+Vladivostok	Asia/Vladivostok	43.1667	131.9333
+Yakutsk	Asia/Yakutsk	62.0	129.6667
+Yangon	Asia/Yangon	16.7833	96.1667	Asia/Rangoon
+Yekaterinburg	Asia/Yekaterinburg	56.85	60.6
+Yerevan	Asia/Yerevan	40.1833	44.5
+Azores	Atlantic/Azores	37.7333	-25.6667
+Bermuda	Atlantic/Bermuda	32.2833	-64.7667
+Canary	Atlantic/Canary	28.1	-15.4
+Cape Verde	Atlantic/Cape_Verde	14.9167	-23.5167
+Faroe	Atlantic/Faroe	62.0167	-6.7667	Atlantic/Faeroe
+Madeira	Atlantic/Madeira	32.6333	-16.9
+Reykjavik	Atlantic/Reykjavik	64.15	-21.85	Iceland
+South Georgia	Atlantic/South_Georgia	-54.2667	-36.5333
+St Helena	Atlantic/St_Helena	-15.9167	-5.7
+Stanley	Atlantic/Stanley	-51.7	-57.85
+Adelaide	Australia/Adelaide	-34.9167	138.5833	Australia/South
+Brisbane	Australia/Brisbane	-27.4667	153.0333	Australia/Queensland
+Broken Hill	Australia/Broken_Hill	-31.95	141.45	Australia/Yancowinna
+Darwin	Australia/Darwin	-12.4667	130.8333	Australia/North
+Eucla	Australia/Eucla	-31.7167	128.8667
+Hobart	Australia/Hobart	-42.8833	147.3167	Australia/Tasmania	Australia/Currie
+Lindeman	Australia/Lindeman	-20.2667	149.0
+Lord Howe	Australia/Lord_Howe	-31.55	159.0833	Australia/LHI
+Melbourne	Australia/Melbourne	-37.8167	144.9667	Australia/Victoria
+Perth	Australia/Perth	-31.95	115.85	Australia/West
+Sydney	Australia/Sydney	-33.8667	151.2167	Australia/ACT	Australia/NSW	Australia/Canberra
+Amsterdam	Europe/Amsterdam	52.3667	4.9
+Andorra	Europe/Andorra	42.5	1.5167
+Astrakhan	Europe/Astrakhan	46.35	48.05
+Athens	Europe/Athens	37.9667	23.7167	EET
+Belgrade	Europe/Belgrade	44.8333	20.5
+Berlin	Europe/Berlin	52.5	13.3667
+Bratislava	Europe/Bratislava	48.15	17.1167
+Brussels	Europe/Brussels	50.8333	4.3333	CET	MET
+Bucharest	Europe/Bucharest	44.4333	26.1
+Budapest	Europe/Budapest	47.5	19.0833
+Busingen	Europe/Busingen	47.7	8.6833
+Chisinau	Europe/Chisinau	47.0	28.8333	Europe/Tiraspol
+Copenhagen	Europe/Copenhagen	55.6667	12.5833
+Dublin	Europe/Dublin	53.3333	-6.25	Eire
+Gibraltar	Europe/Gibraltar	36.1333	-5.35
+Guernsey	Europe/Guernsey	49.4547	-2.5361
+Helsinki	Europe/Helsinki	60.1667	24.9667
+Isle of Man	Europe/Isle_of_Man	54.15	-4.4667
+Istanbul	Europe/Istanbul	41.0167	28.9667	Turkey	Asia/Istanbul
+Jersey	Europe/Jersey	49.1836	-2.1067
+Kaliningrad	Europe/Kaliningrad	54.7167	20.5
+Kirov	Europe/Kirov	58.6	49.65
+Kyiv	Europe/Kyiv	50.4333	30.5167	Europe/Uzhgorod	Europe/Zaporozhye	Europe/Kiev
+Lisbon	Europe/Lisbon	38.7167	-9.1333	Portugal	WET
+Ljubljana	Europe/Ljubljana	46.05	14.5167
+London	Europe/London	51.5083	-0.1253	GB	GB-Eire	Europe/Belfast
+Luxembourg	Europe/Luxembourg	49.6	6.15
+Madrid	Europe/Madrid	40.4	-3.6833
+Malta	Europe/Malta	35.9	14.5167
+Mariehamn	Europe/Mariehamn	60.1	19.95
+Minsk	Europe/Minsk	53.9	27.5667
+Monaco	Europe/Monaco	43.7	7.3833
+Moscow	Europe/Moscow	55.7558	37.6178	W-SU
+Oslo	Europe/Oslo	59.9167	10.75	Atlantic/Jan_Mayen
+Paris	Europe/Paris	48.86	2.35
+Podgorica	Europe/Podgorica	42.4333	19.2667
+Prague	Europe/Prague	50.0833	14.4333
+Riga	Europe/Riga	56.95	24.1
+Rome	Europe/Rome	41.9	12.4833
+Samara	Europe/Samara	53.2	50.15
+San Marino	Europe/San_Marino	43.9167	12.4667
+Sarajevo	Europe/Sarajevo	43.8667	18.4167
+Saratov	Europe/Saratov	51.5667	46.0333
+Simferopol	Europe/Simferopol	44.95	34.1
+Skopje	Europe/Skopje	41.9833	21.4333
+Sofia	Europe/Sofia	42.6833	23.3167
+Stockholm	Europe/Stockholm	59.3333	18.05
+Tallinn	Europe/Tallinn	59.4167	24.75
+Tirane	Europe/Tirane	41.3333	19.8333
+Ulyanovsk	Europe/Ulyanovsk	54.3333	48.4
+Vaduz	Europe/Vaduz	47.15	9.5167
+Vatican	Europe/Vatican	41.9022	12.4531
+Vienna	Europe/Vienna	48.2167	16.3333
+Vilnius	Europe/Vilnius	54.6833	25.3167
+Volgograd	Europe/Volgograd	48.7333	44.4167
+Warsaw	Europe/Warsaw	52.25	21.0	Poland
+Zagreb	Europe/Zagreb	45.8	15.9667
+Zurich	Europe/Zurich	47.3833	8.5333
+Antananarivo	Indian/Antananarivo	-18.9167	47.5167
+Chagos	Indian/Chagos	-7.3333	72.4167
+Christmas	Indian/Christmas	-10.4167	105.7167
+Cocos	Indian/Cocos	-12.1667	96.9167
+Comoro	Indian/Comoro	-11.6833	43.2667
+Kerguelen	Indian/Kerguelen	-49.3528	70.2175
+Mahe	Indian/Mahe	-4.6667	55.4667
+Maldives	Indian/Maldives	4.1667	73.5
+Mauritius	Indian/Mauritius	-20.1667	57.5
+Mayotte	Indian/Mayotte	-12.7833	45.2333
+Reunion	Indian/Reunion	-20.8667	55.4667
+Apia	Pacific/Apia	-13.8333	-171.7333
+Auckland	Pacific/Auckland	-36.8667	174.7667	NZ
+Bougainville	Pacific/Bougainville	-6.2167	155.5667
+Chatham	Pacific/Chatham	-43.95	-176.55	NZ-CHAT
+Chuuk	Pacific/Chuuk	7.4167	151.7833	Pacific/Truk	Pacific/Yap
+Easter	Pacific/Easter	-27.15	-109.4333	Chile/EasterIsland
+Efate	Pacific/Efate	-17.6667	168.4167
+Fakaofo	Pacific/Fakaofo	-9.3667	-171.2333
+Fiji	Pacific/Fiji	-18.1333	178.4167
+Funafuti	Pacific/Funafuti	-8.5167	179.2167
+Galapagos	Pacific/Galapagos	-0.9	-89.6
+Gambier	Pacific/Gambier	-23.1333	-134.95
+Guadalcanal	Pacific/Guadalcanal	-9.5333	160.2
+Guam	Pacific/Guam	13.4667	144.75
+Honolulu	Pacific/Honolulu	21.3069	-157.8583	US/Hawaii	Pacific/Johnston	HST
+Kanton	Pacific/Kanton	-2.7833	-171.7167	Pacific/Enderbury
+Kiritimati	Pacific/Kiritimati	1.8667	-157.3333
+Kosrae	Pacific/Kosrae	5.3167	162.9833
+Kwajalein	Pacific/Kwajalein	9.0833	167.3333	Kwajalein
+Majuro	Pacific/Majuro	7.15	171.2
+Marquesas	Pacific/Marquesas	-9.0	-139.5
+Midway	Pacific/Midway	28.2167	-177.3667
+Nauru	Pacific/Nauru	-0.5167	166.9167
+Niue	Pacific/Niue	-19.0167	-169.9167
+Norfolk	Pacific/Norfolk	-29.05	167.9667
+Noumea	Pacific/Noumea	-22.2667	166.45
+Pago Pago	Pacific/Pago_Pago	-14.2667	-170.7	US/Samoa	Pacific/Samoa
+Palau	Pacific/Palau	7.3333	134.4833
+Pitcairn	Pacific/Pitcairn	-25.0667	-130.0833
+Pohnpei	Pacific/Pohnpei	6.9667	158.2167	Pacific/Ponape
+Port Moresby	Pacific/Port_Moresby	-9.5	147.1667
+Rarotonga	Pacific/Rarotonga	-21.2333	-159.7667
+Saipan	Pacific/Saipan	15.2	145.75
+Tahiti	Pacific/Tahiti	-17.5333	-149.5667
+Tarawa	Pacific/Tarawa	1.4167	173.0
+Tongatapu	Pacific/Tongatapu	-21.1333	-175.2
+Wake	Pacific/Wake	19.2833	166.6167
+Wallis	Pacific/Wallis	-13.3	-176.1667
+# Additional city centres for manual selection
+Abu Dhabi	Asia/Dubai	24.45	54.38
+Agra	Asia/Kolkata	27.18	78.01
+Ahmedabad	Asia/Kolkata	23.02	72.57
+Aizawl	Asia/Kolkata	23.73	92.72
+Aligarh	Asia/Kolkata	27.90	78.09
+Bengaluru	Asia/Kolkata	12.97	77.59
+Bhopal	Asia/Kolkata	23.26	77.41
+Bhubaneswar	Asia/Kolkata	20.3	85.82
+Bhuj	Asia/Kolkata	23.24	69.67
+Birmingham	Europe/London	52.49	-1.89
+Chattogram	Asia/Dhaka	22.36	91.78
+Chennai	Asia/Kolkata	13.08	80.27
+Delhi	Asia/Kolkata	28.61	77.21
+Dibrugarh	Asia/Kolkata	27.48	94.91
+Gaya	Asia/Kolkata	24.8	85.0
+Guwahati	Asia/Kolkata	26.14	91.74
+Houston	America/Chicago	29.76	-95.37
+Hyderabad	Asia/Kolkata	17.39	78.49
+Imphal	Asia/Kolkata	24.82	93.94
+Indore	Asia/Kolkata	22.72	75.86
+Islamabad	Asia/Karachi	33.69	73.04
+Jaipur	Asia/Kolkata	26.91	75.79
+Jammu	Asia/Kolkata	32.73	74.86
+Jeddah	Asia/Riyadh	21.54	39.17
+Kanpur	Asia/Kolkata	26.45	80.33
+Kargil	Asia/Kolkata	34.56	76.13
+Kochi	Asia/Kolkata	9.93	76.27
+Kozhikode	Asia/Kolkata	11.26	75.78
+Lahore	Asia/Karachi	31.52	74.36
+Lucknow	Asia/Kolkata	26.85	80.95
+Madinah	Asia/Riyadh	24.47	39.61
+Makkah	Asia/Riyadh	21.42	39.83
+Manchester	Europe/London	53.48	-2.24
+Mumbai	Asia/Kolkata	19.08	72.88
+Mysuru	Asia/Kolkata	12.3	76.64
+Nagpur	Asia/Kolkata	21.15	79.09
+Patna	Asia/Kolkata	25.59	85.14
+Peshawar	Asia/Karachi	34.01	71.58
+Port Blair	Asia/Kolkata	11.62	92.73
+Pune	Asia/Kolkata	18.52	73.86
+Ranchi	Asia/Kolkata	23.34	85.31
+San Francisco	America/Los_Angeles	37.77	-122.42
+Srinagar	Asia/Kolkata	34.08	74.80
+Surat	Asia/Kolkata	21.17	72.83
+Sylhet	Asia/Dhaka	24.89	91.87
+Thiruvananthapuram	Asia/Kolkata	8.52	76.94
+Varanasi	Asia/Kolkata	25.32	82.97
+Washington DC	America/New_York	38.91	-77.04
