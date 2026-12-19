@@ -53,6 +53,8 @@ final class TodayDates extends LinearLayout {
     private final TextView locate;
     private boolean foreground = true;
     private ZoneId phoneZone;
+    private Place travelHint;
+    private Boolean travelCityTime;
     private final SharedPreferences prefs;
     private final DateStrip card;
     private final TextView juz, kahf;
@@ -154,6 +156,8 @@ final class TodayDates extends LinearLayout {
             refresh();
         } else {
             watchingClock = false;
+            travelHint = null;
+            travelCityTime = null;
             device.stop();
             removeCallbacks(tick);
             getContext().unregisterReceiver(clockChanges);
@@ -236,7 +240,8 @@ final class TodayDates extends LinearLayout {
         return label;
     }
 
-    private String calendarNote(Place city, LocalTime fixed) {
+    private String calendarNote(SunsetSchedule schedule) {
+        Place city = schedule.zoneOnly || schedule.checkClock ? null : schedule.place;
         String note = today.hijri.occasion();
         if (today.ramadanNight != 0) {
             note = (today.oddNight != 0 ? "Ramadan  ·  Odd night " : "Ramadan  ·  Night ")
@@ -257,7 +262,7 @@ final class TodayDates extends LinearLayout {
         // The next fast can already have started in the city before the phone reaches
         // midnight. Use the following sunset, never the time of an iftar that has passed.
         SkyClock.SunTimes end = today.afterSunset
-                ? SkyClock.solar(today.civil.plusDays(1), today.sun.setAt.getZone(), city.lat, city.lon, fixed)
+                ? schedule.forDay(today.civil.plusDays(1))
                 : today.sun;
         if (!end.estimated) return note;
         note += "  ·  " + city.name + " Iftar ≈ " + sunsetClock(end);
@@ -277,40 +282,41 @@ final class TodayDates extends LinearLayout {
         boolean auto = AUTO.equals(selection);
         if (!auto) device.stop();
         Location fix = auto && watchingClock ? device.current() : null;
-        boolean zoneOnly = auto && fix == null;
-        Place city = !auto ? places.city(selection) : zoneOnly ? places.reference(phoneZone)
-                : new Place("Local", phoneZone.getId(), fix.getLatitude(), fix.getLongitude());
-        // Older manual selections used phone time, even while abroad. Keep that choice on upgrade.
-        boolean cityClock = !auto && city != null && prefs.getBoolean("city_time", false);
-        ZonedDateTime now = cityClock ? phone.withZoneSameInstant(city.localZone(phoneZone)) : phone;
-        LocalTime fixed = manual();
-        SkyClock.SunTimes sun;
-        if (city == null) sun = SkyClock.fixed(fixed);
-        else if (auto || cityClock || city.localZone(phoneZone).equals(phoneZone)) {
-            sun = SkyClock.localSolar(now, city.lat, city.lon, fixed);
-        } else {
-            sun = SkyClock.solar(now.toLocalDate(), now.getZone(), city.lat, city.lon, fixed);
-        }
+        Place near = fix == null ? null : places.nearby(fix);
+        if (near != travelHint) travelCityTime = null;
+        // Use the actual coordinates even if a city name is available as a clock hint.
+        SunsetSchedule schedule = new SunsetSchedule(places, phone, manual(), auto, fix, near,
+                places.city(selection), prefs.getBoolean("city_time", false), travelCityTime);
+        travelHint = schedule.mismatch ? near : null;
+        if (travelHint == null) travelCityTime = null;
+        Place city = schedule.place;
+        ZonedDateTime now = schedule.now;
+        SkyClock.SunTimes sun = schedule.current();
         today = new Today(now, prefs.getInt("offset", 0), prefs.getBoolean("maghrib", true), sun);
         HijriCalendar h = today.hijri;
         // A time zone can span thousands of kilometres. Never offer its reference sunset as iftar.
-        String event = calendarNote(zoneOnly ? null : city, fixed);
+        String event = calendarNote(schedule);
         String source;
-        if (!sun.estimated) source = "Fixed Maghrib · " + clock(fixed)
+        if (!sun.estimated) source = "Fixed Maghrib · " + clock(sun.sunset)
                 + (auto || city != null ? "\nSunset unavailable" : "");
         else {
             String when = sunsetClock(sun);
             if (!sun.setAt.toLocalDate().equals(today.civil)) when += " on " + CIVIL_DATE.format(sun.setAt);
-            if (zoneOnly) source = "Sunset ≈ " + when + "\nTime zone estimate · " + city.name;
+            if (schedule.zoneOnly) source = "Sunset ≈ " + when + "\nTime zone estimate · " + city.name;
             else source = city.name + " sunset ≈ " + when;
         }
+        if (near != null) {
+            source += "\nNear " + near.name;
+            if (schedule.mismatch) source += (schedule.cityClock ? " · City time" : " · Phone time")
+                    + (schedule.checkClock ? " · Check time zone" : "");
+        }
         String note = clock(now.toLocalTime()) + "  ·  " + source + (event.isEmpty() ? "" : "\n" + event);
-        showLocate(locate, zoneOnly);
+        showLocate(locate, schedule.zoneOnly);
         card.update(today, note);
         juz.setVisibility(h.month == 9 ? VISIBLE : GONE);
         if (h.month == 9) juz.setText("Juz " + formatPaired(h.day));
         kahf.setVisibility(today.friday ? VISIBLE : GONE);
-        if (details != null) details.update(note, city, auto, zoneOnly, now);
+        if (details != null) details.update(note, schedule);
         // The selected boundary, midnight, dawn and solar estimates all have minute precision.
         // An open sheet shares the same clock. Never schedule an alarm or run in the background.
         if (watchingClock) {
@@ -357,6 +363,9 @@ final class TodayDates extends LinearLayout {
     private final class Details extends LinearLayout {
         private Dialog picker;
         private final DateStrip preview;
+        private final LinearLayout settings;
+        private final TextView settingsTab, monthTab;
+        private DateMonth month;
         private final TextView info, events, location, time, sunset, midnight, automatic, useLocal, cityTime, phoneTime;
         private final LinearLayout clockChoices;
         private final TextView[] offsets = new TextView[5], digits = new TextView[10];
@@ -366,18 +375,30 @@ final class TodayDates extends LinearLayout {
             Context c = getContext();
             setOrientation(VERTICAL);
             setLayoutDirection(LAYOUT_DIRECTION_LTR);
+            LinearLayout tabs = row(c);
+            tabs.setBaselineAligned(false);
+            settingsTab = choice("Date settings", () -> browse(false));
+            monthTab = choice("Month calendar", () -> browse(true));
+            addChoice(tabs, settingsTab, 0);
+            addChoice(tabs, monthTab, 0);
+            addView(tabs, new LayoutParams(-1, -2));
+            select(settingsTab, true);
+            settings = column(c);
+            settings.setPadding(0, dp(c, 8), 0, 0);
+            addView(settings, new LayoutParams(-1, -2));
             preview = new DateStrip(c, false, contrast);
-            addView(preview, new LayoutParams(-1, -2));
+            settings.addView(preview, new LayoutParams(-1, -2));
             info = text(c, "", 13, MUTED);
             pad(info, 2, 5);
             info.setTextDirection(TEXT_DIRECTION_LTR);
-            addView(info);
+            settings.addView(info);
             events = text(c, "", 13, MINT);
-            addView(events);
+            settings.addView(events);
 
             heading("Sunset location");
             LinearLayout source = group();
             automatic = choice("Automatic", () -> {
+                travelCityTime = null;
                 prefs.edit().putString("city", AUTO).apply();
                 refresh();
             });
@@ -385,18 +406,18 @@ final class TodayDates extends LinearLayout {
             addChoice(source, automatic, 4);
             addChoice(source, location, 4);
             useLocal = choice("", TodayDates.this::useLocation);
-            addAction(this, useLocal);
+            addAction(settings, useLocal);
             clockChoices = group();
             cityTime = choice("City time", () -> cityClock(true));
             phoneTime = choice("Phone time", () -> cityClock(false));
             addChoice(clockChoices, cityTime, 4);
             addChoice(clockChoices, phoneTime, 4);
             time = choice("", this::chooseTime);
-            addAction(this, time);
+            addAction(settings, time);
             TextView privacy = text(c, "Approximate location is optional. The app uses it only while Today is open "
                     + "and never saves or sends your coordinates. Sunset can vary within a time zone.", 12, MUTED);
             pad(privacy, 2, 6);
-            addView(privacy);
+            settings.addView(privacy);
 
             heading("Arabic digits");
             // Two rows preserve a comfortable reading size on narrow phones.
@@ -432,7 +453,7 @@ final class TodayDates extends LinearLayout {
             TextView advice = text(c, "Dates are calculated offline. Adjust for your local moon sighting. "
                     + "For iftar, confirm the time with your local mosque.", 12, MUTED);
             pad(advice, 2, 8);
-            addView(advice);
+            settings.addView(advice);
         }
 
         @Override protected void onDetachedFromWindow() {
@@ -441,17 +462,29 @@ final class TodayDates extends LinearLayout {
             super.onDetachedFromWindow();
         }
 
+        private void browse(boolean visible) {
+            if (visible && month == null) {
+                month = new DateMonth(getContext(), TodayDates.this::refresh, TodayDates.this::sunsetClock);
+                addView(month, new LayoutParams(-1, -2));
+            }
+            select(settingsTab, !visible);
+            select(monthTab, visible);
+            settings.setVisibility(visible ? GONE : VISIBLE);
+            if (month != null) month.setVisibility(visible ? VISIBLE : GONE);
+            refresh();
+        }
+
         private void heading(String title) {
             TextView label = text(getContext(), title, 14, INK);
             label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             label.setPadding(0, dp(getContext(), 10), 0, 0);
-            addView(label);
+            settings.addView(label);
         }
 
         private LinearLayout group() {
             LinearLayout group = row(getContext());
             group.setBaselineAligned(false);
-            addView(group, new LayoutParams(-1, -2));
+            settings.addView(group, new LayoutParams(-1, -2));
             return group;
         }
 
@@ -461,25 +494,37 @@ final class TodayDates extends LinearLayout {
         }
 
         private void cityClock(boolean local) {
-            prefs.edit().putBoolean("city_time", local).apply();
+            if (travelHint != null) travelCityTime = local;
+            else prefs.edit().putBoolean("city_time", local).apply();
             refresh();
         }
 
         private void chooseCity() {
             Context context = getContext();
             ArrayAdapter<Place> options = new ArrayAdapter<>(context, android.R.layout.simple_list_item_1,
-                    places.choices());
+                    places.search(context, "", phoneZone));
+            LinearLayout header = column(context);
             EditText search = new EditText(context);
             search.setSingleLine(true);
-            search.setHint("Search city");
+            search.setHint("City · शहर · شہر");
+            header.addView(search);
+            TextView empty = new TextView(context);
+            empty.setText("No match. Try another spelling or a nearby city.");
+            pad(empty, 12, 10);
+            empty.setVisibility(GONE);
+            header.addView(empty);
             search.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    options.getFilter().filter(s.toString().trim());
+                    options.setNotifyOnChange(false);
+                    options.clear();
+                    options.addAll(places.search(context, s.toString(), phoneZone));
+                    options.notifyDataSetChanged();
+                    empty.setVisibility(options.isEmpty() ? VISIBLE : GONE);
                 }
                 @Override public void afterTextChanged(Editable s) {}
             });
-            picker = new AlertDialog.Builder(context).setCustomTitle(search)
+            picker = new AlertDialog.Builder(context).setCustomTitle(header)
                     .setAdapter(options, (dialog, index) -> {
                         Place place = options.getItem(index);
                         if (place == null) return;
@@ -510,20 +555,35 @@ final class TodayDates extends LinearLayout {
             dialog.show();
         }
 
-        private void update(String note, Place chosen, boolean auto, boolean zoneOnly, ZonedDateTime now) {
+        private String compareClocks(ZonedDateTime now, Place near) {
+            ZonedDateTime phone = now.withZoneSameInstant(phoneZone);
+            ZonedDateTime city = now.withZoneSameInstant(near.localZone(phoneZone));
+            boolean differentDay = !phone.toLocalDate().equals(city.toLocalDate());
+            return "\nPhone · " + (differentDay ? CIVIL_DATE.format(phone) + " · " : "")
+                    + clock(phone.toLocalTime()) + "\n" + near.name + " · "
+                    + (differentDay ? CIVIL_DATE.format(city) + " · " : "") + clock(city.toLocalTime())
+                    + "\nChoose the clock to use while travelling.";
+        }
+
+        private void update(String note, SunsetSchedule schedule) {
+            int offset = HijriCalendar.clampOffset(prefs.getInt("offset", 0));
+            boolean atSunset = prefs.getBoolean("maghrib", true);
+            if (month != null && month.getVisibility() == VISIBLE) {
+                month.update(schedule, offset, atSunset);
+                return;
+            }
+            Place chosen = schedule.place, near = schedule.near;
+            ZonedDateTime now = schedule.now;
+            boolean auto = schedule.automatic, zoneOnly = schedule.zoneOnly;
             HijriCalendar h = today.hijri;
             preview.update(today, note);
-            Place near = auto && !zoneOnly ? places.nearby(chosen.lat, chosen.lon) : null;
-            boolean checkZone = near != null && !now.getOffset().equals(
-                    now.withZoneSameInstant(near.localZone(phoneZone)).getOffset());
             info.setText(h.monthName + " · " + formatPaired(h.month) + " / 12  ·  "
                     + today.civil.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
                     + " · " + formatPaired(today.civil.getMonthValue()) + " / 12"
                     + "\n" + (now.getZone().equals(phoneZone) ? "Phone time" : "City time")
                     + " · " + now.getZone().getId().replace('_', ' ')
                     + (today.rolledOver ? " · New Hijri day" : "")
-                    + (near != null ? "\nNear " + near.name : "")
-                    + (checkZone ? " · Check your phone time zone." : "")
+                    + (schedule.mismatch ? compareClocks(now, near) : "")
                     + (zoneOnly ? "\nUsing the phone time zone only." : "")
                     + (!today.sun.estimated && (auto || chosen != null) ? "\nSunset unavailable. Using fixed time." : ""));
             String hints = h.sacredMonth() ? "Sacred month" : "";
@@ -535,9 +595,7 @@ final class TodayDates extends LinearLayout {
             events.setText(hints);
             String marked = Integer.toString(h.day);
             for (int i = 0; i < digits.length; i++) select(digits[i], marked.indexOf('0' + i) >= 0);
-            int offset = HijriCalendar.clampOffset(prefs.getInt("offset", 0));
             for (int i = 0; i < offsets.length; i++) select(offsets[i], i - 2 == offset);
-            boolean atSunset = prefs.getBoolean("maghrib", true);
             midnight.setText(clock(LocalTime.MIDNIGHT));
             select(sunset, atSunset);
             select(midnight, !atSunset);
@@ -548,10 +606,10 @@ final class TodayDates extends LinearLayout {
             select(location, manualCity);
             time.setText(today.sun.estimated ? "Set fixed time" : "Fixed · " + clock(manual()));
             select(time, !auto && !manualCity);
-            clockChoices.setVisibility(manualCity && !chosen.localZone(phoneZone).equals(phoneZone) ? VISIBLE : GONE);
-            boolean cityClock = prefs.getBoolean("city_time", false);
-            select(cityTime, cityClock);
-            select(phoneTime, !cityClock);
+            clockChoices.setVisibility(schedule.mismatch || (manualCity
+                    && !chosen.localZone(phoneZone).equals(phoneZone)) ? VISIBLE : GONE);
+            select(cityTime, schedule.cityClock);
+            select(phoneTime, !schedule.cityClock && !schedule.checkClock);
         }
     }
 }

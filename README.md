@@ -7,6 +7,8 @@ an append-only learning history and rebuildable indexes. AI never supplies scrip
 
 On **Today**, [the calendar](docs/TODAY_DATES.md) estimates sunset automatically using the phone's time zone.
 Tap **Use my location for sunset** for a local estimate, or choose a city or fixed time without sharing location.
+Open **Month calendar** on the date card to see both calendars and the selected day's sunset.
+When travelling, check the city and phone clocks in **Date settings** if they disagree.
 
 ## Build
 
