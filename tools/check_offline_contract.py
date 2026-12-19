@@ -8,6 +8,7 @@ clips; timestamp slicing of a full-Surah recording is forbidden.
 import hashlib
 import json
 import re
+import struct
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -20,6 +21,8 @@ AUDIO_STORE=APP_JAVA/"com/aaris/quran/QuranAudioStore.java"
 AUDIO_PLAYER=APP_JAVA/"com/aaris/quran/WordAudioPlayer.java"
 AUDIO_LOCK=ROOT/"source-vault/quran-audio/on-demand-source-lock.json"
 AUDIO_CATALOG=ASSETS/"quran-audio-word-catalog.json"
+RELEASE_BASE="https://github.com/sundamunda299-rok/quran-app-advance/releases/download/"
+AYAH_CATALOG=APP_JAVA/"com/aaris/quran/AyahArchive.java"
 RECITATION_DOWNLOADER=APP_JAVA/"com/aaris/quran/RecitationDownloads.java"
 
 # This helper can only cancel an existing transfer or inspect its retry headers.
@@ -50,6 +53,43 @@ def fail(message):
     raise SystemExit("OFFLINE CONTRACT FAILED: "+message)
 
 
+def check_ayah_catalog(count):
+    lock=json.loads((ROOT/"source-vault/quran-audio/ayah-source.json").read_text())
+    archive=AYAH_CATALOG.read_text()
+    voices={"ar.alafasy","ar.husary","ar.minshawi"}
+    if (lock.get("schema")!=1 or lock.get("releaseBase")!=RELEASE_BASE
+            or set(lock.get("editions",{}))!=voices or RELEASE_BASE not in archive
+            or "quran-ayah-128-" not in archive or "cdn.islamic.network" in archive):
+        fail("recitation release binding changed")
+    record=struct.Struct(">III32s")
+    for voice,meta in lock["editions"].items():
+        data=(ASSETS/"ayah-audio"/(voice+".idx")).read_bytes()
+        if (meta["tag"]!="quran-ayah-128-"+voice.replace(".","-")+"-v1"
+                or len(data)!=6236*record.size or hashlib.sha256(data).hexdigest()!=meta["indexSha256"]):
+            fail("missing or changed recitation index for "+voice)
+        number=audio_bytes=zip_bytes=0
+        for surah in range(1,115):
+            n=count[str(surah)]
+            # ZIP_STORED, eight-character MP3 names, no extra fields or comments.
+            # Each local header is 38 bytes, each central entry 54 and the trailer 22.
+            next_offset=38
+            total=None
+            for _ in range(n):
+                offset,size,expected,digest=record.unpack_from(data,number*record.size)
+                if (offset!=next_offset or not 512<=size<=20*1024*1024 or not any(digest)
+                        or (total is not None and expected!=total)):
+                    fail(f"invalid {voice} MP3 range at global ayah {number+1}")
+                next_offset=offset+size+38
+                total=expected
+                audio_bytes+=size
+                number+=1
+            if next_offset-38+n*54+22!=total:
+                fail(f"invalid {voice} ZIP size at Surah {surah}")
+            zip_bytes+=total
+        if audio_bytes!=meta["mp3Bytes"] or zip_bytes!=meta["zipBytes"]:
+            fail("wrong recording byte totals for "+voice)
+
+
 def check_urdu_catalog():
     source=ROOT/"source-vault/translations/urdu_jalandhari.json"
     lock=json.loads((ROOT/"source-vault/quran-audio/urdu-source.json").read_text())["files"]
@@ -57,7 +97,7 @@ def check_urdu_catalog():
     tracks=catalog["surahs"]
     if (catalog.get("schema")!=1 or len(tracks)!=114 or len(lock)!=114 or
             catalog.get("textSha256")!=hashlib.sha256(source.read_bytes()).hexdigest() or
-            not catalog.get("release","").startswith("https://github.com/sundamunda299-rok/quran-app-advance/releases/download/")):
+            catalog.get("release")!=RELEASE_BASE+"quran-urdu-2-20220903-v1/"):
         fail("Urdu audio catalog no longer matches the verified text or mirror")
     count={str(s):0 for s in range(1,115)}
     for row in json.loads(source.read_text(encoding="utf-8"))["quran"]:
@@ -104,6 +144,7 @@ def check_urdu_catalog():
                     or sum(sizes)+7*len(sizes)!=end-start
                     or not 0<=edit["position"]<=other["sourceBytes"]-sum(sizes)):
                 fail("invalid Urdu source interval in Surah "+s)
+    check_ayah_catalog(count)
     # A review entry identifies one shared boundary. A catalog rebuilt without
     # the overrides would still be contiguous, but could split a spoken phrase.
     reviewed=json.loads((ROOT/"tools/urdu_audio/review.json").read_text())
@@ -143,7 +184,11 @@ def main():
         fail("Hadith Hindi data cannot be bundled with the Arabic edition")
 
     recitation=RECITATION_DOWNLOADER.read_text(encoding="utf-8")
-    if ('https://cdn.islamic.network/quran/audio/128/' not in recitation or
+    if ('cdn.islamic.network' in recitation or 'AyahArchive.url(reciter,a.surah)' not in recitation or
+        'RecitationAddress.globalNumber(a)' not in recitation or
+        'archive.clip(reciter,global)' not in recitation or
+        'clip.sha256.equals(sha)' not in recitation or
+        'connection.setRequestProperty("Range",clip.range(existing))' not in recitation or
         'setInstanceFollowRedirects(true)' not in recitation or
         'connection.getURL().getProtocol()' not in recitation or
         'redirected away from HTTPS' not in recitation or
@@ -232,7 +277,7 @@ def main():
         catalog.get("canonical_quran_alignment_sha256")!=alignment or
         int(catalog.get("canonical_quran_audio_words") or 0)!=77326 or
         int(catalog.get("surahs") or 0)!=114 or
-        not release_base.startswith("https://github.com/Aaris-khan/financial-record-diarybook-last/releases/download/quran-word-audio-public-v1-9796e08")):
+        release_base!=RELEASE_BASE+"quran-word-audio-muallim-v1-9796e08"):
         fail("isolated-word Surah catalog binding is invalid")
     packs=catalog.get("packs")
     if not isinstance(packs,dict) or len(packs)!=114:
@@ -258,7 +303,7 @@ def main():
 
     # No actual pronunciation bytes may ever enter the base APK.
     check_urdu_catalog()
-    binary_suffixes={".aac",".m4a",".aqp",".opus",".pb",".pack",".mp3",".download",".tmp"}
+    binary_suffixes={".aac",".m4a",".aqp",".opus",".pb",".pack",".zip",".mp3",".download",".tmp"}
     accidental=[p for p in ASSETS.rglob("*") if p.is_file() and p.suffix.lower() in binary_suffixes]
     if accidental:
         fail("Quran pronunciation binary found in APK assets: "+", ".join(str(p.relative_to(ROOT)) for p in accidental))
@@ -280,7 +325,7 @@ def main():
     if unexpected:
         fail("unreviewed Python build scripts: "+", ".join(sorted(unexpected)))
 
-    print("PASS: isolated word clips and optional whole-ayah audio have separate boundaries; base content stays offline; audio/staging binaries stay out of the APK")
+    print("PASS: 18,708 recitations, 114 Urdu tracks and 114 word packs use the repository releases. Core content stays offline.")
 
 
 if __name__=="__main__":

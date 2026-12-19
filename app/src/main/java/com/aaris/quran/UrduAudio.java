@@ -158,7 +158,7 @@ final class UrduAudio {
             String base=root.getString("release");
             JSONObject entries=root.getJSONObject("surahs");
             if(root.getInt("schema")!=1||entries.length()!=114||
-                    !base.matches("https://github[.]com/sundamunda299-rok/quran-app-advance/releases/download/[a-z0-9-]+/"))
+                    !base.equals(AyahArchive.BASE+"quran-urdu-2-20220903-v1/"))
                 throw new IOException("Invalid Urdu catalog");
             Track[] tracks=new Track[115];
             for(int i=1;i<=114;i++)tracks[i]=new Track(i,entries.getJSONObject(""+i),base,directory);

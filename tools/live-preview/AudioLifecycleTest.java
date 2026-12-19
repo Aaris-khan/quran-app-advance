@@ -413,13 +413,28 @@ public final class AudioLifecycleTest {
     @Test public void everyVoiceUsesTheCanonicalGlobalNumberAcrossSurahs()throws Exception{
         String[] voices={"ar.alafasy","ar.husary","ar.minshawi"};
         assertArrayEquals(voices,RecitationDownloads.IDS);
+        AyahArchive archive=new AyahArchive(RuntimeEnvironment.getApplication().getAssets()::open);
         int ordinal=0;
         for(int s=1;s<=114;s++){
             int count=com.aaris.quran.core.QuranReference.ayahCount(s);
+            int[] offsets={38,38,38};
+            for(String voice:voices){
+                String expected="https://github.com/sundamunda299-rok/quran-app-advance/releases/download/"
+                        +"quran-ayah-128-"+voice.replace('.', '-')+"-v1/"+String.format(java.util.Locale.ROOT,"%03d.zip",s);
+                assertEquals(expected,AyahArchive.url(voice,s));
+            }
             for(int n=1;n<=count;n++){
                 com.aaris.quran.core.Ayah record=new com.aaris.quran.core.Ayah(s,n,"","",ordinal++);
-                for(String voice:voices)assertEquals("https://cdn.islamic.network/quran/audio/128/"+voice+"/"+ordinal+".mp3",
-                        RecitationDownloads.recitationUrl(voice,record));
+                int global=com.aaris.quran.core.RecitationAddress.globalNumber(record);
+                assertEquals(ordinal,global);
+                for(int i=0;i<voices.length;i++){
+                    AyahArchive.Clip clip=archive.clip(voices[i],global);
+                    assertEquals(offsets[i],clip.offset);
+                    assertEquals("bytes="+(clip.offset+10)+"-"+(clip.offset+clip.length-1),clip.range(10));
+                    assertEquals(64,clip.sha256.length());
+                    offsets[i]=clip.offset+clip.length+38;
+                    if(n==count)assertEquals(clip.offset+clip.length+count*54+22,clip.archiveBytes);
+                }
             }
         }
         assertEquals(6236,ordinal);

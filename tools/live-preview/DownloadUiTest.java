@@ -380,13 +380,12 @@ public final class DownloadUiTest {
         byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,7);
         DownloadLifecycleTest.BlockingBytes body=new DownloadLifecycleTest.BlockingBytes(bytes,8192);
         List<DownloadLifecycleTest.FakeConnection> requests=new CopyOnWriteArrayList<>();
-        app.recitationDownloads=new RecitationDownloads(app,url->{
+        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),url->{
             DownloadLifecycleTest.FakeConnection c;
-            if(requests.isEmpty())c=new DownloadLifecycleTest.FakeConnection(200,bytes.length,body);
+            if(requests.isEmpty())c=DownloadLifecycleTest.ayahResponse(bytes,body);
             else if(requests.size()==1){
-                c=new DownloadLifecycleTest.FakeConnection(206,bytes.length-8192,new ByteArrayInputStream(Arrays.copyOfRange(bytes,8192,bytes.length)));
-                c.headers.put("Content-Range","bytes 8192-"+(bytes.length-1)+"/"+bytes.length);
-            }else c=new DownloadLifecycleTest.FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+                c=DownloadLifecycleTest.ayahRange(bytes,8192,bytes.length);
+            }else c=DownloadLifecycleTest.ayahResponse(bytes,new ByteArrayInputStream(bytes));
             c.headers.put("ETag","\"stable\"");requests.add(c);return c;
         });
         MainActivity activity=activity();Ayah ayah=app.content.ayah("Q:1:1");
@@ -748,9 +747,9 @@ public final class DownloadUiTest {
         ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
         byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,1);
         List<String> requests=new CopyOnWriteArrayList<>();
-        app.recitationDownloads=new RecitationDownloads(app,url->{
+        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),url->{
             requests.add(url.getPath());
-            return new DownloadLifecycleTest.FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+            return DownloadLifecycleTest.ayahResponse(bytes,new ByteArrayInputStream(bytes));
         });
         MainActivity activity=activity();
         installAyahWordFixture(1);
@@ -772,7 +771,7 @@ public final class DownloadUiTest {
                 MediaPlayer player=(MediaPlayer)field(service.get(),"player");assertNotNull(player);
                 Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
                 assertEquals("The second Play reuses the reciter recording",1,requests.size());
-                assertTrue(requests.get(0).endsWith("/ar.alafasy/1.mp3"));
+                assertTrue(requests.get(0).endsWith("/quran-ayah-128-ar-alafasy-v1/001.zip"));
                 assertNull(field(app.audio,"player"));
             }finally{service.destroy();pumpFrames(30);}
         }
@@ -814,7 +813,7 @@ public final class DownloadUiTest {
                 serviceHost.get().onStartCommand(serviceRequest,0,1);pumpFrames(60);
                 app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
                 assertFalse("Explicit recitation stops the other microphone",voice.isEnabled());
-                assertFalse(requested.isEmpty());assertTrue(requested.get(0).endsWith("/ar.husary/2.mp3"));
+                assertFalse(requested.isEmpty());assertTrue(requested.get(0).endsWith("/quran-ayah-128-ar-husary-v1/001.zip"));
                 assertNull("Offline failure cannot start a word sequence",field(app.audio,"player"));
                 assertTrue(Shadows.shadowOf(serviceHost.get()).isStoppedBySelf());
             }finally{serviceHost.destroy();}

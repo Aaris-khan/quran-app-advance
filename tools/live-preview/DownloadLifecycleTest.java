@@ -174,14 +174,14 @@ public final class DownloadLifecycleTest {
         byte[] bytes=reciterFixture(context,1,1);
         File partial=saveReciterPrefix(1,bytes,8192);
         List<FakeConnection> requests=new ArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
-            FakeConnection part=boundedRange(bytes,(int)partial.length(),4096);
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
+            FakeConnection part=ayahRange(bytes,(int)partial.length(),4096);
             requests.add(part);return part;
         });
         File installed=recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));
         assertEquals(6,requests.size());
         for(int i=0;i<requests.size();i++){
-            assertEquals("bytes="+(8192+i*4096)+"-",requests.get(i).getRequestProperty("Range"));
+            assertEquals(requestRange(bytes,8192+i*4096),requests.get(i).getRequestProperty("Range"));
             assertEquals("\"stable\"",requests.get(i).getRequestProperty("If-Range"));
         }
         assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
@@ -224,9 +224,9 @@ public final class DownloadLifecycleTest {
         byte[] bytes=reciterFixture(context,1,1);int prefix=8192;
         File partial=saveReciterPrefix(1,bytes,prefix);AtomicBoolean valid=new AtomicBoolean();
         List<FakeConnection> requests=new CopyOnWriteArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
             FakeConnection c=new FakeConnection(206,-1,new ByteArrayInputStream(Arrays.copyOfRange(bytes,prefix,bytes.length)));
-            c.headers.put("Content-Range","bytes "+prefix+"-"+(valid.get()?bytes.length-1:prefix+511)+"/"+bytes.length);
+            c.headers.put("Content-Range",contentRange(bytes,prefix,valid.get()?bytes.length:prefix+512));
             c.headers.put("ETag","\"stable\"");requests.add(c);return c;
         });
         Ayah ayah=new Ayah(1,1,"fixture","fixture",0);
@@ -234,16 +234,16 @@ public final class DownloadLifecycleTest {
         assertArrayEquals(Arrays.copyOf(bytes,prefix),Files.readAllBytes(partial.toPath()));
         assertFalse(new File(partial.getParentFile(),"1.mp3").exists());
         valid.set(true);File installed=recitations.obtain("ar.alafasy",ayah);
-        assertEquals("bytes="+prefix+"-",requests.get(1).getRequestProperty("Range"));
+        assertEquals(requestRange(bytes,prefix),requests.get(1).getRequestProperty("Range"));
         assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
     }
 
     @Test public void aLateExtraChunkCannotBypassReciterValidationOnTheNextObtain()throws Exception{
         byte[] bytes=reciterFixture(context,1,1);int prefix=bytes.length-1024;
         File partial=saveReciterPrefix(1,bytes,prefix);List<FakeConnection> requests=new CopyOnWriteArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
             InputStream body=new SequenceInputStream(new ByteArrayInputStream(Arrays.copyOfRange(bytes,prefix,bytes.length)),new ByteArrayInputStream(new byte[]{1}));
-            FakeConnection c=new FakeConnection(206,-1,body);c.headers.put("Content-Range","bytes "+prefix+"-"+(bytes.length-1)+"/"+bytes.length);
+            FakeConnection c=new FakeConnection(206,-1,body);c.headers.put("Content-Range",contentRange(bytes,prefix,bytes.length));
             c.headers.put("ETag","\"stable\"");requests.add(c);return c;
         });
         Ayah ayah=new Ayah(1,1,"fixture","fixture",0);
@@ -279,18 +279,18 @@ public final class DownloadLifecycleTest {
     @Test public void validShortReciterRangesContinueWithTheSameRepresentationValidator()throws Exception{
         byte[] bytes=reciterFixture(context,1,1);int prefix=4096,segment=4096;
         File partial=saveReciterPrefix(1,bytes,prefix);List<FakeConnection> requests=new ArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
             int start=(int)partial.length(),end=Math.min(bytes.length,start+segment);
             assertTrue(end>start);
             FakeConnection connection=new FakeConnection(206,requests.size()%2==0?-1:end-start,
                     new ByteArrayInputStream(Arrays.copyOfRange(bytes,start,end)));
-            connection.headers.put("Content-Range","bytes "+start+"-"+(end-1)+"/"+bytes.length);
+            connection.headers.put("Content-Range",contentRange(bytes,start,end));
             connection.headers.put("ETag","\"stable\"");requests.add(connection);return connection;
         });
         File installed=recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));
         assertEquals((bytes.length-prefix)/segment,requests.size());
         for(int i=0;i<requests.size();i++){
-            assertEquals("bytes="+(prefix+i*segment)+"-",requests.get(i).getRequestProperty("Range"));
+            assertEquals(requestRange(bytes,prefix+i*segment),requests.get(i).getRequestProperty("Range"));
             assertEquals("\"stable\"",requests.get(i).getRequestProperty("If-Range"));
         }
         assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
@@ -545,7 +545,7 @@ public final class DownloadLifecycleTest {
         content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,7);
         List<FakeConnection> requests=new CopyOnWriteArrayList<>();
         AtomicReference<DownloadProgress> retry=new AtomicReference<>();
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
             FakeConnection next;
             if(requests.isEmpty()){
                 InputStream timed=new InputStream(){
@@ -556,9 +556,9 @@ public final class DownloadLifecycleTest {
                         sent=true;System.arraycopy(bytes,0,data,start,4096);return 4096;
                     }
                 };
-                next=new FakeConnection(200,bytes.length,timed);next.headers.put("ETag","\"stable\"");
-            }else if(requests.size()==1)next=boundedRange(bytes,4096,bytes.length);
-            else next=new FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+                next=ayahResponse(bytes,timed);next.headers.put("ETag","\"stable\"");
+            }else if(requests.size()==1)next=ayahRange(bytes,4096,bytes.length);
+            else next=ayahResponse(bytes,new ByteArrayInputStream(bytes));
             requests.add(next);return next;
         });
         assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
@@ -570,7 +570,7 @@ public final class DownloadLifecycleTest {
         }).get(15,TimeUnit.SECONDS);
         assertNotNull(retry.get());assertEquals(4096,retry.get().bytesDone);
         assertEquals(0,retry.get().bytesPerSecond);
-        assertEquals(8,requests.size());assertEquals("bytes=4096-",requests.get(1).getRequestProperty("Range"));
+        assertEquals(8,requests.size());assertEquals(requestRange(bytes,4096),requests.get(1).getRequestProperty("Range"));
         assertEquals("\"stable\"",requests.get(1).getRequestProperty("If-Range"));
         assertEquals(DownloadProgress.Phase.COMPLETE,recitations.snapshot().phase);
         assertTrue(recitations.ready("ar.alafasy",1,7));
@@ -582,14 +582,14 @@ public final class DownloadLifecycleTest {
         content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,7);
         BlockingBytes body=new BlockingBytes(bytes,8192);List<FakeConnection> requests=new CopyOnWriteArrayList<>();
         File directory=new File(context.getFilesDir(),"recitations-v2-coordinate/ar.alafasy/1");
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
             FakeConnection c;
-            if(requests.isEmpty())c=new FakeConnection(200,bytes.length,body);
+            if(requests.isEmpty())c=ayahResponse(bytes,body);
             else if(requests.size()==1){
                 int saved=(int)new File(directory,"1.download").length();
                 c=new FakeConnection(206,bytes.length-saved,new ByteArrayInputStream(Arrays.copyOfRange(bytes,saved,bytes.length)));
-                c.headers.put("Content-Range","bytes "+saved+"-"+(bytes.length-1)+"/"+bytes.length);
-            }else c=new FakeConnection(200,bytes.length,new ByteArrayInputStream(bytes));
+                c.headers.put("Content-Range",contentRange(bytes,saved,bytes.length));
+            }else c=ayahResponse(bytes,new ByteArrayInputStream(bytes));
             c.headers.put("ETag","\"stable-recording\"");requests.add(c);return c;
         });
         assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
@@ -599,7 +599,7 @@ public final class DownloadLifecycleTest {
         assertEquals(8192,new File(directory,"1.download").length());assertFalse(new File(directory,"complete.json").exists());
         assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
         worker.submit(()->{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});return null;}).get(15,TimeUnit.SECONDS);
-        assertEquals("bytes=8192-",requests.get(1).getRequestProperty("Range"));
+        assertEquals(requestRange(bytes,8192),requests.get(1).getRequestProperty("Range"));
         assertEquals("\"stable-recording\"",requests.get(1).getRequestProperty("If-Range"));
         assertEquals(8,requests.size());assertEquals(DownloadProgress.Phase.COMPLETE,recitations.snapshot().phase);
         assertEquals(100,recitations.snapshot().percent());assertEquals(7,recitations.snapshot().itemsDone);
@@ -614,7 +614,7 @@ public final class DownloadLifecycleTest {
 
     @Test public void reciterDownloadReportsBytesBeforeAnAyahFinishesAndPreservesPause()throws Exception{
         content=new ContentStore(context);byte[] bytes=new byte[100_000];BlockingBytes body=new BlockingBytes(bytes,8192);
-        recitations=new RecitationDownloads(context,url->{FakeConnection c=new FakeConnection(200,bytes.length,body);c.headers.put("ETag","\"stable\"");return c;});
+        recitations=new RecitationDownloads(context,archive(bytes),url->{FakeConnection c=ayahResponse(bytes,body);c.headers.put("ETag","\"stable\"");return c;});
         assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
         Future<?> downloading=worker.submit(()->{try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});}catch(Exception expected){}});
         await(()->recitations.snapshot().bytesDone>0&&body.blocked.getCount()==0);
@@ -632,8 +632,8 @@ public final class DownloadLifecycleTest {
         content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,1);
         BlockingBytes body=new BlockingBytes(bytes,8192);
         List<FakeConnection> requests=new CopyOnWriteArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
-            FakeConnection connection=new FakeConnection(200,bytes.length,body);
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
+            FakeConnection connection=ayahResponse(bytes,body);
             connection.headers.put("ETag","\"stable\"");requests.add(connection);return connection;
         });
         Future<File> playback=worker.submit(()->recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0)));
@@ -673,8 +673,8 @@ public final class DownloadLifecycleTest {
         content=new ContentStore(context);byte[] bytes=reciterFixture(context,1,7);
         BlockingBytes body=new BlockingBytes(bytes,8192);
         List<FakeConnection> requests=new CopyOnWriteArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
-            FakeConnection connection=new FakeConnection(200,bytes.length,body);
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
+            FakeConnection connection=ayahResponse(bytes,body);
             connection.headers.put("ETag","\"stable\"");requests.add(connection);return connection;
         });
         assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
@@ -716,7 +716,7 @@ public final class DownloadLifecycleTest {
 
     @Test public void interruptedAyahWithoutAValidatorDoesNotClaimResumableBytes()throws Exception{
         content=new ContentStore(context);
-        recitations=new RecitationDownloads(context,url->new FakeConnection(200,4000,new ByteArrayInputStream(new byte[2048])));
+        recitations=new RecitationDownloads(context,archive(new byte[4000]),url->ayahResponse(new byte[4000],new ByteArrayInputStream(new byte[2048])));
         assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
         try{recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});fail("Short body expected");}catch(IOException expected){}
         assertEquals(DownloadProgress.Phase.FAILED,recitations.snapshot().phase);
@@ -739,7 +739,7 @@ public final class DownloadLifecycleTest {
         File partial=new File(directory,"1.download");Files.write(partial.toPath(),new byte[1024]);
         try(DataOutputStream state=new DataOutputStream(new FileOutputStream(new File(directory,"1.download.resume")))){state.writeUTF("\"old\"");state.writeLong(4096);}
         List<FakeConnection> requests=new ArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(new byte[4096]),url->{
             FakeConnection c=new FakeConnection(200,4096,new ByteArrayInputStream(new byte[0])){
                 @Override public InputStream getInputStream()throws IOException{throw new IOException("Body unavailable after headers");}
             };
@@ -747,8 +747,9 @@ public final class DownloadLifecycleTest {
         });
         Ayah ayah=new Ayah(1,1,"fixture","fixture",0);
         for(int i=0;i<2;i++)try{recitations.obtain("ar.alafasy",ayah);fail("Injected stream failure expected");}catch(IOException expected){}
-        assertEquals("bytes=1024-",requests.get(0).getRequestProperty("Range"));
-        assertNull("Old bytes must not be resumed against a replacement object's validator",requests.get(1).getRequestProperty("Range"));
+        assertEquals(requestRange(new byte[4096],1024),requests.get(0).getRequestProperty("Range"));
+        assertEquals(requestRange(new byte[4096],0),requests.get(1).getRequestProperty("Range"));
+        assertNull(requests.get(1).getRequestProperty("If-Range"));
         assertFalse(partial.exists());
     }
 
@@ -757,18 +758,18 @@ public final class DownloadLifecycleTest {
         Arrays.fill(replacement,0,4096,(byte)42);
         saveReciterPrefix(1,old,4096);
         List<FakeConnection> requests=new ArrayList<>();
-        recitations=new RecitationDownloads(context,url->{
+        recitations=new RecitationDownloads(context,archive(replacement),url->{
             FakeConnection c;
             if(requests.isEmpty()){
-                c=boundedRange(replacement,4096,replacement.length);
+                c=ayahRange(replacement,4096,replacement.length);
                 c.headers.remove("ETag");
-            }else c=new FakeConnection(200,replacement.length,new ByteArrayInputStream(replacement));
+            }else c=ayahResponse(replacement,new ByteArrayInputStream(replacement));
             requests.add(c);return c;
         });
         File installed=recitations.obtain("ar.alafasy",new Ayah(1,1,"fixture","fixture",0));
         assertEquals(2,requests.size());
-        assertEquals("bytes=4096-",requests.get(0).getRequestProperty("Range"));
-        assertNull(requests.get(1).getRequestProperty("Range"));
+        assertEquals(requestRange(replacement,4096),requests.get(0).getRequestProperty("Range"));
+        assertEquals(requestRange(replacement,0),requests.get(1).getRequestProperty("Range"));
         assertNull(requests.get(1).getRequestProperty("If-Range"));
         assertArrayEquals(replacement,Files.readAllBytes(installed.toPath()));
     }
@@ -786,6 +787,66 @@ public final class DownloadLifecycleTest {
         catalog.put(1,new QuranAudioStore.PackMeta(1,1,result.length,ContentStore.hash(fixture),"https://fixture.invalid/001.aqp"));
         assertTrue(fixture.delete());return result;
     }
+    private static final int OFFSET=38;
+    static AyahArchive archive(byte[] bytes)throws Exception{
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+        java.nio.ByteBuffer records=java.nio.ByteBuffer.allocate(6236*44);
+        for(int n=0;n<7;n++)
+            records.putInt(OFFSET).putInt(bytes.length).putInt(bytes.length+114).put(digest);
+        return new AyahArchive(name->new ByteArrayInputStream(records.array()));
+    }
+    private static String requestRange(byte[] bytes,int saved){
+        return "bytes="+(OFFSET+saved)+"-"+(OFFSET+bytes.length-1);
+    }
+    private static String contentRange(byte[] bytes,int first,int end){
+        return "bytes "+(OFFSET+first)+"-"+(OFFSET+end-1)+"/"+(bytes.length+114);
+    }
+    static FakeConnection ayahResponse(byte[] bytes,InputStream body)throws IOException{
+        FakeConnection response=new FakeConnection(206,bytes.length,body);
+        response.headers.put("Content-Range",contentRange(bytes,0,bytes.length));
+        return response;
+    }
+    static FakeConnection ayahRange(byte[] bytes,int start,int limit)throws IOException{
+        FakeConnection response=boundedRange(bytes,start,limit);
+        response.headers.put("Content-Range",contentRange(bytes,start,Math.min(bytes.length,start+limit)));
+        return response;
+    }
+
+    @Test public void wrongGitHubBytesCannotInstallEvenWhenSizeAndDecoderMatch()throws Exception{
+        byte[] bytes=reciterFixture(context,1,1),wrong=bytes.clone();
+        wrong[100]^=1;
+        List<FakeConnection> requests=new ArrayList<>();
+        recitations=new RecitationDownloads(context,archive(bytes),url->{
+            assertEquals("https://github.com/sundamunda299-rok/quran-app-advance/releases/download/quran-ayah-128-ar-alafasy-v1/001.zip",url.toString());
+            FakeConnection response=ayahResponse(bytes,new ByteArrayInputStream(requests.isEmpty()?wrong:bytes));
+            requests.add(response);return response;
+        });
+        Ayah verse=new Ayah(1,1,"","",0);
+        try{recitations.obtain("ar.alafasy",verse);fail("Wrong recording accepted");}
+        catch(IOException expected){assertTrue(expected.getMessage().contains("integrity"));}
+        assertFalse(recitations.ayahReady("ar.alafasy",verse,7));
+        File installed=recitations.obtain("ar.alafasy",verse);
+        assertArrayEquals(bytes,Files.readAllBytes(installed.toPath()));
+        assertEquals(installed,recitations.obtain("ar.alafasy",verse));
+        assertEquals(2,requests.size());
+        for(FakeConnection request:requests)assertEquals(requestRange(bytes,0),request.getRequestProperty("Range"));
+    }
+
+    @Test public void aWholeZipOrAnAdjacentAyahIsNeverTreatedAsOneRecording()throws Exception{
+        byte[] bytes=reciterFixture(context,1,1);
+        for(int status:new int[]{200,206}){
+            recitations=new RecitationDownloads(context,archive(bytes),url->{
+                FakeConnection result=new FakeConnection(status,-1,new ByteArrayInputStream(bytes)){
+                    @Override public InputStream getInputStream(){throw new AssertionError("Read an invalid interval");}
+                };
+                result.headers.put("Content-Range",contentRange(bytes,0,bytes.length+1));
+                return result;
+            });
+            try{recitations.obtain("ar.alafasy",new Ayah(1,1,"","",0));fail("Invalid interval accepted");}
+            catch(IOException expected){assertTrue(expected.getMessage().contains("ayah"));}
+        }
+    }
+
     static byte[] reciterFixture(Context context,int surah,int ayahs){
         // The decoder is the Android boundary shadowed here. Bytes still pass through real resume,
         // file publication and SHA-256 verification; this fixture is not an upstream recording.

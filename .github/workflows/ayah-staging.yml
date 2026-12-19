@@ -1,0 +1,74 @@
+name: Check audio migration before publication
+on:
+  push:
+    branches: [data/ayah-mirror-128-v1]
+    paths: [.github/workflows/ayah-staging.yml]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise all 18,708 index slots with temporary fixture data
+        run: |
+          python3 - <<'PY'
+          from tools.ayah_audio.mirror import *
+          assets=Path("app/src/main/assets/ayah-audio")
+          assets.mkdir()
+          for voice in NAMES:
+              directory=Path(os.environ['RUNNER_TEMP'])
+              index=bytearray()
+              first=1
+              for surah,n in enumerate(counts(),1):
+                  clips=[(str(i)+voice).encode().ljust(1000+i,b"x") for i in range(first,first+n)]
+                  index+=archive(directory/"test.zip",first,clips)
+                  first+=n
+              (assets/(voice+".idx")).write_bytes(index)
+          PY
+      - name: Run Android recitation, download, UI, and speech regressions
+        run: |
+          python3 tools/live_preview.py --state-dir "$RUNNER_TEMP/recitation" \
+            --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
+            --check-downloads --check-audio
+      - if: failure()
+        run: find "$RUNNER_TEMP/recitation" -name '*.log' -exec tail -60 {} \;
+  existing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            app/src/main/assets
+      - name: Check every existing public word and Urdu download against its bundled hash
+        run: |
+          python3 -u - <<'PY'
+          import hashlib, json, subprocess, tempfile, concurrent.futures
+          from pathlib import Path
+          a=Path("app/src/main/assets")
+          words=json.loads((a/"quran-audio-word-catalog.json").read_text())
+          urdu=json.loads((a/"urdu-audio.json").read_text())
+          items=[(m['url'],m['bytes'],m['sha256']) for m in words['packs'].values()]
+          items+=[(urdu['release']+s+'.m4a',m['sourceBytes'],m['sourceSha256']) for s,m in urdu['surahs'].items()]
+          def check(item):
+              url,size,digest=item
+              assert url.startswith('https://github.com/sundamunda299-rok/quran-app-advance/releases/download/')
+              with tempfile.TemporaryDirectory() as d:
+                  path=Path(d)/'audio'
+                  subprocess.run(['curl','--retry','5','--proto','=https','-fsSL',url,'-o',str(path)],check=True)
+                  assert path.stat().st_size==size and hashlib.sha256(path.read_bytes()).hexdigest()==digest, url
+              return size
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              sizes=list(pool.map(check,items))
+          print("Verified",len(sizes),"public downloads,",sum(sizes),"bytes")
+          assert len(sizes)==228
+          PY
