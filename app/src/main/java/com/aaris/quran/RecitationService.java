@@ -137,17 +137,32 @@ public final class RecitationService extends Service {
         if(pending!=null){pending.cancel(true);pending=null;}
         app.recitationDownloads.cancelPlaybackFetch();
     }
-    private void preloadTranslation(){
-        if(mode!=ListeningMode.BOTH||phase!=ListeningMode.Phase.ARABIC)return;
-        int chapter=surah;
-        if(app.recitationDownloads.markedCompleteState(ListeningMode.TRANSLATION.downloadKey(reciter),
-                chapter,app.content.surah(chapter).count)>0)return;
-        // The single playback worker serializes this request with the actual translation.
-        // A slow first download can finish across the handover without a second HTTP request.
+    private ListeningMode.After afterClip(){
+        return mode.completed(phase,repeatCompleted,repeatPreference(),continuousPreference(),
+                ayah==app.content.surah(surah).count);
+    }
+    private void preloadNextClip(){
+        // Urdu-only playback already owns the whole Surah. Let the repeat/continuous
+        // policy decide whether this clip will actually lead to a new recording.
+        if(mode==ListeningMode.TRANSLATION)return;
+        ListeningMode.After next=afterClip();
+        if(next!=ListeningMode.After.TRANSLATE&&next!=ListeningMode.After.ADVANCE)return;
+        boolean translation=next==ListeningMode.After.TRANSLATE;
+        int chapter=surah,verse=ayah+1;
+        String voice=reciter;
+        String key=translation?ListeningMode.TRANSLATION.downloadKey(voice):voice;
+        if(app.recitationDownloads.markedCompleteState(key,chapter,app.content.surah(chapter).count)>0)return;
+        // The same worker handles playback and its one pending successor. An automatic
+        // handover queues behind the transfer and reuses the verified file.
         try{
             prefetch=app.recitationWorker.submit(()->{
-                try{app.recitationDownloads.obtainUrdu(chapter);}
-                catch(Exception ignored){/* The foreground request retries and reports errors. */}
+                try{
+                    if(translation)app.recitationDownloads.obtainUrdu(chapter);
+                    else{
+                        Ayah upcoming=app.content.ayah("Q:"+chapter+":"+verse);
+                        if(upcoming!=null)app.recitationDownloads.obtain(voice,upcoming);
+                    }
+                }catch(Exception ignored){/* The foreground request retries and reports errors. */}
             });
         }catch(RejectedExecutionException ignored){/* Playback can still request the track. */}
     }
@@ -204,7 +219,7 @@ public final class RecitationService extends Service {
             next.setOnPreparedListener(p->{
                 if(!ownsPlayback(token)||player!=p)return;
                 try{p.start();}catch(RuntimeException failure){fail("Audio could not play");return;}
-                buffering=false;paused=false;update();startTracking();preloadTranslation();
+                buffering=false;paused=false;update();startTracking();preloadNextClip();
             });
             next.setOnErrorListener((p,what,extra)->{
                 if(ownsPlayback(token)&&player==p)fail("Audio could not play");
@@ -213,11 +228,10 @@ public final class RecitationService extends Service {
             next.setOnCompletionListener(p->{
                 if(!ownsPlayback(token)||player!=p||paused)return;
                 if(continuousTrack!=null){stopRecitation();return;}
-                switch(mode.completed(phase,repeatCompleted,repeatPreference(),continuousPreference(),
-                        ayah==app.content.surah(surah).count)){
+                switch(afterClip()){
                     case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play(true);break;
                     case REPEAT:repeatCompleted++;phase=mode.first();play();break;
-                    case ADVANCE:ayah++;resetRepeat();play();break;
+                    case ADVANCE:ayah++;resetRepeat();play(true);break;
                     default:stopRecitation();
                 }
             });
@@ -295,7 +309,7 @@ public final class RecitationService extends Service {
         }
         if(player!=null)try{
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){buffering=false;paused=true;update();return;}
-            buffering=false;player.start();paused=false;update();startTracking();preloadTranslation();return;
+            buffering=false;player.start();paused=false;update();startTracking();preloadNextClip();return;
         }catch(IllegalStateException ignored){}
         play();
     }

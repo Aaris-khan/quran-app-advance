@@ -541,6 +541,101 @@ public final class AudioLifecycleTest {
     }
 
     @Test @Config(application=QuranApp.class)
+    public void continuousArabicFetchesOneUpcomingAyahBeforeCompletionAndReusesTheRequest()throws Exception{
+        QuranApp app=readyApplication();
+        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,2);
+        DownloadLifecycleTest.BlockingBytes body=new DownloadLifecycleTest.BlockingBytes(bytes,4096);
+        List<String> requests=new java.util.concurrent.CopyOnWriteArrayList<>();
+        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),url->{
+            requests.add(url.toString());
+            return DownloadLifecycleTest.ayahResponse(bytes,body);
+        });
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            MediaPlayer first=preparingRecitation(service,app);
+            android.content.SharedPreferences prefs=app.getSharedPreferences("recitation",0);
+            prefs.edit().putBoolean("continuous",true).putInt("repeat",2).commit();
+            Shadows.shadowOf(first).invokePreparedListener();
+            app.recitationWorker.submit(()->{}).get(5,TimeUnit.SECONDS);
+            assertTrue("The first repeat needs no new ayah",requests.isEmpty());
+            Shadows.shadowOf(first).invokeCompletionListener();
+            MediaPlayer repeated=awaitPrepared(service,app);
+            assertTrue("The next range should start while the current ayah is playing",body.blocked.await(4,TimeUnit.SECONDS));
+            assertEquals(1,app.recitationAyah);
+            assertTrue(repeated.isPlaying());
+            assertEquals(Arrays.asList(AyahArchive.url("ar.alafasy",1)),requests);
+            Shadows.shadowOf(repeated).invokeCompletionListener();
+            assertEquals(2,app.recitationAyah);
+            assertTrue(app.recitationBuffering);
+            prefs.edit().putBoolean("continuous",false).putInt("repeat",1).commit();
+            body.release.countDown();
+            MediaPlayer second=awaitPrepared(service,app);
+            String path=((InspectMediaPlayer)Shadows.shadowOf(second)).sourcePath;
+            assertTrue(path.endsWith("/ar.alafasy/1/2.mp3"));
+            assertArrayEquals(bytes,Files.readAllBytes(Path.of(path)));
+            app.recitationWorker.submit(()->{}).get(5,TimeUnit.SECONDS);
+            assertEquals("Reuse the in-flight range and respect single-ayah playback",1,requests.size());
+        }finally{body.release.countDown();host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void pausingContinuousArabicReleasesTheUpcomingRequest()throws Exception{
+        QuranApp app=readyApplication();
+        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,2);
+        DownloadLifecycleTest.BlockingBytes body=new DownloadLifecycleTest.BlockingBytes(bytes,4096);
+        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),
+                url->DownloadLifecycleTest.ayahResponse(bytes,body));
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            MediaPlayer first=preparingRecitation(service,app);
+            app.getSharedPreferences("recitation",0).edit().putBoolean("continuous",true).commit();
+            Shadows.shadowOf(first).invokePreparedListener();
+            assertTrue(body.blocked.await(4,TimeUnit.SECONDS));
+            pauseOnly(service,2);
+            assertTrue(body.release.await(4,TimeUnit.SECONDS));
+            app.recitationWorker.submit(()->{}).get(5,TimeUnit.SECONDS);
+            assertTrue(app.recitationPaused);
+            assertEquals(1,app.recitationAyah);
+            assertFalse(app.recitationDownloads.ayahReady("ar.alafasy",app.content.ayah("Q:1:2"),7));
+        }finally{body.release.countDown();host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void continuousArabicRespectsCachedAudioAndTheSurahBoundary()throws Exception{
+        QuranApp app=readyApplication();
+        List<String> requests=new java.util.concurrent.CopyOnWriteArrayList<>();
+        app.recitationDownloads=new RecitationDownloads(app,url->{
+            requests.add(url.toString());
+            throw new IOException("Offline");
+        });
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.husary")
+                .putString("listeningMode","ARABIC").putBoolean("continuous",true).putInt("repeat",1).commit();
+        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/ar.husary/1");
+        Files.createDirectories(folder.toPath());
+        for(int n=6;n<=7;n++){
+            File file=new File(folder,n+".mp3");
+            Files.write(file.toPath(),new byte[1024+n]);
+            Files.writeString(new File(folder,n+".sha256").toPath(),ContentStore.hash(file));
+        }
+        ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+        try{
+            RecitationService service=host.get();
+            service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                    .putExtra("surah",1).putExtra("ayah",6),0,1);
+            MediaPlayer first=awaitPrepared(service,app);
+            Shadows.shadowOf(first).invokeCompletionListener();
+            MediaPlayer last=awaitPrepared(service,app);
+            assertEquals(7,app.recitationAyah);
+            app.recitationWorker.submit(()->{}).get(5,TimeUnit.SECONDS);
+            Shadows.shadowOf(last).invokeCompletionListener();pump();
+            assertFalse(app.recitationActive);
+            assertTrue("No download for saved audio or the next Surah",requests.isEmpty());
+        }finally{host.destroy();}
+    }
+
+    @Test @Config(application=QuranApp.class)
     public void arabicOnlyUsesSelectedVoiceAndAddressWithoutTranslation()throws Exception{
         QuranApp app=readyApplication();
         app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
