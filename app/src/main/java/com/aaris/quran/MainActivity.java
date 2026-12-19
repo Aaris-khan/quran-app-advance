@@ -2440,7 +2440,7 @@ public final class MainActivity extends Activity {
             boolean current=option==selected;
             TextView choice=button((current?"✓ ":"")+option.label,()->{
                 if(option==selected)return;
-                prefs.edit().putString("listeningMode",option.name()).apply();
+                prefs.edit().putString("listeningMode",option.name()).putBoolean("chosen",true).apply();
                 restartListeningMode();
                 // The transport can belong to another Surah while the user chooses a new starting ayah.
                 audioControls(target);
@@ -2518,7 +2518,12 @@ public final class MainActivity extends Activity {
         caption(page,"Choose a reciter for Arabic. Switching voice or mode restarts the current ayah.");gap(page,12);
         for(int i=0;i<RecitationDownloads.IDS.length;i++){
             String id=RecitationDownloads.IDS[i],name=RecitationDownloads.NAMES[i];boolean current=id.equals(voice);
-            TextView choice=button((current?"✓ ":"")+name,()->{if(id.equals(voice))return;preferences.edit().putString("reciter",id).apply();if(listening!=ListeningMode.TRANSLATION)restartListeningMode();audioControls(a);});
+            TextView choice=button((current?"✓ ":"")+name,()->{
+                if(id.equals(voice))return;
+                preferences.edit().putString("reciter",id).putBoolean("chosen",true).apply();
+                if(listening!=ListeningMode.TRANSLATION)restartListeningMode();
+                audioControls(a);
+            });
             choice.setSelected(current);choice.setContentDescription(name+(current?", selected":""));page.addView(choice);gap(page,8);
         }
         listeningChoices(page,a,preferences,listening);
@@ -2712,6 +2717,10 @@ public final class MainActivity extends Activity {
                     if(completion!=null)completion.run();
                 });
             });
+            // Downloading the current selection also confirms it for the next Play.
+            // A resumed transfer can belong to a different voice or listening mode.
+            if(listeningDownloadKey().equals(reciter))
+                getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).apply();
         }catch(RejectedExecutionException rejected){
             downloads.releaseDownloadReservation();
             if(recitationDownloadGeneration==token)recitationDownloadCompletion=null;
