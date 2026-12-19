@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
+          ref: 6240a03239d0dd73d5662628472b897877276c2c
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
@@ -20,7 +20,7 @@ jobs:
           java-version: '21'
       - name: Run Android recitation, download, UI, and speech regressions
         run: |
-          test "$(git rev-parse HEAD)" = e8de08e458d8f0ed74f286fb1d5f76befe0ceaa9
+          test "$(git rev-parse HEAD)" = 6240a03239d0dd73d5662628472b897877276c2c
           python3 tools/check_offline_contract.py
           python3 tools/live_preview.py --state-dir "$RUNNER_TEMP/recitation" \
             --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
