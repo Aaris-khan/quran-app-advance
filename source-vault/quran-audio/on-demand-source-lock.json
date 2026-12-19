@@ -16,8 +16,8 @@
   "canonical_quran_alignment_sha256": "9971ffae866bc3682d11efccd30fdddb1d62bc4718e5f9cd941395e6f16093ce",
   "canonical_quran_audio_words": 77326,
   "download_policy": "EXPLICIT_USER_ACTION_ONLY",
-  "local_policy": "AFTER_SHA256_VALIDATED_DOWNLOAD_PLAY_ONLY_FROM_APP_PRIVATE_STORAGE",
+  "local_policy": "SIGNED_OPUS_ASSETS_OR_SHA256_VALIDATED_PRIVATE_DOWNLOADS",
   "resume_policy": "REVISION_SCOPED_PARTIAL_HTTP_RANGE",
   "playback_policy": "COMPLETE_ISOLATED_CLIP_FROM_ZERO_TO_NATURAL_COMPLETION",
-  "apk_policy": "NO_QURAN_AUDIO_BYTES_IN_BASE_APK"
+  "apk_policy": "GENERATED_OFFLINE_OPUS"
 }

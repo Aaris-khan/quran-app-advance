@@ -75,8 +75,7 @@ def main():
     app_id = setting('applicationId', True)
     version_name, version_code = setting('versionName', True), setting('versionCode')
     min_sdk, target_sdk = setting('minSdk'), setting('targetSdk')
-    # Enforce the same offline/content contracts as the normal Gradle path. Acquisition helpers
-    # are deliberately excluded: release builds may consume only repository-local source bytes.
+    # Use the same content and generated Opus assets as Gradle.
     run(['python3', ROOT / 'tools/check_offline_contract.py'])
     run(['python3', ROOT / 'tools/build_content.py'])
     assets = ROOT / 'app/src/main/assets'
@@ -107,17 +106,15 @@ def main():
     if (hadith_manifest is None) != (not hadith_sqlite.is_file()):
         raise SystemExit('Incomplete generated Hadith release assets')
 
-    # Quran pronunciation is intentionally excluded from the base APK. Users download immutable
-    # per-Surah isolated-word containers later into app-private storage. Only the catalogs and indexes
-    # is allowed in assets; any audio/container bytes in the base APK are a release-blocking error.
+    # Keep raw and legacy data out of the APK. Only package the three indexed pairs.
     audio_payload = ROOT / 'source-vault/quran-audio/active/quran-audio'
     accidental_audio_asset = assets / 'quran-audio'
     binary_audio_assets = [
         p for p in assets.rglob('*')
-        if p.is_file() and p.suffix.lower() in {'.aqp','.opus','.pb','.pack','.m4a','.aac','.mp3','.zip'}
+        if p.is_file() and p.suffix.lower() in {'.vix','.ogg','.aqp','.opus','.pb','.pack','.m4a','.aac','.mp3','.zip'}
     ]
     if audio_payload.exists() or accidental_audio_asset.exists() or binary_audio_assets:
-        raise SystemExit('Bundled Quran audio detected; only audio metadata may be packaged')
+        raise SystemExit('Raw audio in the content pack')
     audio_catalog = assets / 'quran-audio-word-catalog.json'
     if not audio_catalog.is_file():
         raise SystemExit('Missing isolated-word Quran audio catalog')
@@ -127,16 +124,19 @@ def main():
         catalog.get('surahs') != 114 or
         catalog.get('canonical_quran_audio_words') != 77326):
         raise SystemExit('Invalid isolated-word Quran audio catalog')
-    audio_policy = {'state': 'on_demand_isolated_word_surah'}
-    audio_manifest = None
+    audio_policy = json.loads((ROOT / 'source-vault/quran-audio/release-policy.json').read_text())
+    run(['python3', ROOT / 'tools/opus/pack.py'])
+    voice = ROOT / 'build/offline-assets/voice'
+    packaged = [voice / (name + ext) for name in ('alafasy', 'urdu', 'words') for ext in ('.ogg', '.vix')]
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='aaris-release-') as temporary:
         work = Path(temporary)
         packaging_assets = work / 'assets'
         shutil.copytree(assets, packaging_assets)
-        if audio_manifest is not None:
-            shutil.copytree(audio_payload, packaging_assets / 'quran-audio')
+        (packaging_assets / 'voice').mkdir()
+        for item in packaged:
+            shutil.copyfile(item, packaging_assets / 'voice' / item.name)
         manifest = ET.parse(ROOT / 'app/src/main/AndroidManifest.xml')
         manifest.getroot().set('package', app_id)
         application = manifest.getroot().find('application')
@@ -160,7 +160,7 @@ def main():
             folder.mkdir()
         run([aapt, 'compile', '--dir', ROOT / 'app/src/main/res', '-o', resources])
         run([aapt, 'link', '--manifest', manifest_file, '-I', args.android_jar, '-A', packaging_assets,
-             '-0', 'pack',
+             '-0', 'ogg',
              '--min-sdk-version', min_sdk, '--target-sdk-version', target_sdk,
              '--version-code', version_code, '--version-name', version_name,
              '--java', generated, '-o', unsigned, resources])
@@ -211,13 +211,7 @@ def main():
                     raise SystemExit('APK audio metadata mismatch for ' + filename)
             if hadith_manifest is not None:
                 required += ['assets/hadith.sqlite', 'assets/hadith-manifest.json']
-            if audio_manifest is not None:
-                required += ['assets/quran-audio/manifest.json', 'assets/quran-audio/index.sqlite']
-                declared_audio_packs = audio_manifest.get('packs') or {}
-                if (not isinstance(declared_audio_packs, dict) or not declared_audio_packs or
-                    len(declared_audio_packs) != int(audio_manifest.get('pack_file_count') or -1)):
-                    raise SystemExit('Invalid Quran audio chunk-pack manifest')
-                required += [f'assets/quran-audio/packs/{key}.pack' for key in sorted(declared_audio_packs)]
+            required += ['assets/voice/' + item.name for item in packaged]
             if z.testzip() is not None or any(name not in z.namelist() for name in required):
                 raise SystemExit('APK payload is incomplete')
             if hashlib.sha256(z.read('assets/quran.sqlite')).hexdigest() != content['sqlite_sha256']:
@@ -225,31 +219,16 @@ def main():
             if hadith_manifest is not None:
                 if hashlib.sha256(z.read('assets/hadith.sqlite')).hexdigest() != hadith_manifest['sqlite_sha256']:
                     raise SystemExit('APK Hadith pack changed during packaging')
-            if audio_manifest is not None:
-                if z.read('assets/quran-audio/manifest.json') != (audio_payload / 'manifest.json').read_bytes():
-                    raise SystemExit('APK Quran audio manifest changed during packaging')
-                if hashlib.sha256(z.read('assets/quran-audio/index.sqlite')).hexdigest() != audio_manifest['index_sha256']:
-                    raise SystemExit('APK Quran audio index changed during packaging')
-                total_audio_bytes = 0
-                for key in sorted(declared_audio_packs):
-                    if not (isinstance(key, str) and len(key) == 3 and key.isdigit()):
-                        raise SystemExit(f'Invalid Quran audio chunk-pack key: {key}')
-                    name = f'assets/quran-audio/packs/{key}.pack'
-                    info = z.getinfo(name)
-                    if info.compress_type != zipfile.ZIP_STORED:
-                        raise SystemExit(f'Quran audio pack {key} was compressed; AssetFileDescriptor playback would fail')
-                    expected = declared_audio_packs[key]
-                    if info.file_size != int(expected['bytes']):
-                        raise SystemExit(f'APK Quran audio pack size mismatch: {key}')
-                    total_audio_bytes += info.file_size
-                    h = hashlib.sha256()
-                    with z.open(name) as stream:
-                        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                            h.update(chunk)
-                    if h.hexdigest() != expected['sha256']:
-                        raise SystemExit(f'APK Quran audio pack hash mismatch: {key}')
-                if total_audio_bytes != int(audio_manifest.get('total_pack_bytes') or -1):
-                    raise SystemExit('APK Quran audio total packed size mismatch')
+            for item in packaged:
+                info = z.getinfo('assets/voice/' + item.name)
+                if item.suffix == '.ogg' and info.compress_type != zipfile.ZIP_STORED:
+                    raise SystemExit(f'{item.name} must support direct file descriptor playback')
+                h = hashlib.sha256()
+                with z.open(info) as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b''):
+                        h.update(block)
+                if h.hexdigest() != digest(item):
+                    raise SystemExit('Changed voice asset ' + item.name)
         shutil.copyfile(signed, args.output)
     report = {
         'application_id': app_id, 'version_name': version_name, 'version_code': int(version_code),
@@ -259,22 +238,16 @@ def main():
         'hadith_pack_bundled': hadith_manifest is not None,
         'hadith_records': int(hadith_manifest['records']) if hadith_manifest is not None else 0,
         'quran_audio_policy_state': audio_policy.get('state'),
-        'quran_audio_delivery': 'user_requested_isolated_word_surah_container_to_app_private_storage',
-        'quran_audio_bundled': audio_manifest is not None,
+        'quran_audio_delivery': audio_policy['current_delivery'],
+        'quran_audio_bundled': True,
         'quran_audio_catalog_sha256': digest(audio_catalog),
         'quran_audio_source_revision': catalog['source_revision'],
         'quran_audio_style': catalog.get('style'),
-        'quran_audio_words': int(catalog['canonical_quran_audio_words']),
-        'quran_audio_surah_packs': int(catalog['surahs']),
-        'quran_audio_optional_download_bytes': int(catalog['total_bytes']),
-        'quran_audio_pack_id': audio_manifest.get('pack_id') if audio_manifest is not None else None,
-        'quran_audio_manifest_sha256': digest(audio_payload / 'manifest.json') if audio_manifest is not None else None,
-        'quran_audio_index_sha256': audio_manifest.get('index_sha256') if audio_manifest is not None else None,
-        'legacy_bundled_quran_audio_words': int(audio_manifest['word_count']) if audio_manifest is not None else 0,
-        'quran_audio_unique_clips': int(audio_manifest['unique_clip_count']) if audio_manifest is not None else 0,
-        'quran_audio_deduplicated_references': int(audio_manifest['deduplicated_reference_count']) if audio_manifest is not None else 0,
-        'quran_audio_pack_files': int(audio_manifest['pack_file_count']) if audio_manifest is not None else 0,
-        'quran_audio_packed_bytes': int(audio_manifest['total_pack_bytes']) if audio_manifest is not None else 0,
+        'quran_audio_words': audio_policy['word_positions'],
+        'quran_audio_on_demand': audio_policy['on_demand'],
+        'quran_audio_pack_files': len(packaged),
+        'quran_audio_packed_bytes': sum(p.stat().st_size for p in packaged),
+        'quran_audio_assets': {p.name: digest(p) for p in packaged},
         'source_commit': run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture=True).strip(),
         'source_tree': run(['git', '-C', ROOT, 'rev-parse', 'HEAD^{tree}'], capture=True).strip(),
         'source_tree_dirty': bool(run(['git', '-C', ROOT, 'status', '--porcelain'], capture=True).strip()),

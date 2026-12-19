@@ -333,48 +333,41 @@ In bilingual mode each Arabic ayah is followed by its Urdu translation before th
 next ayah starts. One outline stays around the active card. The highlight moves
 from the Arabic to your selected translation without changing the text or scrolling
 again. The Urdu recording can differ in wording from the translation you read.
-Switching modes keeps the current ayah. All recorded audio comes from
-[this repository’s GitHub releases](source-vault/quran-audio/RECITATION.md).
-Play fetches a missing Arabic ayah by byte range and saves it for offline listening.
-All three reciters share the same 114 Urdu Surah downloads.
-The separate pronunciation download lets you tap a word to hear just that word, including
-on recall cards. Installing it never changes Play. Core builds never fetch audio.
+Switching modes keeps the current ayah. Alafasy and the Urdu translation are included
+for all 6,236 ayahs. Husary and Minshawi use [GitHub releases](source-vault/quran-audio/RECITATION.md)
+for missing ayahs. Each successful download is cached and can be replayed offline.
+Word pronunciation and linked Hindi word groups use a separate local Muallim pack.
+
 Earlier native/offline verification is recorded in [the fix report](docs/SEARCH_READING_FIXES_2026_09.md) and the
 [vocalized source report](docs/HADITH_VOCALIZATION_2026_09.md). The wider Sunnah catalog remains
 separate unfinished content work; Arabic HadeethEnc evidence is a distinct source collection
 and never silently replaces or annotates the Open-Hadith-Data core-nine records.
 
-The audio panel shows downloaded bytes, progress and saved items. Once the
-transfer has a speed estimate, it also shows an approximate time remaining
-when the size is known. Reciter downloads estimate time for the current ayah.
-Word audio uses the remaining bytes for the selected Surah or the full batch.
-Resuming excludes previously saved bytes from speed calculations. Progress
-reaches 100% after verification and installation. When the server sends only
-part of a requested range, the app validates the returned interval and asks
-for the next byte automatically.
+## Offline audio builds
 
-The reader shows a spinning ring around the current word pack percentage. With
-reduced effects the ring stays visible and still. Tap it for the audio panel.
-Pause stops the animation and interrupts any retry wait.
-An explicit download can retry temporary network failures twice. A server wait
-longer than 30 seconds leaves the download available for manual Retry. Saved
-recitation bytes require a matching source validator before the app appends to them.
+A standalone APK embeds three indexed Ogg Opus packs. Each can be read directly from the APK.
+An Android App Bundle supplies those same files in the install-time `offlineaudio` asset pack.
+Use separate Gradle invocations for the two formats. The debug APK uses `com.aaris.quran.preview`
+so it can be installed beside a release. It has separate settings and reading history.
 
-Quran word pronunciation uses on-demand **isolated word recordings** so the base APK stays small
-without cutting words out of one continuous recitation. The reviewed source lock pins
-`zaibihassan/Quranic-Word-By-Word-Audio-Data` at immutable revision
-`9796e08caae700f44266255da320adf6e5ab4114` and the Muallim teacher-style Opus set. A one-time
-maintainer packer groups the byte-identical source clips into 114 immutable `.aqp` Surah
-containers plus a tiny hash catalog. The user may download one Surah from its reader screen or
-choose Download All. Interrupted downloads keep a revision-scoped partial container and resume
-with HTTP Range; only a fully SHA-256/index/Ogg-validated container becomes playable. Word taps and
-ambient recall overlays address one complete source Ogg stream by byte range and play it from its
-own beginning to natural completion — there is no full-Surah `seekTo()`, guessed timestamp stop,
-TTS or re-encoding. Quran text, Hadith, search, learning and recall remain usable without audio or
-internet. Normal Gradle/direct release builds never bundle Quran pronunciation binaries; only the
-tiny catalog metadata is allowed in the APK. The upstream dataset metadata declares Apache-2.0;
-this preview remains non-commercial pending independent recording-rights review. The remaining architecture still lacks the full wider
-Hadith catalog, reviewed morphology/sense graph, calibrated FSRS and a signed general content-pack updater.
+The first build needs Python 3.10+, curl, FFmpeg with libopus, a JDK and the Android SDK.
+Allow several GB of free space for the pinned sources and intermediate files.
+Set `AARIS_AUDIO_CACHE` outside the checkout to reuse the downloads across clean builds.
+The packer downloads from the immutable GitHub releases and the pinned Muallim revision.
+Audio and private signing files stay out of Git. From the repository root run
+
+```sh
+# Optional explicit preparation, also run automatically by packaging tasks
+python3 tools/opus/pack.py --jobs 6
+./gradlew :app:assembleDebug
+./gradlew :app:bundleRelease
+```
+
+The encoder uses 24 kHz mono audio with a 20 kbps constrained VBR target and 40 ms frames.
+There is no automatic silence trimming. Original recitation corrections and Urdu boundaries
+are preserved before encoding. [Word audio and indexing](source-vault/quran-audio/README.md)
+describes deduplication and joined recordings. The upstream word dataset declares Apache-2.0.
+This preview remains non-commercial pending independent recording-rights review.
 
 ## Signed release APK + AAB
 

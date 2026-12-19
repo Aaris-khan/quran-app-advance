@@ -6,6 +6,9 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** Plays one isolated clip per word tap. Only the recitation service plays ayahs. */
 final class WordAudioPlayer implements AutoCloseable {
@@ -16,7 +19,6 @@ final class WordAudioPlayer implements AutoCloseable {
     private final AudioFocusRequest focus;
     private final Handler main=new Handler(Looper.getMainLooper());
     private MediaPlayer player;
-    private RandomAccessFile source;
     private int generation;
     private boolean noisyReceiverRegistered;
     private final BroadcastReceiver noisy=new BroadcastReceiver(){
@@ -43,29 +45,58 @@ final class WordAudioPlayer implements AutoCloseable {
     boolean available(){return store!=null;}
     boolean canPlay(ContentStore.Word word){return store!=null&&store.canAddress(word);}
 
-    synchronized boolean play(ContentStore.Word word){
-        if(word==null)return false;
+    boolean play(ContentStore.Word word){
+        return word!=null&&playGroup(Collections.singletonList(word));
+    }
+
+    synchronized boolean playGroup(List<ContentStore.Word> words){
         int token=++generation;
         releaseLocked();
-        QuranAudioStore.Clip clip=store==null?null:store.clip(word);
-        if(clip==null||!clip.container.isFile()||clip.offset<0||clip.length<32)return false;
+        if(store==null||words.isEmpty())return false;
+        List<QuranAudioStore.Clip> clips=new ArrayList<>();
+        ContentStore.Word previous=null;
+        for(ContentStore.Word word:words){
+            QuranAudioStore.Clip clip=store.clip(word);
+            if(clip==null||clip.offset<0||clip.length<32)return false;
+            // Suppress only the second half of a source-joined phrase. Repeated
+            // words with the same audio but distinct source positions still play.
+            if(previous==null||!"SOURCE_ALIGNED_PHRASE_TEXT_ONLY".equals(word.state)
+                    ||word.source==null||!word.source.equals(previous.source)
+                    ||!word.ayahId.equals(previous.ayahId)||word.position!=previous.position+1)
+                clips.add(clip);
+            previous=word;
+        }
         if(audio==null||audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;
+        return start(clips,0,token);
+    }
+
+    private boolean start(List<QuranAudioStore.Clip> clips,int index,int token){
+        QuranAudioStore.Clip clip=clips.get(index);
         try{
             registerNoisyReceiverLocked();
-            RandomAccessFile opened=new RandomAccessFile(clip.container,"r");
-            // Take ownership before any platform operation can fail. setDataSource() and even
-            // player construction can throw; the common cleanup must also close this descriptor.
-            source=opened;
             MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(attributes);
-            next.setDataSource(opened.getFD(),clip.offset,clip.length);
+            if(clip.asset!=null){
+                clip.asset.bind(next);
+            }else{
+                try(RandomAccessFile opened=new RandomAccessFile(clip.container,"r")){
+                    next.setDataSource(opened.getFD(),clip.offset,clip.length);
+                }
+            }
             next.setOnPreparedListener(p->{
                 synchronized(WordAudioPlayer.this){
-                    if(player!=p||generation!=token){finishResources(p,opened);return;}
+                    if(player!=p||generation!=token){safeRelease(p);return;}
                     try{p.start();}catch(IllegalStateException invalid){finishClip(p,token);}
                 }
             });
-            next.setOnCompletionListener(p->finishClip(p,token));
+            next.setOnCompletionListener(p->{
+                synchronized(WordAudioPlayer.this){
+                    if(player!=p||generation!=token)return;
+                    if(index+1==clips.size()){finishClip(p,token);return;}
+                    player=null;safeRelease(p);
+                    start(clips,index+1,token);
+                }
+            });
             next.setOnErrorListener((p,what,extra)->{finishClip(p,token);return true;});
             next.prepareAsync();
             return true;
@@ -82,9 +113,8 @@ final class WordAudioPlayer implements AutoCloseable {
     synchronized void stop(){generation++;releaseLocked();}
 
     private void releaseLocked(){
-        MediaPlayer old=player;player=null;RandomAccessFile opened=source;source=null;
+        MediaPlayer old=player;player=null;
         if(old!=null){try{old.stop();}catch(IllegalStateException ignored){}safeRelease(old);}
-        safeClose(opened);
         unregisterNoisyReceiverLocked();abandonFocus();
     }
 
@@ -101,9 +131,7 @@ final class WordAudioPlayer implements AutoCloseable {
         noisyReceiverRegistered=false;
     }
 
-    private static void finishResources(MediaPlayer p,RandomAccessFile opened){safeRelease(p);safeClose(opened);}
     private void abandonFocus(){if(audio!=null)try{audio.abandonAudioFocusRequest(focus);}catch(RuntimeException ignored){}}
     private static void safeRelease(MediaPlayer p){if(p!=null)try{p.release();}catch(RuntimeException ignored){}}
-    private static void safeClose(Closeable c){if(c!=null)try{c.close();}catch(IOException ignored){}}
     @Override public void close(){stop();}
 }

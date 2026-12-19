@@ -30,6 +30,30 @@ final class RecitationDownloads {
     private static final long STORAGE_HEADROOM_BYTES=8L*1024L*1024L;
     private final File root;
     private final UrduAudio urdu;
+    private volatile OfflineOpus localArabic, localUrdu;
+
+    void openBundledAudio(android.content.res.AssetManager assets) {
+        localArabic = OfflineOpus.load(assets, "alafasy", 6236);
+        localUrdu = OfflineOpus.load(assets, "urdu", 6236);
+    }
+
+    boolean hasUrdu() { return localUrdu != null; }
+
+    boolean included(String reciter) {
+        ListeningMode mode = ListeningMode.forKey(reciter);
+        return (mode == ListeningMode.ARABIC || hasUrdu())
+                && (mode == ListeningMode.TRANSLATION ||
+                    ("ar.alafasy".equals(ListeningMode.voice(reciter)) && localArabic != null));
+    }
+
+    OfflineOpus.Clip offlineClip(String voice, boolean translation, Ayah ayah) throws IOException {
+        OfflineOpus pack = translation ? localUrdu : "ar.alafasy".equals(voice) ? localArabic : null;
+        if (pack == null) return null;
+        OfflineOpus.Clip clip = pack.find(ayah.surah, ayah.number, 0);
+        if (clip == null) throw new IOException("Missing packaged ayah");
+        return clip;
+    }
+
     private final AyahArchive archive;
     private final ConnectionFactory connections;
     private final ReentrantLock[] locks=new ReentrantLock[LOCK_STRIPES];
@@ -162,10 +186,11 @@ final class RecitationDownloads {
      *  1 = known complete, 0 = known incomplete/missing, -1 = not checked in this process yet.
      */
     int markedCompleteState(String reciter,int surah,int ayahs){
+        if(included(reciter))return 1;
         ListeningMode mode=ListeningMode.forKey(reciter);
         if(mode==ListeningMode.TRANSLATION)return urdu.state(surah);
         if(mode==ListeningMode.BOTH){
-            int a=markedCompleteState(ListeningMode.voice(reciter),surah,ayahs),u=urdu.state(surah);
+            int a=markedCompleteState(ListeningMode.voice(reciter),surah,ayahs),u=hasUrdu()?1:urdu.state(surah);
             return a==0||u==0?0:a==1&&u==1?1:-1;
         }
         String key=completionKey(reciter,surah);
@@ -174,9 +199,10 @@ final class RecitationDownloads {
     }
     /** Worker-only inventory check. Playback/active-Surah UI uses ready() for strong verification. */
     boolean markedComplete(String reciter,int surah,int ayahs){
+        if(included(reciter))return true;
         ListeningMode mode=ListeningMode.forKey(reciter);
         if(mode!=ListeningMode.ARABIC){
-            boolean installed=urdu.installed(surah,false);
+            boolean installed=hasUrdu()||urdu.installed(surah,false);
             return mode==ListeningMode.TRANSLATION?installed:markedComplete(ListeningMode.voice(reciter),surah,ayahs)&&installed;
         }
         String key=completionKey(reciter,surah);
@@ -197,6 +223,7 @@ final class RecitationDownloads {
      */
     boolean ayahReady(String reciter,Ayah ayah,int ayahs){
         if(ayah==null||ayah.number<1||ayah.number>ayahs)return false;
+        if(included(reciter))return true;
         String key=completionKey(reciter,ayah.surah);
         synchronized(completionLockFor(key)){
             File audio=file(reciter,ayah),digest=hashFile(reciter,ayah);
@@ -209,9 +236,10 @@ final class RecitationDownloads {
     }
     /** Strong whole-Surah verification. Run on the download worker, never a render hot path. */
     boolean ready(String reciter,int surah,int ayahs){
+        if(included(reciter))return true;
         ListeningMode mode=ListeningMode.forKey(reciter);
         if(mode!=ListeningMode.ARABIC){
-            boolean installed=urdu.installed(surah,true);
+            boolean installed=hasUrdu()||urdu.installed(surah,true);
             return mode==ListeningMode.TRANSLATION?installed:ready(ListeningMode.voice(reciter),surah,ayahs)&&installed;
         }
         String key=completionKey(reciter,surah);
@@ -696,11 +724,15 @@ final class RecitationDownloads {
             for(int s=startSurah;s<=endSurah&&!batch.paused();s++){
                 activeSurah=s;
                 if(mode!=ListeningMode.ARABIC){
-                    downloadUrdu(s,completedAyahs,totalAyahs,unit,changed);
+                    if(!hasUrdu())downloadUrdu(s,completedAyahs,totalAyahs,unit,changed);
                     completedAyahs++;
                     publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Urdu · Surah "+s,0,-1,
                             completedAyahs,totalAyahs,unit,false,""),changed);
                     if(mode==ListeningMode.TRANSLATION||batch.paused())continue;
+                }
+                if(included(reciter)){
+                    completedAyahs+=content.surah(s).count;
+                    continue;
                 }
                 JSONObject completed=new JSONObject();int count=content.surah(s).count;
                 try(SurahStream stream=new SurahStream(count)){

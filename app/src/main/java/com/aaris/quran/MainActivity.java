@@ -2153,6 +2153,7 @@ public final class MainActivity extends Activity {
         if(hasSavedWordTransfer(surah))return "Word audio download · "+downloads.snapshot().summary()+" · Tap for details";
         QuranAudioStore store=app==null?null:app.wordAudio;
         if(store==null)return "Word audio";
+        if(store.included())return "Word audio included offline";
         int state=store.installedState(surah);
         return state>0?"Word audio downloaded":state==0?"Download word audio":"Checking word audio";
     }
@@ -2162,7 +2163,7 @@ public final class MainActivity extends Activity {
     }
     private void updateWordAudioReaderButton(FrameLayout target,String label){
         if(target==null)return;
-        boolean installed="Word audio downloaded".equals(label);
+        boolean installed="Word audio downloaded".equals(label)||"Word audio included offline".equals(label);
         boolean active=label.startsWith("Word audio download · ")||"Downloading word audio".equals(label)||"Checking word audio".equals(label);
         target.setContentDescription(label);target.setTooltipText(label);target.setSelected(installed||active);
         View first=target.getChildCount()==0?null:target.getChildAt(0);
@@ -2455,7 +2456,8 @@ public final class MainActivity extends Activity {
         page.addView(modes);gap(page,8);
         if(selected!=ListeningMode.ARABIC){
             caption(page,(selected==ListeningMode.BOTH?"Arabic, then the Urdu translation of each ayah. ":"Urdu translation. ")+
-                    "First play saves this Surah for offline listening. Your selected translation stays on screen. Its wording may differ from the recording.");
+                    (app.recitationDownloads.hasUrdu()?"Urdu audio is included offline. ":"First play saves this Surah. ")+
+                    "Your selected translation stays on screen. Its wording may differ from the recording.");
             gap(page,8);
         }
     }
@@ -2466,7 +2468,7 @@ public final class MainActivity extends Activity {
             if(translationSpeech!=null)translationSpeech.stop();
             audioControls(a);return;
         }
-        // The service checks the selected reciter's saved MP3 or fetches it on its worker.
+        // The service resolves local Opus first. Other reciters use their verified private cache.
         // An isolated pronunciation pack must never change the source used by Play.
         commandRecitation(RecitationService.PLAY,a.surah,a.number);
     }
@@ -2515,16 +2517,19 @@ public final class MainActivity extends Activity {
         ListeningMode listening=ListeningMode.from(preferences.getString("listeningMode",""));
         String selected=listening.downloadKey(voice);
         if(!voice.equals(savedReciter))preferences.edit().putString("reciter",voice).apply();
-        caption(page,"Choose a reciter for Arabic. Switching voice or mode restarts the current ayah.");gap(page,12);
+        caption(page,app.recitationDownloads.included("ar.alafasy")
+                ?"Alafasy is included offline. Husary and Minshawi use the internet until saved."
+                :"Choose a reciter for Arabic. Switching voice or mode restarts the current ayah.");gap(page,12);
         for(int i=0;i<RecitationDownloads.IDS.length;i++){
             String id=RecitationDownloads.IDS[i],name=RecitationDownloads.NAMES[i];boolean current=id.equals(voice);
-            TextView choice=button((current?"✓ ":"")+name,()->{
+            String optionName=name+(app.recitationDownloads.included(id)?" · Offline":"");
+            TextView choice=button((current?"✓ ":"")+optionName,()->{
                 if(id.equals(voice))return;
                 preferences.edit().putString("reciter",id).putBoolean("chosen",true).apply();
                 if(listening!=ListeningMode.TRANSLATION)restartListeningMode();
                 audioControls(a);
             });
-            choice.setSelected(current);choice.setContentDescription(name+(current?", selected":""));page.addView(choice);gap(page,8);
+            choice.setSelected(current);choice.setContentDescription(optionName+(current?", selected":""));page.addView(choice);gap(page,8);
         }
         listeningChoices(page,a,preferences,listening);
         page.addView(primary("Listen from "+a.surah+":"+a.number,()->{preferences.edit().putBoolean("chosen",true).apply();dialog.dismiss();playAyah(a);}));gap(page,8);
@@ -2540,56 +2545,67 @@ public final class MainActivity extends Activity {
             repeats.addView(repeat,repeatSize);
         }
         page.addView(repeats);gap(page,12);
-        gap(page,12);recitationDownloadStatus=text(this,app.recitationDownloads.progress,13,MUTED);
-        recitationSpinner=addDownloadStatus(page,recitationDownloadStatus);
-        recitationDownloadProgress=downloadProgressBar();addDownloadProgress(page,recitationDownloadProgress);
-        recitationPauseButton=button("Pause reciter download",this::toggleRecitationDownload);page.addView(recitationPauseButton);
-        int currentAyahCount=content.surah(a.surah).count;
-        int offlineState=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount);
-        boolean offline=offlineState>0;
-        TextView currentRecitationStatus=text(this,offlineState<0?"Checking saved recitation…":offline?"✓ This Surah is downloaded for this mode":"Saved audio plays offline. Missing audio needs internet.",12,MUTED);
-        page.addView(currentRecitationStatus);
-
+        boolean included=app.recitationDownloads.included(selected);
         LinearLayout surahDownloads=column(this);
-        final TextView[] currentDownload={null};
-        currentDownload[0]=button(offlineState<0?"Checking download status…":offline?"Downloaded ✓":"Download this Surah",()->{
-            int state=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount);
-            if(state>0){toast(content.surah(a.surah).name+" is already downloaded");return;}
-            if(state<0){toast("Checking saved recitation…");return;}
-            downloadRecitation(selected,a.surah,a.surah,()->{
-                boolean completed=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount)>0;
-                updateCurrentRecitationStatus(currentRecitationStatus,currentDownload[0],completed);
-                if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
+        if(included){
+            caption(page,"✓ All 114 Surahs in this mode are included offline.");
+            gap(page,12);
+        }else{
+            gap(page,12);recitationDownloadStatus=text(this,app.recitationDownloads.progress,13,MUTED);
+            recitationSpinner=addDownloadStatus(page,recitationDownloadStatus);
+            recitationDownloadProgress=downloadProgressBar();addDownloadProgress(page,recitationDownloadProgress);
+            recitationPauseButton=button("Pause reciter download",this::toggleRecitationDownload);page.addView(recitationPauseButton);
+            int currentAyahCount=content.surah(a.surah).count;
+            int offlineState=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount);
+            boolean offline=offlineState>0;
+            TextView currentRecitationStatus=text(this,offlineState<0?"Checking saved recitation…":offline?"✓ This Surah is downloaded for this mode":"Saved audio plays offline. Missing audio needs internet.",12,MUTED);
+            page.addView(currentRecitationStatus);
+
+
+            final TextView[] currentDownload={null};
+            currentDownload[0]=button(offlineState<0?"Checking download status…":offline?"Downloaded ✓":"Download this Surah",()->{
+                int state=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount);
+                if(state>0){toast(content.surah(a.surah).name+" is already downloaded");return;}
+                if(state<0){toast("Checking saved recitation…");return;}
+                downloadRecitation(selected,a.surah,a.surah,()->{
+                    boolean completed=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount)>0;
+                    updateCurrentRecitationStatus(currentRecitationStatus,currentDownload[0],completed);
+                    if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
+                });
             });
-        });
-        enableDownload(currentDownload[0],offlineState==0&&!app.recitationDownloads.busy);
-        page.addView(currentDownload[0]);gap(page,8);
-        recitationCurrentDownloadStatus=currentRecitationStatus;recitationCurrentDownloadButton=currentDownload[0];
-        recitationSurahDownloadList=surahDownloads;recitationPanelReciter=selected;recitationPanelSurah=a.surah;
-        recitationPanelAyahCount=currentAyahCount;recitationPanelProgress=app.recitationDownloads.snapshot();
-        if(offlineState<0)verifyCurrentRecitationState(selected,a.surah,currentAyahCount,dialog,currentRecitationStatus,currentDownload[0]);
+            enableDownload(currentDownload[0],offlineState==0&&!app.recitationDownloads.busy);
+            page.addView(currentDownload[0]);gap(page,8);
+            recitationCurrentDownloadStatus=currentRecitationStatus;recitationCurrentDownloadButton=currentDownload[0];
+            recitationSurahDownloadList=surahDownloads;recitationPanelReciter=selected;recitationPanelSurah=a.surah;
+            recitationPanelAyahCount=currentAyahCount;recitationPanelProgress=app.recitationDownloads.snapshot();
+            if(offlineState<0)verifyCurrentRecitationState(selected,a.surah,currentAyahCount,dialog,currentRecitationStatus,currentDownload[0]);
 
-        String downloadLabel=listening==ListeningMode.ARABIC?RecitationDownloads.NAMES[RecitationDownloads.index(voice)]:listening.label;
-        reciterAllButton=button("Download all Surahs · "+downloadLabel,()->{
-            new AlertDialog.Builder(this).setTitle("Download "+downloadLabel+"?").setMessage("All 114 Surahs will use significant data and storage. "+(listening==ListeningMode.ARABIC?"":"Urdu uses about 1.05 GB. ")+"Completed audio is kept if you pause or reconnect.").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->downloadRecitation(selected,1,114,()->{
-                boolean completed=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount)>0;
-                updateCurrentRecitationStatus(currentRecitationStatus,currentDownload[0],completed);
-                if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
-            })).show();});
-        page.addView(reciterAllButton);gap(page,12);
-
-        // Keep both sets of Pause/Resume controls ahead of the long Surah list.
+            String downloadLabel=listening==ListeningMode.ARABIC?RecitationDownloads.NAMES[RecitationDownloads.index(voice)]:listening.label;
+            reciterAllButton=button("Download all Surahs · "+downloadLabel,()->{
+                new AlertDialog.Builder(this).setTitle("Download "+downloadLabel+"?").setMessage("All 114 Surahs will use significant data and storage. "+(listening==ListeningMode.ARABIC||app.recitationDownloads.hasUrdu()?"":"Urdu uses about 1.05 GB. ")+"Completed audio is kept if you pause or reconnect.").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->downloadRecitation(selected,1,114,()->{
+                    boolean completed=app.recitationDownloads.markedCompleteState(selected,a.surah,currentAyahCount)>0;
+                    updateCurrentRecitationStatus(currentRecitationStatus,currentDownload[0],completed);
+                    if(surahDownloads.isAttachedToWindow())fillRecitationSurahDownloads(surahDownloads,selected);
+                })).show();});
+            page.addView(reciterAllButton);gap(page,12);
+        }
         page.addView(label("WORD AUDIO"));gap(page,6);
-        wordSurahButton=button("Word audio · This Surah",()->audioSurahPrompt(a.surah));
-        wordAllButton=button("Word audio · Download All",this::downloadAllAudio);
-        page.addView(wordSurahButton);gap(page,8);page.addView(wordAllButton);
-        gap(page,8);wordAudioDownloadStatus=text(this,"",13,MUTED);
-        wordAudioSpinner=addDownloadStatus(page,wordAudioDownloadStatus);
-        wordAudioDownloadProgress=downloadProgressBar();addDownloadProgress(page,wordAudioDownloadProgress);
-        wordAudioPauseButton=button("Pause word-audio download",this::toggleWordAudioDownload);page.addView(wordAudioPauseButton);
-        gap(page,12);page.addView(label(listening==ListeningMode.ARABIC?"RECITER · SURAHS":listening.label+" · SURAHS"));gap(page,6);
-        page.addView(surahDownloads);
-        fillRecitationSurahDownloads(surahDownloads,selected);
+        if(app.wordAudio!=null&&app.wordAudio.included()){
+            caption(page,"✓ Word and phrase audio is included offline. Tap an Arabic word to hear it.");
+        }else{
+            wordSurahButton=button("Word audio · This Surah",()->audioSurahPrompt(a.surah));
+            wordAllButton=button("Word audio · Download All",this::downloadAllAudio);
+            page.addView(wordSurahButton);gap(page,8);page.addView(wordAllButton);
+            gap(page,8);wordAudioDownloadStatus=text(this,"",13,MUTED);
+            wordAudioSpinner=addDownloadStatus(page,wordAudioDownloadStatus);
+            wordAudioDownloadProgress=downloadProgressBar();addDownloadProgress(page,wordAudioDownloadProgress);
+            wordAudioPauseButton=button("Pause word-audio download",this::toggleWordAudioDownload);page.addView(wordAudioPauseButton);
+        }
+        if(!included){
+            gap(page,12);page.addView(label(listening==ListeningMode.ARABIC?"RECITER · SURAHS":listening.label+" · SURAHS"));gap(page,6);
+            page.addView(surahDownloads);
+            fillRecitationSurahDownloads(surahDownloads,selected);
+        }
         gap(page,12);caption(page,RecitationDownloads.ATTRIBUTION);
         if(listening!=ListeningMode.ARABIC)caption(page,"Urdu recording · Internet Archive 2_20220903_20220903_0442 · CC0 as listed by the uploader."
                 +" Five cut-off Urdu endings use words from the same recording series (45:37, 51:60, 74:37, 77:50, 79:46).");
@@ -2857,6 +2873,9 @@ public final class MainActivity extends Activity {
         if(explicit){app.prepareExplicitRecitationPlayback();app.cancelPendingRecitationPlayback();if(translationSpeech!=null)translationSpeech.stop();}
         if(explicit&&app.recitationActive)stopService(new Intent(this,RecitationService.class));
         if(app.audio!=null&&app.audio.play(word))return;
+        if(explicit&&app.wordAudio!=null&&app.wordAudio.included()){
+            toast("Unable to play this recording.");return;
+        }
         if(explicit)toast(app.wordAudioLoadError==null?"Download this Surah's audio first":app.wordAudioLoadError);
     }
 
@@ -3001,6 +3020,16 @@ public final class MainActivity extends Activity {
         StringBuilder phrase=new StringBuilder();
         for(ContentStore.Word member:selection.words){if(phrase.length()>0)phrase.append(' ');phrase.append(member.arabic);}
         page.addView(arabic(phrase.toString(),36));gap(page,10);
+        if(app.audio!=null&&app.wordAudio!=null&&app.wordAudio.included()){
+            page.addView(button("पूरा शब्द-समूह सुनें",()->{
+                if(voiceEnabled())stopVoice(false);
+                app.prepareExplicitRecitationPlayback();app.cancelPendingRecitationPlayback();
+                if(translationSpeech!=null)translationSpeech.stop();
+                if(app.recitationActive)stopService(new Intent(this,RecitationService.class));
+                if(!app.audio.playGroup(selection.words))toast("इस समूह की आवाज़ अभी उपलब्ध नहीं है।");
+            }));
+            gap(page,10);
+        }
         page.addView(text(this,selection.contextMeaning,22,INK));caption(page,"आसान हिंदी · Aaris");
         if(!selection.teacherNote.isEmpty()){gap(page,12);page.addView(text(this,selection.teacherNote,16,INK));}
         gap(page,16);caption(page,"हर शब्द का अपना अर्थ देखें। Recall और निजी नोट के लिए नीचे शब्द चुनें।");
@@ -3023,6 +3052,12 @@ public final class MainActivity extends Activity {
         boolean hindi="hi".equals(meaningLanguage);
         LinearLayout page=sheet(hindi?"शब्द का अर्थ":"Word meaning");page.addView(arabic(word.arabic,40));gap(page,10);
         page.addView(text(this,word.gloss(meaningLanguage),22,INK));caption(page,word.glossAttribution(meaningLanguage));
+        if(app.audio!=null&&app.audio.canPlay(word)){
+            boolean phrase="SOURCE_ALIGNED_PHRASE_TEXT_ONLY".equals(word.state);
+            String listen=phrase?(hindi?"संयुक्त उच्चारण सुनें":"Hear joined pronunciation")
+                    :(hindi?"उच्चारण सुनें":"Hear pronunciation");
+            page.addView(button(listen,()->playWordAudio(word,true)));
+        }
         if(word.transliteration!=null)caption(page,word.transliteration);
         if(word.usesAuthoredHindi(meaningLanguage)){
             ReadingAlignment.WordMeaning authored=word.authoredHindi;
@@ -4985,7 +5020,7 @@ public final class MainActivity extends Activity {
         caption(page,"Moon surface · NASA Goddard Scientific Visualization Studio, Arizona State University and the LRO LOLA and LROC teams. Moon phase and city sunset times are approximate.");gap(page,12);
         String alignmentStatus=content.unmappedAyahCount==0?"All ayahs have source-aligned word or phrase records.":"Imported word meanings are withheld for "+content.unmappedAyahCount+" ayahs where source alignment could not be verified.";
         caption(page,"Quran: 114 surahs / 6,236 ayahs. Original text checksum verified. Word meanings identify authored Aaris Hindi or the imported source; source phrase meanings keep their full Arabic scope. Independent scholarly review is still pending. "+alignmentStatus);gap(page,12);
-        if(content.audioDeferredTextAlignedWords>0){caption(page,content.audioDeferredTextAlignedWords+" source-aligned words are intentionally excluded from the pinned word-audio v1 identity until replacement audio is published.");gap(page,12);}
+        if(content.audioDeferredTextAlignedWords>0&&(app.wordAudio==null||!app.wordAudio.included())){caption(page,content.audioDeferredTextAlignedWords+" source-aligned words are intentionally excluded from the pinned word-audio v1 identity until replacement audio is published.");gap(page,12);}
         if(app.wordAudio!=null){
             final QuranAudioStore audioStore=app.wordAudio;
             TextView audioStatus=text(this,"Checking local word-audio status…",12,MUTED);page.addView(audioStatus);
@@ -4997,7 +5032,9 @@ public final class MainActivity extends Activity {
                     ui.post(()->{
                         if(isDestroyed()||isFinishing()||!audioStatus.isAttachedToWindow())return;
                         if(error!=null){audioStatus.setText("Word pronunciation status could not be checked.");return;}
-                        audioStatus.setText("Word pronunciation: "+result.installed+"/114 Surahs locally installed · "+audioStore.attribution()+". Audio is fetched only after your Download action; installed Surahs replay without network access.");
+                        audioStatus.setText(audioStore.included()
+                                ?"Offline pronunciation · 77,433 word positions, including joined phrases. Muallim · zaibihassan / Quranic Word-By-Word Audio Data."
+                                :"Word pronunciation: "+result.installed+"/114 Surahs locally installed · "+audioStore.attribution()+". Audio is fetched only after your Download action; installed Surahs replay without network access.");
                     });
                 });
             }catch(RejectedExecutionException rejected){audioStatus.setText("Word pronunciation status could not be checked.");}

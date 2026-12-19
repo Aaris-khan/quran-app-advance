@@ -10,7 +10,7 @@ import java.util.Map;
 
 /** Asset metadata only. Each range contains one intact MP3 inside a stored Surah ZIP. */
 final class AyahArchive {
-    static final String BASE = "https://github.com/sundamunda299-rok/quran-app-advance/releases/download/";
+    static final String BASE = RemoteAudioConfig.GITHUB;
     private static final int RECORD_BYTES = 44;
     private static final int AYAH_COUNT = 6236;
     private static final String HEX = "0123456789abcdef";
@@ -48,8 +48,8 @@ final class AyahArchive {
 
     static String url(String voice, int surah) {
         if (surah < 1 || surah > 114) throw new IllegalArgumentException("Invalid Surah");
-        return BASE + "quran-ayah-128-" + voice.replace('.', '-') + "-v1/"
-                + String.format(Locale.ROOT, "%03d.zip", surah);
+        return RemoteAudioConfig.resolve(BASE + "quran-ayah-128-" + voice.replace('.', '-') + "-v1/"
+                + String.format(Locale.ROOT, "%03d.zip", surah));
     }
 
     // Called only on a worker after a cache miss. Keep the compact index, not 6,236 objects.
