@@ -1,10 +1,21 @@
 {
   "schema": 2,
-  "state": "retired_monolithic_vendoring",
-  "current_delivery": "ISOLATED_WORD_SURAH_CONTAINER_V1",
-  "base_apk_audio_bytes": false,
+  "state": "generated_opus",
+  "current_delivery": "BUNDLED_OPUS_WITH_OPTIONAL_REMOTE_RECITERS",
+  "base_apk_audio_bytes": true,
   "catalog_asset": "app/src/main/assets/quran-audio-word-catalog.json",
   "pack_release_tag": "quran-word-audio-muallim-v1-9796e08",
   "source_revision": "9796e08caae700f44266255da320adf6e5ab4114",
-  "note": "Legacy repository-bundled Quran audio is retired. Users explicitly download hash-pinned Surah containers from this repository’s GitHub release."
+  "note": "Standalone APK or Play install-time asset pack. Immutable downloads remain available to existing clients.",
+  "word_positions": 77433,
+  "supplemental_word_positions": 107,
+  "offline": [
+    "ar.alafasy",
+    "ur.translation",
+    "muallim"
+  ],
+  "on_demand": [
+    "ar.husary",
+    "ar.minshawi"
+  ]
 }

@@ -56,9 +56,11 @@ def fail(message):
 def check_ayah_catalog(count):
     lock=json.loads((ROOT/"source-vault/quran-audio/ayah-source.json").read_text())
     archive=AYAH_CATALOG.read_text()
+    remote=(AYAH_CATALOG.parent/"RemoteAudioConfig.java").read_text()
     voices={"ar.alafasy","ar.husary","ar.minshawi"}
     if (lock.get("schema")!=1 or lock.get("releaseBase")!=RELEASE_BASE
-            or set(lock.get("editions",{}))!=voices or RELEASE_BASE not in archive
+            or set(lock.get("editions",{}))!=voices or RELEASE_BASE not in remote
+            or "RemoteAudioConfig.resolve" not in archive
             or "quran-ayah-128-" not in archive or "cdn.islamic.network" in archive):
         fail("recitation release binding changed")
     record=struct.Struct(">III32s")
@@ -215,7 +217,7 @@ def main():
         fail("Quran pronunciation resume policy is not revision-scoped")
     if lock.get("playback_policy")!="COMPLETE_ISOLATED_CLIP_FROM_ZERO_TO_NATURAL_COMPLETION":
         fail("Quran pronunciation playback policy no longer requires complete isolated clips")
-    if lock.get("apk_policy")!="NO_QURAN_AUDIO_BYTES_IN_BASE_APK":
+    if lock.get("apk_policy")!="GENERATED_OFFLINE_OPUS":
         fail("Quran pronunciation APK policy changed")
     if int(lock.get("canonical_quran_audio_words") or 0)!=77326:
         fail("canonical isolated-word count changed")
@@ -301,9 +303,9 @@ def main():
     if total_bytes!=int(catalog.get("total_bytes") or 0):
         fail("catalog Surah byte totals do not equal declared download size")
 
-    # No actual pronunciation bytes may ever enter the base APK.
+    # Keep raw sources out of versioned assets. Only the generated, bounded Opus set ships.
     check_urdu_catalog()
-    binary_suffixes={".aac",".m4a",".aqp",".opus",".pb",".pack",".zip",".mp3",".download",".tmp"}
+    binary_suffixes={".ogg",".vix",".aac",".m4a",".aqp",".opus",".pb",".pack",".zip",".mp3",".download",".tmp"}
     accidental=[p for p in ASSETS.rglob("*") if p.is_file() and p.suffix.lower() in binary_suffixes]
     if accidental:
         fail("Quran pronunciation binary found in APK assets: "+", ".join(str(p.relative_to(ROOT)) for p in accidental))
@@ -326,7 +328,7 @@ def main():
     if unexpected:
         fail("unreviewed Python build scripts: "+", ".join(sorted(unexpected)))
 
-    print("PASS: 18,708 recitations, 114 Urdu tracks and 114 word packs use the repository releases. Core content stays offline.")
+    print("Offline source locks intact. Original audio stays outside versioned assets.")
 
 
 if __name__=="__main__":

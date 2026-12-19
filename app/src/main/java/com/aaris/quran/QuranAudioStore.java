@@ -8,9 +8,9 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /**
- * App-private store for exact isolated Quran word recordings.
+ * Local-first lookup for complete isolated Quran word recordings.
  *
- * One downloaded .aqp file represents one Surah. It contains a tiny coordinate index followed by
+ * For legacy packages one downloaded .aqp file represents one Surah. It contains a tiny coordinate index followed by
  * byte-for-byte Ogg/Opus word clips from the pinned Muallim dataset. Playback addresses one complete
  * source clip by file offset/length; it never seeks into or truncates a full-Surah recitation.
  */
@@ -33,7 +33,11 @@ final class QuranAudioStore {
     }
     static final class Clip {
         final File container;final long offset,length;
-        Clip(File container,long offset,long length){this.container=container;this.offset=offset;this.length=length;}
+        final OfflineOpus.Clip asset;
+        Clip(OfflineOpus.Clip asset){
+            this.asset=asset;container=null;offset=asset.offset;length=asset.length;
+        }
+        Clip(File container,long offset,long length){this.container=container;this.offset=offset;this.length=length;asset=null;}
     }
     static final class InvalidPackException extends IOException {
         InvalidPackException(Exception cause){
@@ -49,6 +53,8 @@ final class QuranAudioStore {
         SurahIndex(long payloadBase,Map<String,Entry> entries){this.payloadBase=payloadBase;this.entries=entries;}
     }
 
+    private final OfflineOpus bundled;
+    boolean included(){return bundled!=null;}
     private final File root;
     private final long catalogBytes;
     private final Map<Integer,PackMeta> catalog=new HashMap<>();
@@ -83,12 +89,14 @@ final class QuranAudioStore {
             String sha=p.getString("sha256"),url=p.getString("url");
             if(words<1||bytes<64||!sha.matches("[a-f0-9]{64}")||!url.equals(releaseBase+"/"+key+".aqp"))
                 throw new IOException("Invalid Quran pronunciation pack metadata for Surah "+surah);
-            catalog.put(surah,new PackMeta(surah,words,bytes,sha,url));computedTotal+=bytes;computedWords+=words;
+            catalog.put(surah,new PackMeta(surah,words,bytes,sha,RemoteAudioConfig.resolve(url)));computedTotal+=bytes;computedWords+=words;
         }
         if(computedWords!=77326)throw new IOException("Quran pronunciation catalog word count mismatch");
         if(declaredTotal<=0||declaredTotal!=computedTotal)throw new IOException("Quran pronunciation catalog total size mismatch");
-        catalogBytes=declaredTotal;
+        bundled=OfflineOpus.load(context.getAssets(),"words",77433);
+        catalogBytes=bundled==null?declaredTotal:bundled.bytes;
         root=new File(context.getFilesDir(),"quran-audio/"+PROFILE_ID);
+        if(included())return;
         if(!root.exists()&&!root.mkdirs())throw new IOException("Cannot create local Quran pronunciation storage");
         recoverInterruptedInstalls();
         cleanupObsoletePartials();
@@ -131,11 +139,13 @@ final class QuranAudioStore {
     File partialFile(int surah){return new File(root,".partial-"+SOURCE_REVISION.substring(0,12)+"-"+String.format(Locale.ROOT,"%03d",surah)+".aqp");}
 
     int installedState(int surah){
+        if(included()&&catalog.containsKey(surah))return 1;
         if(cache.containsKey(surah))return 1;
         return checkedSurahs.contains(surah)?0:-1;
     }
 
     synchronized boolean installedSurah(int surah){
+        if(included())return catalog.containsKey(surah);
         PackMeta meta=meta(surah);
         if(meta==null){checkedSurahs.add(surah);return false;}
         File file=surahFile(surah),marker=markerFile(surah);
@@ -173,6 +183,7 @@ final class QuranAudioStore {
         InstallationSummary(int installed,long installedBytes){this.installed=installed;this.installedBytes=installedBytes;}
     }
     synchronized InstallationSummary installationSummary(){
+        if(included())return new InstallationSummary(114,catalogBytes);
         int installed=0;long bytes=0;
         for(int s=1;s<=114;s++){PackMeta meta=meta(s);if(meta!=null&&installedSurah(s)){installed++;bytes+=meta.bytes;}}
         return new InstallationSummary(installed,bytes);
@@ -184,9 +195,20 @@ final class QuranAudioStore {
     synchronized void refreshSurah(int surah){cache.remove(surah);checkedSurahs.remove(surah);}
 
     Clip clip(ContentStore.Word word){
-        if(word==null||word.position<1||word.ayahId==null)return null;
+        if(word==null||word.ayahId==null)return null;
+        // The content compiler assigns opening Bismillah tokens positions -3..0.
+        // Map those 112 prefatory occurrences to the four intact Al-Fatiha recordings.
+        if(included()&&word.position>=-3&&word.position<=0&&word.id!=null&&word.id.contains(":B:")){
+            OfflineOpus.Clip opening=bundled.find(1,1,word.position+4);
+            return opening==null?null:new Clip(opening);
+        }
+        if(word.position<1)return null;
         int[] coordinate=coordinate(word.ayahId);if(coordinate==null)return null;
         int surah=coordinate[0],ayah=coordinate[1];
+        if(included()){
+            OfflineOpus.Clip match=bundled.find(surah,ayah,word.position);
+            return match==null?null:new Clip(match);
+        }
         // Render/playback hot paths only consume a verified in-memory index. installedSurah()
         // performs filesystem verification on the dedicated audio-status/download workers.
         SurahIndex index=cache.get(surah);if(index==null)return null;

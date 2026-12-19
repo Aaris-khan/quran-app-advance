@@ -1,9 +1,10 @@
-# On-demand recitation
+# Recitation sources and delivery
 
-The app reads the three Arabic editions, Urdu translation and isolated word
-pronunciations from this repository's public releases. A Play or Download action
-starts a request. Content builds and startup need no audio network connection.
-A missing download never falls back to the original recording provider.
+The installed app includes Alafasy and the Urdu translation for every ayah.
+The build also prepares the [Muallim pack](README.md). Husary and Minshawi are
+cached on request. `RemoteAudioConfig` resolves runtime URLs for the immutable
+archives. A future mirror must preserve all relative release paths, range support and hashes.
+The sections below describe the master recordings and the range downloader.
 
 | Reciter | Edition | Release |
 | --- | --- | --- |
@@ -24,7 +25,7 @@ Recheck permissions before commercial use.
 Each Surah has one uncompressed ZIP, from `001.zip` to `114.zip`. The entries are
 complete recordings named by their global ayah numbers, from `0001.mp3` to
 `6236.mp3`. For example, Al-Baqarah 2:1 is `0008.mp3` in `002.zip`.
-The APK embeds only the indexes, under `assets/ayah-audio/`. Each 44-byte
+The app also keeps the source indexes under `assets/ayah-audio/`. Each 44-byte
 big-endian record contains three 32-bit values (MP3 offset, MP3 size, ZIP size)
 and the 32-byte SHA-256 of the original MP3. Record zero addresses global ayah 1.
 [The source lock](ayah-source.json) pins each index. The offline build check
@@ -36,7 +37,7 @@ consecutive missing entries together, verifying and saving one MP3 at a time.
 A partial MP3 resumes at the corresponding ZIP position with its validator.
 The app rejects unexpected intervals, wrong hashes and undecodable downloads.
 The [reviewed playback cuts](../../docs/JUZ_21_30_AUDIO_REVIEW.md) still apply
-to the original recordings. Word taps continue to use the separate
+to the original recordings. The build obtains word recordings from the separate
 [Muallim release](https://github.com/sundamunda299-rok/quran-app-advance/releases/tag/quran-word-audio-muallim-v1-9796e08).
 Bulk downloads require keeping the app open. Saved recordings survive restart.
 
@@ -50,7 +51,7 @@ and tests direct ranges and partial transfers through GitHub redirects.
 ```sh
 classes=$(mktemp -d)
 src=app/src/main/java/com/aaris/quran
-javac -d "$classes" "$src/AyahArchive.java" "$src/AudioHttpRange.java" tools/ayah_audio/VerifyMirror.java
+javac -d "$classes" "$src/RemoteAudioConfig.java" "$src/AyahArchive.java" "$src/AudioHttpRange.java" tools/ayah_audio/VerifyMirror.java
 for voice in ar.alafasy ar.husary ar.minshawi; do
   java -cp "$classes" com.aaris.quran.VerifyMirror "$voice"
 done

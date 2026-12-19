@@ -32,15 +32,27 @@ if (releaseSigningTouched && !releaseSigningConfigured) {
     )
 }
 
+// Build a universal APK with embedded assets, or a Play bundle with an
+// install-time asset pack. Keep the two delivery layouts mutually exclusive.
+def requested = gradle.startParameter.taskNames.collect { it.tokenize(':').last() }
+def playBundle = requested.any { it == 'bundle' || it == 'bundleRelease' || it == 'bundleDebug' }
+if (playBundle && requested.any { it.startsWith('assemble') }) {
+    throw new GradleException('Build the standalone APK and Play bundle in separate Gradle invocations.')
+}
 android {
+    if (playBundle) {
+        assetPacks = [':offlineaudio']
+    } else {
+        sourceSets.main.assets.srcDir(rootProject.file('build/offline-assets'))
+    }
     namespace 'com.aaris.quran'
     compileSdk 35
     defaultConfig {
         applicationId 'com.aaris.quran'
         minSdk 26
         targetSdk 35
-        versionCode 11
-        versionName '0.5.5'
+        versionCode 12
+        versionName '0.5.6'
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
     signingConfigs {
@@ -55,10 +67,16 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     androidResources {
+        noCompress += ['ogg']
         // Interrupted source generation must never package a partial duplicate SQLite database.
         ignoreAssetsPatterns.addAll(['*.tmp', '*.tmp.*'])
     }
     buildTypes {
+        debug {
+            // Install beside the signed app without changing its files or signature.
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-offline'
+        }
         release {
             minifyEnabled false
             debuggable false
@@ -160,24 +178,36 @@ def contentPack = tasks.register('prepareContentPack', Exec) {
 }
 tasks.named('preBuild').configure { dependsOn contentPack }
 
-// Quran recitation audio is deliberately NOT an APK asset. It is downloaded later, only on
-// explicit user action, one Surah at a time (or Download All), then kept in app-private storage.
-// Fail a developer build if the old monolithic vendored payload is present so it cannot silently
-// bloat the release APK again.
+// Never package downloaded archives, unindexed clips or obsolete raw packs.
 def rejectBundledQuranAudio = tasks.register('rejectBundledQuranAudio') {
     doLast {
         def legacy = rootProject.file('source-vault/quran-audio/active/quran-audio')
         def accidentalAsset = file('src/main/assets/quran-audio')
         def binaryAudioAssets = fileTree('src/main/assets') {
-            include '**/*.aqp', '**/*.opus', '**/*.pb', '**/*.pack', '**/*.m4a', '**/*.aac', '**/*.mp3', '**/*.zip'
+            include '**/*.ogg', '**/*.vix', '**/*.aqp', '**/*.opus', '**/*.pb', '**/*.pack', '**/*.m4a', '**/*.aac', '**/*.mp3', '**/*.zip'
         }
         if (legacy.exists() || accidentalAsset.exists() || !binaryAudioAssets.files.isEmpty()) {
-            throw new GradleException('Bundled Quran audio detected. Only audio catalogs and indexes may be packaged.')
+            throw new GradleException('Unexpected raw audio under versioned assets. Use the generated Opus packs.')
         }
     }
 }
 tasks.named('preBuild').configure { dependsOn rejectBundledQuranAudio }
 
+
+def offlineVoice = tasks.register('prepareOfflineVoice', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python3', 'tools/opus/pack.py'
+    inputs.dir rootProject.file('tools/opus')
+    inputs.dir rootProject.file('source-vault/quran-audio')
+    inputs.file file('src/main/assets/urdu-audio.json')
+    inputs.file file('src/main/assets/quran-audio-word-catalog.json')
+    inputs.file file('src/main/assets/ayah-audio/ar.alafasy.idx')
+    inputs.file file('src/main/java/com/aaris/quran/UrduAac.java')
+    outputs.dir rootProject.file('build/offline-assets/voice')
+}
+tasks.matching { it.name == 'mergeDebugAssets' || it.name == 'mergeReleaseAssets' }.configureEach {
+    dependsOn offlineVoice
+}
 
 // Hadith is a separate immutable pack. Prefer an explicitly prepared active pack; otherwise
 // deterministically derive the bundled Arabic-only Hadith pack from vendored Arabic sources.

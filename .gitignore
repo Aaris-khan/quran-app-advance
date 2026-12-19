@@ -22,3 +22,6 @@ source-vault/quran-audio/active.old/
 app/src/main/assets/translations.sqlite
 app/src/main/assets/translations-manifest.json
 app/src/main/assets/*.tmp
+
+# Generated install-time split for Play
+/offlineaudio/src/main/assets/

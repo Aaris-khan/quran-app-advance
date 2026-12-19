@@ -1,0 +1,16 @@
+plugins { id 'com.android.asset-pack' }
+
+assetPack {
+    packName = 'offlineaudio'
+    dynamicDelivery { deliveryType = 'install-time' }
+}
+
+// AGP reads this directory from the asset-pack module. APK builds use the same
+// prepared assets directly, without a second copy inside the base split.
+def stageVoice = tasks.register('stageVoice', Sync) {
+    dependsOn ':app:prepareOfflineVoice'
+    from rootProject.file('build/offline-assets')
+    include 'voice/*.ogg', 'voice/*.vix'
+    into file('src/main/assets')
+}
+tasks.named('generateAssetPackManifest').configure { dependsOn stageVoice }

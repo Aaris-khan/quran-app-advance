@@ -1,48 +1,36 @@
-# Quran isolated word-audio delivery
+# Offline Quran audio
 
-Aaris keeps the base APK small and never synthesizes Quran pronunciation. Pronunciation uses
-**complete human-recorded word clips** from a pinned immutable source.
+The reader and recall cards open complete, human-recorded Muallim clips from the
+installed app. Linked word groups play members in order. The four joined pairs can be
+played from either word. Playing the two members together plays the source recording once.
 
-## Current architecture
+## Inputs
 
-The active delivery contract is:
+The revision of `zaibihassan/Quranic-Word-By-Word-Audio-Data` is
+`9796e08caae700f44266255da320adf6e5ab4114`. The original 114 AQP containers
+provide 77,326 word positions. [The supplemental map](muallim-extra.json) supplies the other
+107 positions across nine ayahs from 103 recordings in that same revision. Each list of
+positions is a one-based lookup into a list of pinned SHA-256 hashes, in source order.
+The paired positions occur in 2:181, 8:6, 13:37 and 37:130. Opening Bismillah tokens
+outside the numbered verses use the four recordings for 1:1.
 
-- Source: `zaibihassan/Quranic-Word-By-Word-Audio-Data`
-- Immutable revision: `9796e08caae700f44266255da320adf6e5ab4114`
-- Style: **Muallim** (teacher / repeat-friendly)
-- Format: one complete Ogg/Opus recording per Quran word
-- Safe canonical coverage: exactly **77,326 SOURCE_ALIGNED `:W:` word identities**
-- Base APK: **no Quran audio bytes**
-- Download unit: **one immutable Surah container**
-- Playback: one complete isolated source clip, from its own start to natural completion
-- Full-Surah timestamp slicing: **forbidden**
+## Packaging
 
-This directly fixes boundary artifacts such as a word beginning with the end of the previous word
-or being cut before its own ending. Aaris no longer seeks into one continuous recitation for
-word-tap pronunciation.
+`tools/opus/pack.py` builds one data file and one index each for Alafasy, Urdu and words.
+It reads original streams in coordinate order, reusing offsets only for equivalent sources.
+For Ogg comparisons SHA-256 includes the original audio packets, granule positions, headers
+and tags. Only stream serial numbers and dependent page checksums are ignored.
+Word spellings are never used as deduplication keys. Already smaller source Opus streams
+stay intact. Other streams are encoded as mono Opus at a 20 kbps constrained VBR target.
 
-## Why one Surah container?
+Every `.vix` starts with eight bytes `AAROP01\n`, a count and the byte size of the accompanying
+`.ogg`. The count and size are big-endian 32-bit unsigned integers. Each sorted record
+contains three integers of the same type. These are the key `(surah << 20) | (ayah << 10) | word`,
+the byte offset and the byte length. Word zero addresses the whole ayah.
+Android opens the uncompressed asset, adds its APK start offset, and gives MediaPlayer
+a bounded stream. This avoids extracting hundreds of MB to private storage.
 
-The upstream source has 77,000+ individual files. Downloading those one-by-one on a phone would
-create excessive HTTP/file-system overhead. A one-time maintainer packer therefore creates 114
-`.aqp` files — one per Surah.
-
-Each `.aqp` contains:
-
-1. a tiny coordinate index,
-2. the original isolated Ogg/Opus word clips concatenated **byte-for-byte**.
-
-No clip is transcoded, stretched, trimmed, normalized, merged with a neighbour, or regenerated.
-
-The index maps:
-
-`ayah + word position -> payload offset + exact clip length`
-
-Android uses `MediaPlayer.setDataSource(FileDescriptor, offset, length)` so the selected byte
-range is already one complete Ogg stream. Playback starts at zero for that clip and finishes on
-the clip's own completion event. There is no `seekTo()` and no guessed stop timer.
-
-## AQP v1
+## AQP v1 source format
 
 Container contract:
 
@@ -57,30 +45,9 @@ The per-Surah SHA-256 and exact byte size live in the generated
 `app/src/main/assets/quran-audio-word-catalog.json`. That catalog is tiny metadata and may be
 inside the APK. The `.aqp` binaries themselves are never APK assets.
 
-## User flow
-
-- Reader screen: **Audio ↓** downloads only that Surah.
-- Settings: **Quran audio · Download All** downloads all 114 Surah containers.
-- Downloads are explicit user actions only.
-- Interrupted downloads keep a revision-scoped partial file and use HTTP Range resume.
-- A pack becomes playable only after exact size, SHA-256, index, coverage and Ogg-boundary checks.
-- After installation, word tap and the ambient recall overlay both use the same local isolated clip.
-- If a Surah is not installed, Quran reading/meaning/learning/recall still work; pronunciation
-  stays silent until the user chooses to download it.
-
-## Build/runtime boundaries
-
-Normal Gradle and direct release builds never acquire audio. Build guards fail if any
-`.aqp`, `.opus`, `.pb` or legacy `.pack` pronunciation binary appears inside app assets.
-
-The one-time maintainer packer is:
-
-`tools/build_word_audio_surah_packs.py`
-
-It is not a Gradle task. It binds the upstream audio to the stable semantic Quran word identity
-hash rather than raw SQLite serialization bytes.
-
-The old monolithic vendoring command is retired and intentionally fail-fast.
+The original AQP format remains available to earlier clients. The source exporter is
+`tools/build_word_audio_surah_packs.py`. It binds the upstream audio to semantic word identity.
+Do not add source archives, raw tracks or generated audio to versioned assets.
 
 ## Source / rights note
 

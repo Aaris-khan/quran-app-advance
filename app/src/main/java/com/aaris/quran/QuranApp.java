@@ -196,6 +196,7 @@ public final class QuranApp extends Application {
         });
         exports=new ExportStaging(new File(getFilesDir(),"export-staging"));io.execute(()->{
             try{
+                recitationDownloads.openBundledAudio(getAssets());
                 content=new ContentStore(this);learning=new LearningStore(this);learning.getWritableDatabase();
                 try{translations=new TranslationStore(this);}catch(Exception e){translationError=e.getMessage();}
                 try{

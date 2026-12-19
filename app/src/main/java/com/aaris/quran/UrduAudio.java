@@ -37,7 +37,7 @@ final class UrduAudio {
                     ||!sourceHash.matches("[a-f0-9]{64}")||!hash.matches("[a-f0-9]{64}"))
                 throw new IOException("Invalid Urdu audio fingerprint");
             file=new File(directory,surah+"-"+hash+".aac");
-            url=base+surah+".m4a";
+            url=RemoteAudioConfig.resolve(base+surah+".m4a");
             count=QuranReference.ayahCount(surah);
             ms=boundaries(entry.getJSONArray("ms"),count);
             offset=boundaries(entry.getJSONArray("offset"),count);

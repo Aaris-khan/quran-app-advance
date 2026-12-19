@@ -186,28 +186,36 @@ public final class RecitationService extends Service {
         try{
             pending=app.recitationWorker.submit(()->{
                 try{
+                    OfflineOpus.Clip bundled=app.recitationDownloads.offlineClip(voice,translation,record);
+                    if(bundled!=null){
+                        main.post(()->prepare(token,bundled,null,0,0,null));
+                        return;
+                    }
                     UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
                     File source=translation?track.file:app.recitationDownloads.obtain(voice,record);
                     File file=translation?source:ReviewedRecitation.playback(source,app.recitationDownloads,app.content,voice,record);
                     long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
                     long length=translation?track.length(record.number,continuous):file.length()-start;
-                    main.post(()->prepare(token,file,start,length,continuous?track:null));
+                    main.post(()->prepare(token,null,file,start,length,continuous?track:null));
                 }catch(Exception e){
                     main.post(()->{if(ownsPlayback(token))fail(translation?
                             "Urdu audio unavailable. Check storage or retry the Surah download.":
+                            app.recitationDownloads.included("ar.alafasy")&&!"ar.alafasy".equals(voice)?
+                            "This reciter is unavailable. Choose Alafasy to listen offline.":
                             "Recitation unavailable. Check your connection or download the reciter’s audio.");});
                 }
             });
         }catch(RejectedExecutionException rejected){fail("Audio could not start");}
     }
-    private void prepare(int token,File file,long start,long length,UrduAudio.Track streamTrack){
+    private void prepare(int token,OfflineOpus.Clip bundled,File file,long start,long length,UrduAudio.Track streamTrack){
         if(!ownsPlayback(token))return;
         try{
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){fail("Audio focus unavailable");return;}
             MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            if(phase==ListeningMode.Phase.ARABIC&&start==0)next.setDataSource(file.getAbsolutePath());
+            if(bundled!=null)bundled.bind(next);
+            else if(phase==ListeningMode.Phase.ARABIC&&start==0)next.setDataSource(file.getAbsolutePath());
             else{
                 // Android duplicates the descriptor. A precise byte limit protects the next ayah
                 // even if the main thread is busy or the device is asleep.
