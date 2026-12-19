@@ -586,6 +586,94 @@ public final class AudioLifecycleTest {
             {"minshawi", "7", "118", "1072", "d00c47eaf421516ccd7cc70ec1ed733c96e2dafda9ac151113be9bfb58f93bff"},
             {"minshawi", "7", "119", "1073", "70766e562784c20aba1a84ef40c2fdcc60111f5cbece7ca7a0c05ec8ee3a5964"}
         };
+        checkReviewedClips(app,dir,fixtures);
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void juz11To20JoinsOnlyApplyToReviewedRecordings()throws Exception{
+        QuranApp app=readyApplication();
+        app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
+        File probe=new File(app.getFilesDir(),"replacement.mp3");
+        Files.write(probe.toPath(),new byte[1024]);
+        assertSame(probe,ReviewedRecitation.playback(probe,app.recitationDownloads,app.content,
+                "ar.husary",app.content.ayah("Q:10:50")));
+        String dir=System.getProperty("aaris.joinFixtures11to20","");
+        if(dir.isEmpty())return;
+        String[][] fixtures={
+            {"husary", "9", "98", "1333", "085e3692772f8acb30fb038daa0b142ea0d0a80c5fd319da22c2da0078e5f6a3"},
+            {"husary", "9", "99", "1334", "150a7151970ee69ed0065472135b6569f45eecc8d6e995a74d9177488c514c72"},
+            {"husary", "9", "119", "1354", "ca66011b24509f9dd15adefd2c75c370bb2bbee6131a557b77d9f6a5c9cf3ce1"},
+            {"husary", "9", "120", "1355", "c3f672391d8c6e65c73ac10e12088e73f8aa51f85938582adca401d5675f42aa"},
+            {"husary", "10", "49", "1413", "a43dc1f4e5f4434f96d6a76c798ba0c8d3970233e334c8923e50fe30d9dd3bc5"},
+            {"husary", "10", "50", "1414", "ced17e3c47321748996d833721cd238766091963711359a54b891ec85190ebd7"},
+            {"husary", "12", "73", "1669", "b4cfa0aa892138754988ecbf6d225a69690e963e5502386a9a989dfdabef85f0"},
+            {"husary", "12", "74", "1670", "e2758f4564db9591347d4192e85f8ce2b3c4b170f8d28a70171a01eacda3ca47"},
+            {"husary", "15", "53", "1855", "af1dfd5799dd15a2c2a41f4b8ac4775e74d3948f6f389557fd45a12500621bdf"},
+            {"husary", "15", "54", "1856", "a74f0364b19ea7fc203356fe56ba87aa84cb3f63961e9e4fe33d9d663188e3a0"},
+            {"husary", "15", "92", "1894", "d7f69615513677e43049dc980c00b50f44ea3feed4e90452da422c18232eaefe"},
+            {"husary", "15", "93", "1895", "5ce80266a19892d1cead5c70038cb7f727eb54130266461a62420d66ef3b5eac"},
+            {"husary", "16", "72", "1973", "803d12d4fb6eaa3b43b0576b23d9853bab1edceb3a0fd089dbcce964c5c4b3fa"},
+            {"husary", "16", "73", "1974", "3445cce2c5ebc8b79f57f85ffee1697d59756532e8bc8a6518a17e7955812e7a"},
+            {"husary", "16", "93", "1994", "aaa05aa673758484463c7645c17295256b2563a5508ea6d41b4ad901d724292c"},
+            {"husary", "16", "94", "1995", "04ded1c42829e3bf9ca6fe4855484198ad3e5ae2e97821d4e2f05256b3c93fac"},
+            {"husary", "16", "106", "2007", "a72e7e1c6538a7a70c1f9ff9bdfe6e7a7574da0f3bb0ed1054da1f32492a83ae"},
+            {"husary", "16", "107", "2008", "b16ee6c0fde8d49053d358580db54b2341410f13395eb7e9886534451afd8534"},
+            {"husary", "17", "57", "2086", "1de4315e9c71e45c04bb9d830a80090ce01e47c80e21cb0e4bc94703d99d2c1d"},
+            {"husary", "17", "58", "2087", "b68347f7f925af81f1b86a41850a387c9e5e0f7cd7f89e00190213950c8827a6"},
+            {"husary", "17", "66", "2095", "a702c712d3a624aaf730477f58b387d5c9b70bdfce28baa26f7a1ef19e3f0ae1"},
+            {"husary", "17", "67", "2096", "d0ae391b7cc9020196d559378d5522f3e00190713d07dc9c101b8186d79e0991"},
+            {"husary", "18", "2", "2142", "50af4a9c61000425f9d8909b7cc3ed1e91ff566821384d3b9c10ccae49b32dc3"},
+            {"husary", "18", "3", "2143", "542a8160b82449a58e2b6161ccd0077e746949f062cada17c707ddee0f8ef4fe"},
+            {"husary", "18", "56", "2196", "ef8d37b9736ed6eff73312b1f7e932a615a1283dbcd9ccb5fd5902813c3f8a1c"},
+            {"husary", "18", "57", "2197", "ffedbe648dd2f99ddb7a84c1280d2fd3c8e1a9c27ab7f41617d246474c9e88ba"},
+            {"husary", "18", "64", "2204", "bd6f4fe06ae6e741e84cb78c7cd53f65e1a5869aa4bfe820dd8fc3f7ee069537"},
+            {"husary", "18", "65", "2205", "f6e5e39c8f14f8e944d78ae3e9a048dfedba7f2e1a8c7aa3ff88cc71bb32de64"},
+            {"husary", "18", "87", "2227", "5edfbef07007dc4ba276f51b5514bb571723e5ab7b8b0a9c9837c40dd92889aa"},
+            {"husary", "18", "88", "2228", "5e60b5e23c84ea5f863910a17db132e5f4c0f5cd2e0abc1d3658f7989f4df131"},
+            {"husary", "19", "52", "2302", "23b183324e564e78814d87ec350b9edb8e10d07425cf38d89e81414e23926070"},
+            {"husary", "19", "53", "2303", "0ff02a3b84c999d7218fcebe6d65d0ea69f58463c504b9172d39b60f76d2b04b"},
+            {"husary", "19", "56", "2306", "4b863de9fa348516ffcdeab20df9ced8f0e6da443a82955857628cc1221f9ff4"},
+            {"husary", "19", "57", "2307", "21fea03acb093c10665bffe8d3a8600a7408844427718072efd05ec1ba4b6d22"},
+            {"husary", "19", "59", "2309", "a84b7e4ffc9363e6b7ede45b088f8be4ffc7ad8a9ffd317b1603f0ec98933bef"},
+            {"husary", "19", "60", "2310", "357eb66c3f29bafbfe480544a2bf96c3c85533fa767817cded9e252b3577c7d8"},
+            {"husary", "20", "21", "2369", "c61cfe54fbfc060fb1ffbdf7a814b81ec270cbef763cef3274765b5713d308d0"},
+            {"husary", "20", "22", "2370", "0d0653e2433e1284d2c6e311e3a1066d528ec14bc0c3e2fb6fea3b60cf8f9947"},
+            {"husary", "21", "8", "2491", "04165ed878121b9abec882c352b4e75864c1f47fc887abd4b43208fcfb368d9b"},
+            {"husary", "22", "25", "2620", "9524ffc1158039ed386737bef30543f115269c55c6de7ebb9efab9aa96648c0e"},
+            {"husary", "22", "26", "2621", "6578400feb382eaef3920abfd8959bc44ccc3fe706e02353473fda1ed4c16856"},
+            {"husary", "23", "77", "2750", "4465a76fb7e0814fc7e97f3793f2b2d0a0a4b834c372098647237ec337cf4c87"},
+            {"husary", "23", "78", "2751", "3c0433f4d89323ae628e4c6023396830dde1931843b72a9ba8caae86576a0795"},
+            {"husary", "24", "4", "2795", "eecf8a05e78ea4a838f1d10036a6706e3cd0bf8268c94d9d8a0afd27884a8e39"},
+            {"husary", "24", "5", "2796", "ba8a1ab601ece144475aaabd1e4eca886d24eda088063bf9650c8c2760e60bc7"},
+            {"husary", "24", "8", "2799", "b99abf3ebd8d10e82e08d62044dc49d44027f3ec2eefdb8fbbf9c83d92580e38"},
+            {"husary", "24", "9", "2800", "56b010aba3e8d7a820b0bc74b6e9e5e08d796044632ea549412ee90981c84cc9"},
+            {"husary", "25", "51", "2906", "b9e278a75101bd2e340dfa181f2bf47b22aab833f6a7cd451b3d99b6a1a619f3"},
+            {"husary", "25", "52", "2907", "83a1f2941ce6b2c36f1f8f8441ffa17403fadc80ba5d18d3a1802e165daff25b"},
+            {"husary", "26", "91", "3023", "395bc12a7310ec5a0e7046c08d570cb47da937c14de91b5f015523ae270118e9"},
+            {"husary", "26", "92", "3024", "8767b0f41a903cc8b9344fca5ec3dc7ce106cc1e874b2307a343f903d520f0f3"},
+            {"husary", "26", "139", "3071", "55f97edff8172547961b3ddc6582807f8014ab68b6fc59a3caa8fa7733aa9883"},
+            {"husary", "26", "140", "3072", "ef3251022a9c422786ca61c4d57a11ccbdb214c91739765fde89ed6ca83d7f61"},
+            {"husary", "27", "49", "3208", "c058c9befca5cefcafe04a83b52d741333fd9a501198f1a3690efaf9bdc93584"},
+            {"husary", "27", "50", "3209", "30055fca4c8bdf683b1f89b1079d1591b09697e10bc9f173a982fa3b1d90c395"},
+            {"husary", "27", "58", "3217", "b3d9e23766cd0a78da6d2727a0a1c9ede76023bfc1e184127393c1c3fe19ffd8"},
+            {"husary", "27", "59", "3218", "74a31bdd4452b11e8799781c8ddfa2781acb2c1d4efaf77f96c2555bd9413b96"},
+            {"husary", "28", "5", "3257", "56378d9df8de2e98652a6e1b543901af56390c3ee5195b355fb49049c16da937"},
+            {"husary", "28", "6", "3258", "4f6f07f4dfd83543a5138f4f8b28ddffd406d28667a084c78b22b7c5cd3f1d61"},
+            {"husary", "28", "86", "3338", "1c101917ad0b97aba66353d1a7f8a9d1416064200e51f4384d9a43602aac35a5"},
+            {"husary", "28", "87", "3339", "16315af8ede808d94486e8f7e8aca192722c4907d3d1826c293cd76e5042dc56"},
+            {"minshawi", "10", "42", "1406", "f8351aa4e266483245852ad354d5956c5ad621eecc3c96e28a0012aa51bee225"},
+            {"minshawi", "10", "43", "1407", "ba581b1d44d6d358a06ae1b66c338cebfb8ea7b7d5a59658ca7ca7fda7c69ab9"},
+            {"minshawi", "11", "60", "1533", "6af62a4b88ae49893c1f1e26a63290e76cdfe9cdae5aecad2df0fa9048cdfa51"},
+            {"minshawi", "11", "61", "1534", "ab552327ae1c70474866d9812c62ec2d3aaf7dde8d54212a926ef4cb0addaf32"},
+            {"minshawi", "12", "57", "1653", "4e3388c65862a75f1898bbc61a9883e4eae018275bc9373dcadb11056cfe0754"},
+            {"minshawi", "12", "58", "1654", "1f52c7fa03cb52bfeb983b6e4a82aa7395f951ed43fa7e8ab4e3740de8329973"},
+            {"minshawi", "17", "27", "2056", "44d3da9b6e1632f3acd603f7cd3590a2bb4285bbf377bb386748745bd1a43915"},
+            {"minshawi", "17", "28", "2057", "061ec4c82e986b71794baaaf28bdc3e68a1e5d5e8ef73cffcca9f24beaaa57e4"}
+        };
+        checkReviewedClips(app,dir,fixtures);
+    }
+
+    private void checkReviewedClips(QuranApp app,String dir,String[][] fixtures)throws Exception{
         for(String[] item:fixtures){
             File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/ar."+item[0]+"/"+item[1]);
             assertTrue(folder.isDirectory()||folder.mkdirs());
