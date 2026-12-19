@@ -17,7 +17,7 @@ outside the numbered verses use the four recordings for 1:1.
 ## Packaging
 
 `tools/opus/pack.py` builds one data file and one index each for Alafasy, Urdu and words.
-It reads original streams in coordinate order, reusing offsets only for equivalent sources.
+It reads original streams in coordinate order, reusing offsets only for equivalent isolated words.
 For Ogg comparisons SHA-256 includes the original audio packets, granule positions, headers
 and tags. Only stream serial numbers and dependent page checksums are ignored.
 Word spellings are never used as deduplication keys. Already smaller source Opus streams
@@ -29,6 +29,20 @@ contains three integers of the same type. These are the key `(surah << 20) | (ay
 the byte offset and the byte length. Word zero addresses the whole ayah.
 Android opens the uncompressed asset, adds its APK start offset, and gives MediaPlayer
 a bounded stream. This avoids extracting hundreds of MB to private storage.
+
+Whole-ayah ranges must be contiguous, in Quran order, and cover the entire data file.
+The player rejects repeated, skipped or swapped ranges even if they fit in the file.
+To exercise Android asset offsets in the host tests, run AudioLifecycleTest with
+`-Daaris.opusApk=/absolute/path/to/packaged.apk` on an APK containing the voice assets.
+
+Use libopus for both decoding and encoding isolated word sources. With FFmpeg's
+native decoder several short bursts became part of the re-encoded streams.
+After packaging, run `python3 tools/opus/check_words.py` with the same cache and
+output paths as the packer. It compares 10 ms RMS levels with the original AQP
+clips at known problem positions, including a reused pronunciation. In the
+original offline preview these probes gained over 0.20 of full scale in at
+least one window. The regression limit is 0.15 to allow for lossy encoding.
+This targeted check does not assess pronunciation or translation accuracy.
 
 ## AQP v1 source format
 

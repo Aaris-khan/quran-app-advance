@@ -6,11 +6,16 @@ import android.app.Application;
 import android.content.Context;
 import android.content.Intent;
 import android.content.BroadcastReceiver;
+import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
 import android.database.MatrixCursor;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Looper;
+import com.aaris.quran.core.QuranReference;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
@@ -29,6 +34,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -96,6 +104,84 @@ public final class AudioLifecycleTest {
         }
     }
 
+    // A resource-only test ZIP exercises AssetManager.openFd with non-zero APK offsets.
+    // The simulator does not include the generated voice assets in its default package.
+    private static AssetManager voiceAssets(File apk)throws Exception{
+        AssetManager assets=AssetManager.class.getConstructor().newInstance();
+        int cookie=(int)AssetManager.class.getMethod("addAssetPath",String.class)
+                .invoke(assets,apk.getAbsolutePath());
+        assertTrue(cookie>0);
+        return assets;
+    }
+
+    private File voiceFixture()throws Exception{
+        File apk=new File(context.getFilesDir(),"voice-test.apk");
+        try(ZipOutputStream zip=new ZipOutputStream(new FileOutputStream(apk))){
+            for(String name:new String[]{"alafasy","urdu","swapped"}){
+                int size="urdu".equals(name)?67:53;
+                byte[] data=new byte[6236*size];
+                ByteArrayOutputStream raw=new ByteArrayOutputStream();
+                DataOutputStream index=new DataOutputStream(raw);
+                index.writeBytes("AAROP01\n");index.writeInt(6236);index.writeInt(data.length);
+                int ordinal=0;
+                for(int s=1;s<=114;s++)for(int a=1;a<=QuranReference.ayahCount(s);a++){
+                    int slot="swapped".equals(name)&&ordinal<2?1-ordinal:ordinal;
+                    index.writeInt((s<<20)|(a<<10));index.writeInt(size*slot);index.writeInt(size);
+                    ordinal++;
+                }
+                zip.putNextEntry(new ZipEntry("assets/voice/"+name+".vix"));
+                zip.write(raw.toByteArray());zip.closeEntry();
+                CRC32 crc=new CRC32();crc.update(data);
+                ZipEntry entry=new ZipEntry("assets/voice/"+name+".ogg");
+                entry.setMethod(ZipEntry.STORED);entry.setSize(data.length);entry.setCrc(crc.getValue());
+                zip.putNextEntry(entry);zip.write(data);zip.closeEntry();
+            }
+        }
+        return apk;
+    }
+
+    @Test public void swappedButInBoundsAyahRangesAreRejected()throws Exception{
+        try(AssetManager assets=voiceAssets(voiceFixture())){
+            assertNotNull(OfflineOpus.load(assets,"alafasy",6236));
+            assertNull(OfflineOpus.load(assets,"swapped",6236));
+        }
+    }
+
+    @Test @Config(application=QuranApp.class)
+    public void offlineArabicThenUrduBindTheSameAyahBeforeAdvancing()throws Exception{
+        QuranApp app=readyApplication();
+        String path=System.getProperty("aaris.opusApk");
+        try(AssetManager assets=voiceAssets(path==null?voiceFixture():new File(path))){
+            app.recitationDownloads=new RecitationDownloads(app,url->{throw new AssertionError("Unexpected fetch "+url);});
+            app.recitationDownloads.openBundledAudio(assets);
+            assertTrue(app.recitationDownloads.included("both:ar.alafasy"));
+            app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy")
+                    .putString("listeningMode","BOTH").putBoolean("continuous",true).putInt("repeat",1).commit();
+            ServiceController<RecitationService> host=Robolectric.buildService(RecitationService.class).create();
+            try{
+                RecitationService service=host.get();
+                service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PLAY)
+                        .putExtra("surah",2).putExtra("ayah",256),0,1);
+                for(int verse=256;verse<=257;verse++)for(String name:new String[]{"alafasy","urdu"}){
+                    MediaPlayer player=awaitPrepared(service,app);
+                    assertEquals(2,app.recitationSurah);assertEquals(verse,app.recitationAyah);
+                    assertEquals("urdu".equals(name),app.recitationTranslation);
+                    InspectMediaPlayer bound=(InspectMediaPlayer)Shadows.shadowOf(player);
+                    try(AssetFileDescriptor fd=assets.openFd("voice/"+name+".ogg");
+                        DataInputStream in=new DataInputStream(assets.open("voice/"+name+".vix"))){
+                        // Seven verses of Al-Fatiha precede Al-Baqarah in the file.
+                        in.skipNBytes(16L+(7+verse-1)*12L);
+                        assertEquals((2<<20)|(verse<<10),in.readInt());
+                        assertTrue(fd.getStartOffset()>0);
+                        assertEquals(fd.getStartOffset()+in.readInt(),bound.sourceStart);
+                        assertEquals(in.readInt(),bound.sourceLength);
+                    }
+                    Shadows.shadowOf(player).invokeCompletionListener();
+                }
+            }finally{host.destroy();}
+        }
+    }
+
     @Test public void failedDataSourceClosesBothMediaPlayerAndFileDescriptor() {
         InspectMediaPlayer.rejectSource=true;
         assertFalse(words.play(clips.get(0)));
@@ -125,7 +211,11 @@ public final class AudioLifecycleTest {
         Shadows.shadowOf(first).invokeErrorListener(MediaPlayer.MEDIA_ERROR_UNKNOWN,0);
         pump();
         assertEquals("The new word still owns playback",ShadowMediaPlayer.State.PREPARING,Shadows.shadowOf(second).getState());
-        assertTrue(((InspectMediaPlayer)Shadows.shadowOf(second)).descriptor.valid());
+        InspectMediaPlayer bound=(InspectMediaPlayer)Shadows.shadowOf(second);
+        // setDataSource duplicates the descriptor. The app closes its original immediately.
+        assertFalse(bound.descriptor.valid());
+        assertEquals(64,bound.sourceLength);
+        assertEquals(((InspectMediaPlayer)Shadows.shadowOf(first)).sourceStart+64,bound.sourceStart);
 
         Shadows.shadowOf(second).invokePreparedListener();
         assertTrue(second.isPlaying());
@@ -514,7 +604,11 @@ public final class AudioLifecycleTest {
             assertTrue(stream.isPlaying());
             pump();
             shadow.setCurrentPosition(10000);
+            // Mic cancels stale Play requests before its pause command reaches the service.
+            app.cancelPendingRecitationPlayback();
             pauseOnly(service,5);
+            assertTrue(app.recitationPaused);
+            assertFalse(stream.isPlaying());
             assertEquals("Pause between display ticks",4,app.recitationAyah);
             service.onStartCommand(new Intent(service,RecitationService.class).setAction(RecitationService.PAUSE),0,6);
             pump();

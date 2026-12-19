@@ -255,7 +255,10 @@ public final class RecitationService extends Service {
     };
     // A transport tap can arrive just after a cue and before the next display tick.
     private boolean syncContinuousPosition(){
-        if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return false;
+        return ownsPlayback(generation)&&readContinuousPosition();
+    }
+    private boolean readContinuousPosition(){
+        if(continuousTrack==null||player==null||paused||buffering)return false;
         int current;
         try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
         catch(IllegalStateException ended){return false;}
@@ -298,10 +301,16 @@ public final class RecitationService extends Service {
     }
     private void pausePlayback(boolean releaseFocus){
         main.removeCallbacks(trackPosition);
-        syncContinuousPosition();
         cancelTransfers();
-        if(player!=null)try{if(player.isPlaying()){player.pause();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();return;}}catch(IllegalStateException ignored){}
-        generation++;releasePlayer();buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
+        boolean retained=false;
+        if(player!=null)try{
+            if(player.isPlaying()){player.pause();retained=true;}
+        }catch(IllegalStateException ended){/* Release a decoder that cannot pause. */}
+        // Mic has already cancelled queued Play callbacks. Take one synchronous
+        // snapshot of the attached decoder at rest before publishing PAUSED.
+        readContinuousPosition();
+        if(!retained){generation++;releasePlayer();}
+        buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){
         // Headsets can repeat Play while a clip is still being fetched

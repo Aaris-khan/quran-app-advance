@@ -64,7 +64,10 @@ def encode(work, fmt, data):
     # Seekable input is important for MP3 gapless metadata. Each file starts a fresh encoder.
     source = work / f"{threading.get_ident()}.{fmt}"
     source.write_bytes(data)
-    command = FFMPEG + ["-i", str(source), "-map", "0:a:0", "-vn", "-ar", "24000",
+    # The native FFmpeg Opus decoder can introduce a burst in these Muallim
+    # recordings (e.g. 34:31:16). Select the reference decoder *before* -i.
+    decoder = ["-c:a", "libopus"] if fmt == "opus" else []
+    command = FFMPEG + decoder + ["-i", str(source), "-map", "0:a:0", "-vn", "-ar", "24000",
                         "-ac", "1", "-c:a", "libopus", "-b:a", "20k", "-vbr", "constrained",
                         "-application", "audio", "-frame_duration", "40", "-map_metadata", "-1",
                         "-fflags", "+bitexact", "-f", "opus", "pipe:1"]
@@ -89,6 +92,10 @@ class Writer:
     def append(self, rows, fmt):
         new = {}
         for address, identity, data in rows:
+            if self.name != "words":
+                # Whole ayahs always own consecutive, independent byte ranges.
+                require(identity not in self.offsets and identity not in new,
+                        f"Duplicate ayah source in {self.name} at {address >> 20}:{address >> 10 & 1023}")
             if identity not in self.offsets and identity not in new:
                 new[identity] = self.workers.submit(encode, self.scratch, fmt, data)
         for address, identity, _ in rows:
