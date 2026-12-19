@@ -22,6 +22,20 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = 6240a03239d0dd73d5662628472b897877276c2c
           python3 tools/check_offline_contract.py
+          python3 - <<'PY'
+          import os, runpy
+          from pathlib import Path
+          t=runpy.run_path("tools/live_preview.py")
+          lib=Path(os.environ['RUNNER_TEMP'])/"recitation/cache/libs"
+          lib.mkdir(parents=True,exist_ok=True)
+          for name,(url,sha) in t['ARTIFACTS'].items():
+              if url.startswith(t['CENTRAL']):
+                  try:
+                      t['download_pinned'](url.replace(t['CENTRAL'],t['CENTRAL_MIRROR']),lib/name,sha)
+                  except Exception as error:
+                      print("Trying primary for",name,error)
+                      t['download_pinned'](url,lib/name,sha)
+          PY
           python3 tools/live_preview.py --state-dir "$RUNNER_TEMP/recitation" \
             --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --check-downloads --check-audio
