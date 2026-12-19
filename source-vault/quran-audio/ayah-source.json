@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "source": "https://cdn.islamic.network/quran/audio/128/{edition}/{global}.mp3",
+  "releaseBase": "https://github.com/sundamunda299-rok/quran-app-advance/releases/download/",
+  "recordFormat": "big-endian uint32 offset, uint32 MP3 bytes, uint32 ZIP bytes, 32-byte SHA-256",
+  "editions": {
+    "ar.alafasy": {
+      "tag": "quran-ayah-128-ar-alafasy-v1",
+      "indexSha256": "ec5567a7d4e7dd44818cbf077c20d0f93a9a05b6ef8090b81d6f3cbfd1db1160",
+      "checksumsSha256": "16a62a62108f31bd1ca7eb24635965f9c81789f6fef609fb6cdd363f51a26e6e",
+      "mp3Bytes": 1706572321,
+      "zipBytes": 1707148541
+    },
+    "ar.husary": {
+      "tag": "quran-ayah-128-ar-husary-v1",
+      "indexSha256": "9cfd3f2414f7d138ef357ec6ac4e63026769e0b885479aea8aee7bf09aa14c60",
+      "checksumsSha256": "ba696c997caf4795956ac1199215200786972901e6fa3d5c1a987c4c86cd1f33",
+      "mp3Bytes": 2471685777,
+      "zipBytes": 2472261997
+    },
+    "ar.minshawi": {
+      "tag": "quran-ayah-128-ar-minshawi-v1",
+      "indexSha256": "7cad7a6fc315037c84bdad181aea6b1bde797e7e17e8728d20d91bcd6800c26b",
+      "checksumsSha256": "015d1ede995e293040bf8b3205699625f827009f06f20c5753ac9b358b10a838",
+      "mp3Bytes": 1656713666,
+      "zipBytes": 1657289886
+    }
+  }
+}

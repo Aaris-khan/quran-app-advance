@@ -1,7 +1,10 @@
 {
   "schema": 3,
   "feature": "quran_word_pronunciation",
-  "status": "ISOLATED_WORD_SURAH_PACKS_BUILDING_CATALOG_PENDING",
+  "status": "PUBLISHED_AND_PINNED",
+  "release": "https://github.com/sundamunda299-rok/quran-app-advance/releases/tag/quran-word-audio-muallim-v1-9796e08",
+  "verified_packs": 114,
+  "verified_bytes": 482314977,
   "delivery": "ISOLATED_WORD_SURAH_CONTAINER_V1",
   "source": {
     "provider": "Hugging Face immutable dataset snapshot",
@@ -58,10 +61,8 @@
     "interrupted_download": "retry resumes the same revision-scoped .aqp partial file when HTTP Range is supported"
   },
   "remaining": [
-    "finish one-time public 114-pack release and pin generated catalog into base APK",
     "real Android device QA for FileDescriptor offset/length Ogg playback",
     "compare representative words such as Ar-Rahman / Ar-Rahim against expected isolated pronunciation",
-    "independent recording-rights review before commercial distribution",
-    "final signed 0.4.0 release APK after audio QA"
+    "independent recording-rights review before commercial distribution"
   ]
 }

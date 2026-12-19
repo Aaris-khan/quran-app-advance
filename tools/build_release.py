@@ -108,16 +108,16 @@ def main():
         raise SystemExit('Incomplete generated Hadith release assets')
 
     # Quran pronunciation is intentionally excluded from the base APK. Users download immutable
-    # per-Surah isolated-word containers later into app-private storage. Only the tiny catalog JSON
+    # per-Surah isolated-word containers later into app-private storage. Only the catalogs and indexes
     # is allowed in assets; any audio/container bytes in the base APK are a release-blocking error.
     audio_payload = ROOT / 'source-vault/quran-audio/active/quran-audio'
     accidental_audio_asset = assets / 'quran-audio'
     binary_audio_assets = [
         p for p in assets.rglob('*')
-        if p.is_file() and p.suffix.lower() in {'.aqp','.opus','.pb','.pack'}
+        if p.is_file() and p.suffix.lower() in {'.aqp','.opus','.pb','.pack','.m4a','.aac','.mp3','.zip'}
     ]
     if audio_payload.exists() or accidental_audio_asset.exists() or binary_audio_assets:
-        raise SystemExit('Bundled Quran audio detected; only quran-audio-word-catalog.json may be packaged')
+        raise SystemExit('Bundled Quran audio detected; only audio metadata may be packaged')
     audio_catalog = assets / 'quran-audio-word-catalog.json'
     if not audio_catalog.is_file():
         raise SystemExit('Missing isolated-word Quran audio catalog')
@@ -204,6 +204,11 @@ def main():
             raise SystemExit('Unexpected package identity/debug/SDK flags')
         with zipfile.ZipFile(signed) as z:
             required = ['AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/quran.sqlite', 'assets/fonts/AmiriQuran.ttf']
+            audio_metadata = ['quran-audio-word-catalog.json', 'urdu-audio.json']
+            audio_metadata += [f'ayah-audio/{voice}.idx' for voice in ('ar.alafasy', 'ar.husary', 'ar.minshawi')]
+            for filename in audio_metadata:
+                if z.read('assets/' + filename) != (assets / filename).read_bytes():
+                    raise SystemExit('APK audio metadata mismatch for ' + filename)
             if hadith_manifest is not None:
                 required += ['assets/hadith.sqlite', 'assets/hadith-manifest.json']
             if audio_manifest is not None:
