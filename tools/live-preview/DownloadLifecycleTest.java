@@ -812,6 +812,49 @@ public final class DownloadLifecycleTest {
         return response;
     }
 
+    @Test public void oneSurahResponseSplitsAtExactMp3BoundariesAndSkipsACachedVerse()throws Exception{
+        content=new ContentStore(context);
+        int size=reciterFixture(context,1,7).length;
+        int stride=size+38;
+        byte[] zip=new byte[7*stride+7*54+22];
+        java.nio.ByteBuffer records=java.nio.ByteBuffer.allocate(6236*44);
+        for(int i=0;i<7;i++){
+            int start=i*stride+38;
+            byte[] clip=new byte[size];new Random(180+i).nextBytes(clip);
+            System.arraycopy(clip,0,zip,start,size);
+            records.putInt(start).putInt(size).putInt(zip.length)
+                    .put(java.security.MessageDigest.getInstance("SHA-256").digest(clip));
+        }
+        AyahArchive catalog=new AyahArchive(name->new ByteArrayInputStream(records.array()));
+        List<String> requested=new ArrayList<>();
+        recitations=new RecitationDownloads(context,catalog,url->new FakeConnection(206,-1,null){
+            int first,last;
+            @Override public int getResponseCode(){
+                String header=getRequestProperty("Range");requested.add(header);
+                String[] bounds=header.substring(6).split("-");
+                first=Integer.parseInt(bounds[0]);last=Integer.parseInt(bounds[1]);
+                headers.put("Content-Range","bytes "+first+"-"+last+"/"+zip.length);
+                headers.put("ETag","\"archive\"");
+                return 206;
+            }
+            @Override public InputStream getInputStream(){return new ByteArrayInputStream(zip,first,last-first+1);}
+            @Override public void disconnect(){}
+        });
+        recitations.obtain("ar.alafasy",content.ayah("Q:1:3"));
+        assertEquals("bytes="+(2*stride+38)+"-"+(3*stride-1),requested.get(0));
+        assertTrue(recitations.reserveDownload("ar.alafasy",1,1));
+        recitations.runReservedDownload(content,"ar.alafasy",1,1,()->{});
+        assertEquals(3,requested.size());
+        assertEquals("bytes=38-"+(2*stride-1),requested.get(1));
+        assertEquals("bytes="+(3*stride+38)+"-"+(7*stride-1),requested.get(2));
+        assertTrue(recitations.ready("ar.alafasy",1,7));
+        for(int i=0;i<7;i++){
+            File saved=recitations.obtain("ar.alafasy",content.ayah("Q:1:"+(i+1)));
+            assertArrayEquals(Arrays.copyOfRange(zip,i*stride+38,(i+1)*stride),Files.readAllBytes(saved.toPath()));
+        }
+        assertEquals(3,requested.size());
+    }
+
     @Test public void wrongGitHubBytesCannotInstallEvenWhenSizeAndDecoderMatch()throws Exception{
         byte[] bytes=reciterFixture(context,1,1),wrong=bytes.clone();
         wrong[100]^=1;

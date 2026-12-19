@@ -265,7 +265,7 @@ final class RecitationDownloads {
         if(temporary.exists()&&!temporary.delete())throw new IOException("Could not clear stale recitation download");
         if(resume.exists()&&!resume.delete())throw new IOException("Could not clear stale recitation resume state");
     }
-    File obtain(String reciter,Ayah a)throws Exception{return obtain(reciter,a,false,null);}
+    File obtain(String reciter,Ayah a)throws Exception{return obtain(reciter,a,null,null);}
     // CDN 3940 for Alafasy includes 37:151 and repeats its last phrase before 37:152.
     // Only this exact MP3 has the reviewed frame boundary. Keep downloaded files intact.
     static long recitationStart(String reciter,Ayah ayah,File file)throws Exception{
@@ -274,7 +274,8 @@ final class RecitationDownloads {
             return 209396L;
         return 0L;
     }
-    private File obtain(String reciter,Ayah a,boolean batchDownload,TransferObserver observer)throws Exception{
+    private File obtain(String reciter,Ayah a,SurahStream stream,TransferObserver observer)throws Exception{
+        boolean batchDownload=stream!=null;
         int global=RecitationAddress.globalNumber(a);
         reciter=valid(reciter);ReentrantLock lock=lockFor(reciter+":"+a.id);
         acquireTransferLock(lock,batchDownload);
@@ -293,7 +294,8 @@ final class RecitationDownloads {
             File temporary=new File(directory,a.number+".download"),resume=resumeFile(temporary);
             AyahArchive.Clip clip=archive.clip(reciter,global);
             URL url=new URL(AyahArchive.url(reciter,a.surah));
-            transfer(url,temporary,resume,clip.length,clip,batchDownload,observer);
+            if(stream==null||!stream.copy(url,reciter,a,clip,temporary,resume,observer))
+                transfer(url,temporary,resume,clip.length,clip,batchDownload,observer);
             String sha=ContentStore.hash(temporary);
             if(temporary.length()!=clip.length||!clip.sha256.equals(sha)){
                 clearPartial(temporary,resume);
@@ -333,6 +335,103 @@ final class RecitationDownloads {
         }
     }
 
+    /**
+     * For an explicit Surah download, request consecutive missing entries together.
+     * Keep only the current MP3 on disk and a small buffer in memory. Each entry still
+     * goes through obtain's normal lock, resume, digest, decoder and publication checks.
+     */
+    private final class SurahStream implements AutoCloseable {
+        final int count;
+        final byte[] buffer=new byte[32768];
+        private HttpURLConnection connection;
+        private DataInputStream input;
+        private int position,end;
+        private boolean capped;
+        SurahStream(int count){this.count=count;}
+
+        @Override public void close(){
+            if(connection!=null)release(connection,true);
+            if(input!=null)try{input.close();}catch(IOException ignored){}
+            input=null;connection=null;
+        }
+
+        private boolean open(URL url,File directory,String voice,Ayah first,AyahArchive.Clip clip)throws Exception{
+            int last=clip.offset+clip.length;
+            for(int n=first.number+1;n<=count;n++){
+                if(new File(directory,n+".mp3").exists()||new File(directory,n+".download").exists())break;
+                AyahArchive.Clip next=archive.clip(voice,first.ordinal+1+n-first.number);
+                if(next.archiveBytes!=clip.archiveBytes||next.offset!=last+38)break;
+                last=next.offset+next.length;
+            }
+            if(last==clip.offset+clip.length)return false;
+            connection=connect(url);
+            connection.setRequestProperty("Range","bytes="+clip.offset+"-"+(last-1));
+            attach(connection,true);
+            int response=connection.getResponseCode();
+            if(!"https".equalsIgnoreCase(connection.getURL().getProtocol()))
+                throw new IOException("Reciter source redirected away from HTTPS");
+            if(response!=206)throw AudioTransfer.responseFailure(connection,response);
+            AudioHttpRange.Range range=AudioHttpRange.parse(connection.getHeaderField("Content-Range"),
+                    clip.offset,clip.archiveBytes,connection.getContentLengthLong());
+            if(range.end>=last)throw new IOException("Response exceeds the requested Surah range");
+            if(range.end!=last-1){
+                // A server with a range cap can still serve individual MP3s in parts.
+                close();capped=true;return false;
+            }
+            input=new DataInputStream(connection.getInputStream());
+            position=clip.offset;end=last;
+            return true;
+        }
+
+        boolean copy(URL url,String voice,Ayah ayah,AyahArchive.Clip clip,File temp,File resume,
+                     TransferObserver observer)throws Exception{
+            if(capped)return false;
+            if(temp.length()>0){close();return false;}
+            if(input!=null&&position+38!=clip.offset)close();
+            if(input==null){
+                if(!open(url,temp.getParentFile(),voice,ayah,clip))return false;
+            }else{
+                // The pinned ZIP layout has a 30-byte local header and an 8-byte name.
+                input.readFully(buffer,0,38);
+                position+=38;
+            }
+            long usable=temp.getParentFile().getUsableSpace();
+            if(usable>0&&usable<clip.length+STORAGE_HEADROOM_BYTES)
+                throw new IOException("Not enough phone storage for recitation audio");
+            writeResumeState(resume,responseValidator(connection),clip.length);
+            int saved=0;
+            long lastProgress=0;
+            try(FileOutputStream out=new FileOutputStream(temp)){
+                while(saved<clip.length){
+                    checkCancelled(true);
+                    int n=input.read(buffer,0,Math.min(buffer.length,clip.length-saved));
+                    if(n<0)throw new EOFException("Incomplete Surah download");
+                    checkCancelled(true);
+                    out.write(buffer,0,n);saved+=n;position+=n;
+                    long now=System.nanoTime();
+                    if(lastProgress==0||now-lastProgress>=250_000_000L||saved==clip.length){
+                        observer.update(DownloadProgress.Phase.DOWNLOADING,saved,clip.length);
+                        lastProgress=now;
+                    }
+                }
+                out.getFD().sync();
+            }
+            if(position==end)close();
+            checkCancelled(true);
+            observer.update(DownloadProgress.Phase.VERIFYING,saved,clip.length);
+            return true;
+        }
+    }
+
+    private HttpURLConnection connect(URL url)throws IOException{
+        HttpURLConnection connection=connections.open(url);
+        connection.setConnectTimeout(15000);connection.setReadTimeout(30000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("Accept-Encoding","identity");
+        connection.setRequestProperty("User-Agent","Aaris-Quran/0.5 recitation");
+        return connection;
+    }
+
     // Both audio sources use the same cancellation, validators, Range and retry rules.
     private void transfer(URL url,File temporary,File resume,long expected,AyahArchive.Clip clip,boolean batchDownload,TransferObserver observer)throws Exception{
         File directory=temporary.getParentFile();
@@ -353,8 +452,7 @@ final class RecitationDownloads {
                 if(batchDownload&&batch.paused())throw new InterruptedIOException("Download paused");
                 existing=temporary.isFile()?temporary.length():0L;state=readResumeState(resume);
                 if(existing>0&&state==null){clearPartial(temporary,resume);existing=0;}
-                HttpURLConnection connection=connections.open(url);connection.setConnectTimeout(15000);connection.setReadTimeout(30000);connection.setInstanceFollowRedirects(true);
-                connection.setRequestProperty("Accept-Encoding","identity");connection.setRequestProperty("User-Agent","Aaris-Quran/0.4 recitation");
+                HttpURLConnection connection=connect(url);
                 // Resume offsets on disk are relative to the MP3. HTTP addresses the ZIP.
                 if(clip!=null)connection.setRequestProperty("Range",clip.range(existing));
                 else if(existing>0)connection.setRequestProperty("Range","bytes="+existing+"-");
@@ -552,7 +650,7 @@ final class RecitationDownloads {
         }
         if(changed!=null)changed.run();
     }
-    private File downloadAyah(String reciter,Ayah ayah,String title,int saved,int total,String unit,Runnable changed)throws Exception{
+    private File downloadAyah(SurahStream stream,String reciter,Ayah ayah,String title,int saved,int total,String unit,Runnable changed)throws Exception{
         for(int attempt=1;;attempt++){
             checkCancelled(true);
             // Each attempt measures only fresh network bytes. obtain releases its
@@ -560,11 +658,12 @@ final class RecitationDownloads {
             // may still fetch the same ayah and the next attempt can reuse it.
             DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
             try{
-                return obtain(reciter,ayah,true,(phase,bytes,size)->{
+                return obtain(reciter,ayah,stream,(phase,bytes,size)->{
                     DownloadProgress update=new DownloadProgress(phase,title,bytes,size,saved,total,unit,false,"");
                     publish(rate.sample(update,System.nanoTime()),changed);
                 });
             }catch(Exception failure){
+                stream.close();
                 // Reconcile throttled progress with the actual validator-bound partial.
                 File partial=new File(folder(reciter,ayah.surah),ayah.number+".download");
                 ResumeState state=readResumeState(resumeFile(partial));
@@ -604,16 +703,18 @@ final class RecitationDownloads {
                     if(mode==ListeningMode.TRANSLATION||batch.paused())continue;
                 }
                 JSONObject completed=new JSONObject();int count=content.surah(s).count;
-                for(int a=1;a<=count&&!batch.paused();a++){
-                    final int saved=completedAyahs,total=totalAyahs;
-                    final String title=NAMES[index(reciter)]+" · Surah "+s+" · Ayah "+a;
-                    publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,unit,false,""),changed);
-                    Ayah ayah=content.ayah("Q:"+s+":"+a);
-                    File file=downloadAyah(reciter,ayah,title,saved,total,unit,changed);
-                    completed.put(""+a,file.length());completedAyahs++;
-                    // The current ayah has joined the completed count; reset its fraction so it
-                    // cannot be counted twice in the batch percentage.
-                    publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,0,-1,completedAyahs,totalAyahs,unit,false,""),changed);
+                try(SurahStream stream=new SurahStream(count)){
+                    for(int a=1;a<=count&&!batch.paused();a++){
+                        final int saved=completedAyahs,total=totalAyahs;
+                        final String title=NAMES[index(reciter)]+" · Surah "+s+" · Ayah "+a;
+                        publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,0,-1,saved,total,unit,false,""),changed);
+                        Ayah ayah=content.ayah("Q:"+s+":"+a);
+                        File file=downloadAyah(stream,reciter,ayah,title,saved,total,unit,changed);
+                        completed.put(""+a,file.length());completedAyahs++;
+                        // The current ayah has joined the completed count; reset its fraction so it
+                        // cannot be counted twice in the batch percentage.
+                        publish(new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,title,0,-1,completedAyahs,totalAyahs,unit,false,""),changed);
+                    }
                 }
                 if(!batch.paused()){
                     File temp=new File(folder(reciter,s),"complete.tmp"),target=new File(folder(reciter,s),"complete.json");

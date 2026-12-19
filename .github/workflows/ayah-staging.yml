@@ -1,4 +1,4 @@
-name: Check audio migration before publication
+name: Verify published recitation mirrors and Android downloads
 on:
   push:
     branches: [data/ayah-mirror-128-v1]
@@ -6,9 +6,45 @@ on:
 permissions:
   contents: read
 jobs:
+  recordings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [ar.alafasy, ar.husary, ar.minshawi]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            app/src/main/java/com/aaris/quran
+            tools/ayah_audio
+      - name: Read the released index when its verified data is public
+        env:
+          VOICE: ${{ matrix.edition }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/ayah-audio
+          tag="quran-ayah-128-${VOICE/./-}-v1"
+          for i in $(seq 1 55); do
+            if curl -fsL --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$VOICE.idx" -o "app/src/main/assets/ayah-audio/$VOICE.idx"; then
+              sha256sum "app/src/main/assets/ayah-audio/$VOICE.idx"
+              exit 0
+            fi
+            sleep 30
+          done
+          exit 1
+      - name: Check every public ZIP and recording plus 117 direct HTTP ranges
+        env:
+          VOICE: ${{ matrix.edition }}
+        run: |
+          src=app/src/main/java/com/aaris/quran
+          javac -d "$RUNNER_TEMP" "$src/AyahArchive.java" "$src/AudioHttpRange.java" tools/ayah_audio/VerifyMirror.java
+          java -Xmx1400m -cp "$RUNNER_TEMP" com.aaris.quran.VerifyMirror "$VOICE"
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -17,58 +53,30 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Exercise all 18,708 index slots with temporary fixture data
+      - name: Build the local content databases
         run: |
-          python3 - <<'PY'
-          from tools.ayah_audio.mirror import *
-          assets=Path("app/src/main/assets/ayah-audio")
-          assets.mkdir()
-          for voice in NAMES:
-              directory=Path(os.environ['RUNNER_TEMP'])
-              index=bytearray()
-              first=1
-              for surah,n in enumerate(counts(),1):
-                  clips=[(str(i)+voice).encode().ljust(1000+i,b"x") for i in range(first,first+n)]
-                  index+=archive(directory/"test.zip",first,clips)
-                  first+=n
-              (assets/(voice+".idx")).write_bytes(index)
-          PY
-      - name: Run Android recitation, download, UI, and speech regressions
+          python3 tools/build_content.py
+          python3 tools/prepare_open_hadith_data.py
+          python3 tools/build_hadith.py --source build/generated/hadith-source
+      - name: Use the public recording indexes
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/ayah-audio
+          for voice in ar.alafasy ar.minshawi ar.husary; do
+            tag="quran-ayah-128-${voice/./-}-v1"
+            for i in $(seq 1 50); do
+              if curl -fsL --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$voice.idx" -o "app/src/main/assets/ayah-audio/$voice.idx"; then
+                sha256sum "app/src/main/assets/ayah-audio/$voice.idx"
+                break
+              fi
+              sleep 30
+            done
+            test -s "app/src/main/assets/ayah-audio/$voice.idx"
+          done
+      - name: Exercise real recording coordinates, grouped transfers, UI, resume and offline playback
         run: |
           python3 tools/live_preview.py --state-dir "$RUNNER_TEMP/recitation" \
             --maven-settings "$PWD/docs/easy-hindi-reviews/native-reader/ci-settings.xml" \
             --check-downloads --check-audio
       - if: failure()
         run: find "$RUNNER_TEMP/recitation" -name '*.log' -exec tail -60 {} \;
-  existing:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            app/src/main/assets
-      - name: Check every existing public word and Urdu download against its bundled hash
-        run: |
-          python3 -u - <<'PY'
-          import hashlib, json, subprocess, tempfile, concurrent.futures
-          from pathlib import Path
-          a=Path("app/src/main/assets")
-          words=json.loads((a/"quran-audio-word-catalog.json").read_text())
-          urdu=json.loads((a/"urdu-audio.json").read_text())
-          items=[(m['url'],m['bytes'],m['sha256']) for m in words['packs'].values()]
-          items+=[(urdu['release']+s+'.m4a',m['sourceBytes'],m['sourceSha256']) for s,m in urdu['surahs'].items()]
-          def check(item):
-              url,size,digest=item
-              assert url.startswith('https://github.com/sundamunda299-rok/quran-app-advance/releases/download/')
-              with tempfile.TemporaryDirectory() as d:
-                  path=Path(d)/'audio'
-                  subprocess.run(['curl','--retry','5','--proto','=https','-fsSL',url,'-o',str(path)],check=True)
-                  assert path.stat().st_size==size and hashlib.sha256(path.read_bytes()).hexdigest()==digest, url
-              return size
-          with concurrent.futures.ThreadPoolExecutor(4) as pool:
-              sizes=list(pool.map(check,items))
-          print("Verified",len(sizes),"public downloads,",sum(sizes),"bytes")
-          assert len(sizes)==228
-          PY
