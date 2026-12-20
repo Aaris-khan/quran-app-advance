@@ -288,8 +288,8 @@ public final class DownloadUiTest {
         assertDockClearsFooter(activity,name+" downloading");
         snapshot(activity.getWindow().getDecorView(),"download-voice-"+name+".png");
 
-        // A paused recitation remains a real footer when capture takes over. Moving the
-        // dock above download text must not move it onto the reciter's transport buttons.
+        // The microphone stays in the toolbar while a paused player and a word
+        // download share the available footer space.
         app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=1;app.recitationAyah=1;
         invoke(activity,"refreshRecitation");pumpFrames(450);
         assertDockClearsFooter(activity,name+" with paused recitation");
@@ -312,9 +312,11 @@ public final class DownloadUiTest {
         dock.update(true,false,PersistentVoiceController.State.LISTENING,"Listening for search");pumpFrames(300);
         Rect root=rect((View)field(activity,"root")),voice=rect(dock),banner=rect((View)field(activity,"operationBanner"));
         assertEquals(View.VISIBLE,((View)field(activity,"operationBanner")).getVisibility());
-        assertFalse("Search places progress near the header and voice at the lower right",Rect.intersects(banner,voice));
-        assertTrue("A header banner must not lift the search dock offscreen",voice.bottom<=root.bottom-12&&voice.bottom>=root.bottom-24);
-        assertTrue("Search keeps the entire dock inside the viewport",voice.left>=root.left&&voice.top>=root.top&&voice.right<=root.right);
+        Rect header=rect((View)field(activity,"header")),query=rect((View)field(activity,"searchField"));
+        assertTrue("Search keeps the whole listening control in the toolbar",dock.isShown()&&header.contains(voice));
+        assertTrue("The microphone and stop control stay reachable",root.contains(voice)&&voice.height()>=48&&voice.width()>=48);
+        assertTrue("Download progress must be below the listening control",voice.bottom<=banner.top);
+        assertTrue("Search input clears the microphone and download progress",voice.bottom<=query.top&&banner.bottom<=query.top);
         snapshot(activity.getWindow().getDecorView(),"download-voice-search-"+name+".png");
     }
 
