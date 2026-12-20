@@ -462,8 +462,6 @@ public final class MainActivity extends Activity {
         captureReaderPosition();hideKeyboard();activeScroll=null;readerScroll=null;restoringReader=null;wordAudioReaderButton=null;readerVerses.clear();readerTranslations.clear();readerPills.clear();readerBookmarkButtons.clear();evidenceControls.clear();searchGeneration.incrementAndGet();cancelSearchWork();cancelReaderPrefetch();if(debounce!=null)ui.removeCallbacks(debounce);hidePeek();layout.removeAllViews();searching=false;activeSearchRefresh=null;searchProgress=null;
         header=row(this);pad(header,20,10);layout.addView(header,new LinearLayout.LayoutParams(-1,-2));
         body=column(this);layout.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        TranslationStore.Edition edition=app.translations==null?null:app.translations.edition(translationId);
-        audioUi=new AudioUi(edition==null?language:edition.language);
         addMiniPlayer();
         addOperationStatus();
         bottom=row(this);pad(bottom,6,5);
@@ -1770,6 +1768,9 @@ public final class MainActivity extends Activity {
         commandRecitation(action,app.recitationSurah,app.recitationAyah);
     }
     private void addMiniPlayer(){
+        // Restoring a search can open this screen before any reader or tab is built.
+        TranslationStore.Edition edition=app.translations==null?null:app.translations.edition(translationId);
+        audioUi=new AudioUi(edition==null?language:edition.language);
         recitationBanner=recitationMiniPlayer();
         LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,-2);
         size.setMargins(dp(this,16),dp(this,4),dp(this,16),dp(this,5));
