@@ -76,7 +76,7 @@ final class QuranAudioStore {
            !CANONICAL_ALIGNMENT_HASH.equals(manifest.optString("canonical_quran_alignment_sha256"))||
            manifest.optInt("canonical_quran_audio_words")!=77326||
            manifest.optInt("surahs")!=114||
-           !releaseBase.equals(AyahArchive.BASE+"quran-word-audio-muallim-v1-9796e08"))
+           !releaseBase.equals(RemoteAudioConfig.GITHUB+"quran-word-audio-muallim-v1-9796e08"))
             throw new IOException("Quran pronunciation catalog/source binding mismatch");
         JSONObject packs=manifest.getJSONObject("packs");
         if(packs.length()!=114)throw new IOException("Quran pronunciation catalog pack count mismatch");

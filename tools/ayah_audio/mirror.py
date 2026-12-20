@@ -15,8 +15,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-NAMES = {"ar.alafasy": "Mishary Rashid Alafasy", "ar.husary": "Mahmoud Khalil Al-Husary",
-         "ar.minshawi": "Mohamed Siddiq al-Minshawi"}
+NAMES = {"ar.alafasy": "Mishary Rashid Alafasy"}
 ORIGIN = "https://cdn.islamic.network/quran/audio/128/"
 REPO = "sundamunda299-rok/quran-app-advance"
 ENTRY = struct.Struct(">III32s")  # offset, length, archive size, original SHA-256
@@ -35,14 +34,8 @@ def counts():
 
 
 def reviewed():
-    path = ROOT / "app/src/main/java/com/aaris/quran/ReviewedRecitation.java"
-    source = path.read_text()
-    pairs = re.findall(r'add\("([^"]+)",\s*(\d+),\s*"([a-f0-9]{64})"', source)
-    pins = {(name, int(number)): value for name, number, value in pairs}
-    if not pins or len(pins) != source.count('add("'):
-        raise ValueError("Unrecognized reviewed recording")
-    pins["ar.alafasy", 3940] = "64e7499e7977a274137f5a6c494f540a1096bd8d6468d2d546ab5f96ac124e77"
-    return pins
+    # The only reviewed MP3 cut is applied to this exact master in opus/pack.py.
+    return {("ar.alafasy", 3940): "64e7499e7977a274137f5a6c494f540a1096bd8d6468d2d546ab5f96ac124e77"}
 
 
 def wait_turn():

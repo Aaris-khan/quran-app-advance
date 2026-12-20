@@ -68,7 +68,7 @@ public final class DownloadUiTest {
     }
     @After public void close()throws Exception{
         if(layoutPulse!=null)Choreographer.getInstance().removeFrameCallback(layoutPulse);
-        if(app.audioDownloads!=null)app.audioDownloads.cancel();if(app.recitationDownloads!=null)app.recitationDownloads.cancelDownload();
+        if(app.audioDownloads!=null)app.audioDownloads.cancel();
         if(host!=null)host.close();app.main.removeCallbacksAndMessages(null);
         for(Field f:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(f.getType())){f.setAccessible(true);((ExecutorService)f.get(app)).shutdownNow();}
         for(Field f:QuranApp.class.getDeclaredFields())if(ExecutorService.class.isAssignableFrom(f.getType())){f.setAccessible(true);assertTrue(((ExecutorService)f.get(app)).awaitTermination(15,TimeUnit.SECONDS));}
@@ -184,7 +184,7 @@ public final class DownloadUiTest {
             secondHost.create().start().resume().visible();pump(200);
             MainActivity second=secondHost.get();
             DownloadProgress downloading=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,
-                "Word audio · Surah 1",32768,131072,0,1,"Surah",true,"");
+                "Word audio · Surah 1",32768,131072,0,1,"Surah","");
             AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
             set(app.audioDownloads,"snapshot",downloading);busy.set(true);app.notifyOperationChanged();pump(100);
             assertSpinner(first,"operationSpinner",true);assertSpinner(second,"operationSpinner",true);
@@ -192,13 +192,13 @@ public final class DownloadUiTest {
             assertEquals(25,((ProgressBar)field(second,"operationDownloadProgress")).getProgress());
         }
         DownloadProgress paused=new DownloadProgress(DownloadProgress.Phase.PAUSED,
-            "Word audio · Surah 1",65536,131072,0,1,"Surah",true,"");
+            "Word audio · Surah 1",65536,131072,0,1,"Surah","");
         set(app.audioDownloads,"snapshot",paused);((AtomicBoolean)field(app.audioDownloads,"busy")).set(false);
         app.notifyOperationChanged();pump(100);
         assertSpinner(first,"operationSpinner",false);
         assertEquals(50,((ProgressBar)field(first,"operationDownloadProgress")).getProgress());
         assertTrue(((TextView)field(first,"operationBanner")).getText().toString().contains("Paused"));
-        invoke(first,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(100);
+        invoke(first,"wordAudioControls",new Class<?>[]{int.class},1);pump(100);
         assertEquals("Resume word-audio download",((TextView)field(first,"wordAudioPauseButton")).getText().toString());
     }
 
@@ -216,77 +216,43 @@ public final class DownloadUiTest {
         }
         app.recitationPaused=true;
         if(app.recitationChanged!=null)app.recitationChanged.run();pumpFrames(100);
-        assertTrue(((View)field(first,"recitationBannerToggle")).getContentDescription().toString().contains("Resume"));
+        assertTrue(((View)field(first,"recitationBannerToggle")).getContentDescription().toString().contains("जारी"));
         app.recitationActive=false;
         if(app.recitationChanged!=null)app.recitationChanged.run();pumpFrames(300);
         assertEquals(View.GONE,((View)field(first,"recitationBanner")).getVisibility());
-    }
-
-    @Test public void simultaneousDownloadsHaveIndependentRingsAndNoFakeCombinedPercent()throws Exception{
-        MainActivity activity=activity();
-        DownloadProgress checking=new DownloadProgress(DownloadProgress.Phase.CHECKING,"Audio",0,-1,0,0,"",true,"");
-        AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
-        set(app.audioDownloads,"snapshot",checking);busy.set(true);
-        set(app.recitationDownloads,"snapshot",checking);app.recitationDownloads.busy=true;
-        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));pump(150);
-        assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"recitationSpinner",true);
-        assertSpinner(activity,"wordAudioSpinner",true);
-        pumpFrames(240);
-        assertSpinner(activity,"operationSpinner",true);assertSpinner(activity,"wordAudioSpinner",true);
-        assertEquals(View.GONE,((View)field(activity,"operationDownloadProgress")).getVisibility());
-        assertEquals(View.GONE,((View)field(activity,"wordAudioDownloadProgress")).getVisibility());
-        set(app.audioDownloads,"snapshot",checking.phase(DownloadProgress.Phase.FAILED,"Offline"));busy.set(false);
-        invoke(activity,"refreshOperationUi");
-        assertSpinner(activity,"wordAudioSpinner",false);assertSpinner(activity,"operationSpinner",true);
-        set(app.recitationDownloads,"snapshot",checking.phase(DownloadProgress.Phase.PAUSED,""));app.recitationDownloads.busy=false;
-        invoke(activity,"refreshOperationUi");
-        assertSpinner(activity,"operationSpinner",false);assertSpinner(activity,"recitationSpinner",false);
-        assertEquals(View.VISIBLE,((View)field(activity,"operationBanner")).getVisibility());
     }
 
     @Test public void ownedDownloadControlsShowTheCurrentStateBeforeTheirFirstAttachment()throws Exception{
         MainActivity activity=activity();
         // Dialog.show schedules window attachment. Its children must already carry the
         // current operation state when that first traversal makes them visible.
-        TextView reciterStatus=new TextView(activity),reciterAction=new TextView(activity);
         TextView wordStatus=new TextView(activity),wordAction=new TextView(activity);
-        reciterAction.setText("Pause reciter download");wordAction.setText("Pause word-audio download");
-        set(activity,"recitationDownloadStatus",reciterStatus);set(activity,"recitationPauseButton",reciterAction);
+        wordAction.setText("Pause word-audio download");
         set(activity,"wordAudioDownloadStatus",wordStatus);set(activity,"wordAudioPauseButton",wordAction);
-        assertFalse(reciterAction.isAttachedToWindow());assertFalse(wordAction.isAttachedToWindow());
-        DownloadProgress paused=new DownloadProgress(DownloadProgress.Phase.PAUSED,"Mishary Rashid Alafasy · Surah 1",4096,8192,3,7,"ayahs",false,"");
-        DownloadProgress failed=new DownloadProgress(DownloadProgress.Phase.FAILED,"Word audio · Surah 1",2048,16000,0,1,"Surah",true,"Network unavailable");
-        set(app.recitationDownloads,"snapshot",paused);app.recitationDownloads.progress=paused.text();
+        assertFalse(wordAction.isAttachedToWindow());
+        DownloadProgress failed=new DownloadProgress(DownloadProgress.Phase.FAILED,"Word audio · Surah 1",2048,16000,0,1,"Surah","Network unavailable");
         set(app.audioDownloads,"snapshot",failed);invoke(activity,"refreshOperationUi");
-        assertEquals("Resume reciter download",reciterAction.getText().toString());
         assertEquals("Retry word-audio download",wordAction.getText().toString());
-        assertEquals(View.VISIBLE,reciterAction.getVisibility());assertTrue(reciterAction.isEnabled());
         assertEquals(View.VISIBLE,wordAction.getVisibility());assertTrue(wordAction.isEnabled());
-        assertEquals(paused.text(),reciterStatus.getText().toString());assertEquals(failed.text(),wordStatus.getText().toString());
+        assertEquals(failed.text(),wordStatus.getText().toString());
 
-        set(app.recitationDownloads,"snapshot",DownloadProgress.IDLE);app.recitationDownloads.progress="";
         set(app.audioDownloads,"snapshot",DownloadProgress.IDLE);invoke(activity,"refreshOperationUi");
-        assertEquals("An idle panel has no misleading Pause action",View.GONE,reciterAction.getVisibility());
         assertEquals(View.GONE,wordAction.getVisibility());
-        assertEquals("Reciter downloads are ready.",reciterStatus.getText().toString());
         assertEquals("Word audio downloads are ready.",wordStatus.getText().toString());
     }
 
     @Test @Config(qualifiers="ldrtl-w320dp-h800dp-mdpi")
     public void largeTextShowsHonestUnknownSizeAndReachableDownloadControls()throws Exception{
         RuntimeEnvironment.setFontScale(2f);MainActivity activity=activity();
-        DownloadProgress progress=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Mishary Rashid Alafasy · Surah 2 · Ayah 11",500_000,-1,10,286,"ayahs",false,"");
-        set(app.recitationDownloads,"snapshot",progress);app.recitationDownloads.progress=progress.text();app.recitationDownloads.busy=true;
-        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:2:1"));pump(300);
-        TextView status=(TextView)field(activity,"recitationDownloadStatus"),action=(TextView)field(activity,"recitationPauseButton");
-        assertTrue(status.getText().toString().contains("500.0 KB downloaded"));assertTrue(status.getText().toString().contains("10/286 ayahs saved"));
+        DownloadProgress progress=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word audio · Surah 2",500_000,-1,10,114,"Surahs","");
+        set(app.audioDownloads,"snapshot",progress);((AtomicBoolean)field(app.audioDownloads,"busy")).set(true);
+        invoke(activity,"wordAudioControls",new Class<?>[]{int.class},2);pump(300);
+        TextView status=(TextView)field(activity,"wordAudioDownloadStatus"),action=(TextView)field(activity,"wordAudioPauseButton");
+        assertTrue(status.getText().toString().contains("500.0 KB downloaded"));assertTrue(status.getText().toString().contains("10/114 Surahs saved"));
         assertFalse("No unknown total byte count is invented",status.getText().toString().contains("/ 0"));
-        ProgressBar bar=(ProgressBar)field(activity,"recitationDownloadProgress");
-        assertFalse(bar.isIndeterminate());assertEquals(3,bar.getProgress());
-        assertTrue(bar.getContentDescription().toString().contains("Current ayah"));
-        Dialog dialog=(Dialog)field(activity,"activeDialog");
-        TextView repeat=findText(dialog.getWindow().getDecorView(),"Repeat 1 ✓");assertNotNull(repeat);
-        assertEquals("Large text repeat controls stay on one readable line",1,repeat.getLineCount());
+        ProgressBar bar=(ProgressBar)field(activity,"wordAudioDownloadProgress");
+        assertEquals(View.GONE,bar.getVisibility());
+        assertTrue(bar.getContentDescription().toString().contains("500.0 KB downloaded"));
         assertNotNull(status.getLayout());for(int i=0;i<status.getLayout().getLineCount();i++)assertEquals(0,status.getLayout().getEllipsisCount(i));
         action.requestRectangleOnScreen(new Rect(0,0,action.getWidth(),action.getHeight()),true);pump(200);
         Rect visible=new Rect();assertTrue(action.getGlobalVisibleRect(visible));assertTrue(visible.height()>=48);
@@ -313,7 +279,7 @@ public final class DownloadUiTest {
         RuntimeEnvironment.setFontScale(fontScale);
         enableRealFrames();
         MainActivity activity=activity();pumpFrames(450);
-        DownloadProgress progress=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word audio · Surah 1",32768,131072,0,1,"Surah",true,"");
+        DownloadProgress progress=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,"Word audio · Surah 1",32768,131072,0,1,"Surah","");
         AtomicBoolean busy=(AtomicBoolean)field(app.audioDownloads,"busy");
         set(app.audioDownloads,"snapshot",progress);busy.set(true);app.notifyOperationChanged();pumpFrames(300);
         VoiceDock dock=(VoiceDock)field(activity,"voiceDock");
@@ -327,19 +293,19 @@ public final class DownloadUiTest {
         app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=1;app.recitationAyah=1;
         invoke(activity,"refreshRecitation");pumpFrames(450);
         assertDockClearsFooter(activity,name+" with paused recitation");
-        int aboveBoth=rect(dock).top;
+        int aboveBoth=rect((View)field(activity,"readerScroll")).height();
         snapshot(activity.getWindow().getDecorView(),"download-voice-player-"+name+".png");
 
         set(app.audioDownloads,"snapshot",progress.phase(DownloadProgress.Phase.COMPLETE,""));busy.set(false);
         app.notifyOperationChanged();pumpFrames(300);
         assertEquals(View.GONE,((View)field(activity,"operationBanner")).getVisibility());
         assertDockClearsFooter(activity,name+" after download finishes");
-        assertTrue("Removing the download footer releases its space immediately",rect(dock).top>aboveBoth);
-        int abovePlayer=rect(dock).top;
+        assertTrue("Removing the download footer releases its space immediately",rect((View)field(activity,"readerScroll")).height()>aboveBoth);
+        int abovePlayer=rect((View)field(activity,"readerScroll")).height();
         app.recitationActive=false;invoke(activity,"refreshRecitation");pumpFrames(600);
         assertEquals(View.GONE,((View)field(activity,"recitationBanner")).getVisibility());
         assertDockClearsFooter(activity,name+" after recitation closes");
-        assertTrue("The recitation dismissal callback releases its space",rect(dock).top>abovePlayer);
+        assertTrue("The recitation dismissal callback releases its space",rect((View)field(activity,"readerScroll")).height()>abovePlayer);
 
         set(app.audioDownloads,"snapshot",progress);busy.set(true);app.notifyOperationChanged();
         invoke(activity,"searchScreen");pumpFrames(450);
@@ -376,41 +342,6 @@ public final class DownloadUiTest {
         for(long elapsed=0;elapsed<millis;elapsed+=15)Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(Math.min(15,millis-elapsed)));
     }
 
-    @Test public void reciterResumeAfterRotationUpdatesTheOpenSurahWithoutTheOldCallback()throws Exception{
-        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,7);
-        DownloadLifecycleTest.BlockingBytes body=new DownloadLifecycleTest.BlockingBytes(bytes,8192);
-        List<DownloadLifecycleTest.FakeConnection> requests=new CopyOnWriteArrayList<>();
-        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),url->{
-            DownloadLifecycleTest.FakeConnection c;
-            if(requests.isEmpty())c=DownloadLifecycleTest.ayahResponse(bytes,body);
-            else if(requests.size()==1){
-                c=DownloadLifecycleTest.ayahRange(bytes,8192,bytes.length);
-            }else c=DownloadLifecycleTest.ayahResponse(bytes,new ByteArrayInputStream(bytes));
-            c.headers.put("ETag","\"stable\"");requests.add(c);return c;
-        });
-        MainActivity activity=activity();Ayah ayah=app.content.ayah("Q:1:1");
-        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},ayah);pump(100);
-        invoke(activity,"downloadRecitation",new Class<?>[]{String.class,int.class,int.class},"ar.alafasy",1,1);
-        await(()->app.recitationDownloads.snapshot().bytesDone>0&&body.blocked.getCount()==0,15);
-        assertSpinner(activity,"recitationSpinner",true);
-        ViewGroup list=(ViewGroup)field(activity,"recitationSurahDownloadList");
-        await(()->list.getChildCount()>1&&list.getChildAt(0).findViewWithTag("download-ring")!=null,5);
-        assertNull(list.getChildAt(1).findViewWithTag("download-ring"));
-        assertFalse(((View)field(activity,"reciterAllButton")).isEnabled());
-        assertFalse(((View)field(activity,"recitationCurrentDownloadButton")).isEnabled());
-        TextView action=(TextView)field(activity,"recitationPauseButton");assertTrue(action.performClick());
-        await(()->!app.recitationDownloads.busy,15);host.recreate();pump(200);activity=host.get();
-        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},ayah);pump(100);
-        action=(TextView)field(activity,"recitationPauseButton");assertEquals("Resume reciter download",action.getText().toString());
-        assertSpinner(activity,"recitationSpinner",false);
-        assertTrue(action.performClick());await(()->app.recitationDownloads.snapshot().phase==DownloadProgress.Phase.COMPLETE,15);pump(200);
-        assertEquals("Downloaded ✓",((TextView)field(activity,"recitationCurrentDownloadButton")).getText().toString());
-        assertTrue(((TextView)field(activity,"recitationCurrentDownloadStatus")).getText().toString().contains("This Surah is downloaded"));
-        assertEquals(100,((ProgressBar)field(activity,"recitationDownloadProgress")).getProgress());assertEquals(View.GONE,action.getVisibility());
-        assertSpinner(activity,"recitationSpinner",false);
-        assertTrue(app.recitationDownloads.ready("ar.alafasy",1,7));
-    }
-
     @Test public void microphoneCannotResumePausedRecitationOrAQueuedEarlierPlay()throws Exception{
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().putString("language","ar").putInt("provider_policy",1).commit();
@@ -444,7 +375,7 @@ public final class DownloadUiTest {
         enableRealFrames();
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().putString("language","ar").putInt("provider_policy",1).commit();
-        app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0]).putBoolean("chosen",true).commit();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).commit();
         installRecitationFixtures(1,2);if(wordsInstalled)installAyahWordFixture(2);MainActivity first=activity();
         try(ActivityController<MainActivity> secondHost=Robolectric.buildActivity(MainActivity.class)){
             secondHost.create().start().resume().visible();pumpFrames(100);MainActivity second=secondHost.get();
@@ -487,7 +418,7 @@ public final class DownloadUiTest {
 
     private void assertStopCancelsPendingAyah(boolean wordsInstalled,boolean mediaSession)throws Exception{
         enableRealFrames();
-        app.getSharedPreferences("recitation",0).edit().putString("reciter",RecitationDownloads.IDS[0]).putBoolean("chosen",true).commit();
+        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).commit();
         installRecitationFixtures(1,2);
         if(wordsInstalled)installAyahWordFixture(2);
         MainActivity activity=activity();
@@ -574,57 +505,18 @@ public final class DownloadUiTest {
         second.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();pump(10);assertNull(app.peekRestoreImportResult());
     }
 
-    @Test public void downloadingTheSelectedSurahLetsTheFirstPlayStartWithoutAnotherPicker()throws Exception{
-        enableRealFrames();
-        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",false)
-                .putString("reciter","ar.alafasy").putString("listeningMode","ARABIC").commit();
-        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,7);
-        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),
-                url->DownloadLifecycleTest.ayahResponse(bytes,new ByteArrayInputStream(bytes)));
+    @Test public void firstTapWithWordsInstalledStillStartsTheBundledAyah()throws Exception{
+        enableRealFrames();installAyahWordFixture(2);
         MainActivity activity=activity();
-        invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:1:1"));
-        await(()->((View)field(activity,"recitationCurrentDownloadButton")).isEnabled(),10);
-        assertTrue(((View)field(activity,"recitationCurrentDownloadButton")).performClick());
-        await(()->!app.recitationDownloads.busy,15);
-        assertTrue(app.recitationDownloads.ready("ar.alafasy",1,7));
-        assertNull("Saving must not start playback",Shadows.shadowOf(app).getNextStartedService());
-        ((Dialog)field(activity,"recitationControlsDialog")).dismiss();pumpFrames(100);
-        host.close();host=null;pumpFrames(100);
-        MainActivity reopened=activity();pumpFrames(100);
-        View play=(View)((Map<?,?>)field(reopened,"readerPlayButtons")).get("Q:1:2");
-        assertTrue(play.performClick());pumpFrames(45);
-        assertNull(field(reopened,"recitationControlsDialog"));
+        assertTrue(pill(activity,"Q:1:2").performClick());pumpFrames(100);
+        assertNull(field(activity,"recitationControlsDialog"));
         Intent request=Shadows.shadowOf(app).getNextStartedService();
         assertNotNull(request);assertEquals(RecitationService.PLAY,request.getAction());
-        assertEquals(1,request.getIntExtra("surah",0));assertEquals(2,request.getIntExtra("ayah",0));
+        assertEquals(2,request.getIntExtra("ayah",0));assertNull(field(app.audio,"player"));
     }
 
-    @Test public void firstPlayWithWordsInstalledStillOffersTheReciterPicker()throws Exception{
-        enableRealFrames();
-        app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",false).commit();
-        installAyahWordFixture(1);
-        MainActivity activity=activity();
-        assertTrue(((View)field(activity,"readerListenButton")).performClick());pumpFrames(90);
-        Dialog picker=(Dialog)field(activity,"recitationControlsDialog");assertNotNull(picker);
-        assertNull(field(app.audio,"player"));assertNull(Shadows.shadowOf(app).getNextStartedService());
-        TextView choice=findText(picker.getWindow().getDecorView(),RecitationDownloads.NAMES[1]);
-        assertNotNull(choice);assertTrue(choice.performClick());pumpFrames(90);
-        picker=(Dialog)field(activity,"recitationControlsDialog");
-        assertNotNull(findText(picker.getWindow().getDecorView(),"✓ Arabic only"));
-        assertNotNull(findText(picker.getWindow().getDecorView(),"Urdu only"));
-        TextView both=findText(picker.getWindow().getDecorView(),"Arabic + Urdu");
-        assertNotNull(both);assertTrue(both.performClick());pumpFrames(90);
-        picker=(Dialog)field(activity,"recitationControlsDialog");
-        assertNotNull(findText(picker.getWindow().getDecorView(),"✓ Arabic + Urdu"));
-        snapshot(picker.getWindow().getDecorView(),"listening-both.png");
-        assertEquals("BOTH",app.getSharedPreferences("recitation",0).getString("listeningMode",""));
-        assertNull("Selecting a mode must not start downloads",Shadows.shadowOf(app).getNextStartedService());
-        TextView listen=findText(picker.getWindow().getDecorView(),"Listen from 1:1");
-        assertNotNull(listen);assertTrue(listen.performClick());pumpFrames(45);
-        Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
-        assertEquals(RecitationService.PLAY,play.getAction());
-        assertEquals("ar.husary",app.getSharedPreferences("recitation",0).getString("reciter",""));
-        assertNull(field(app.audio,"player"));
+    private static View pill(MainActivity activity,String id)throws Exception{
+        return (View)((Map<?,?>)field(activity,"readerPills")).get(id);
     }
 
     @Test public void switchingModePreservesTheTappedAyahWhileAnotherSurahIsPaused()throws Exception{
@@ -634,23 +526,23 @@ public final class DownloadUiTest {
         invoke(activity,"audioControls",new Class<?>[]{Ayah.class},app.content.ayah("Q:2:255"));
         pumpFrames(90);
         Dialog picker=(Dialog)field(activity,"recitationControlsDialog");
-        assertTrue(findText(picker.getWindow().getDecorView(),"Urdu only").performClick());pumpFrames(90);
+        assertTrue(findText(picker.getWindow().getDecorView(),"उर्दू").performClick());pumpFrames(90);
         picker=(Dialog)field(activity,"recitationControlsDialog");
         assertNull(Shadows.shadowOf(app).getNextStartedService());
-        TextView listen=findText(picker.getWindow().getDecorView(),"Listen from 2:255");
+        TextView listen=findText(picker.getWindow().getDecorView(),"2:255 से सुनें");
         assertNotNull(listen);assertTrue(listen.performClick());pumpFrames(45);
         Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
         assertEquals(2,play.getIntExtra("surah",0));assertEquals(255,play.getIntExtra("ayah",0));
     }
 
-    @Test public void toolbarHonorsANewlyOpenedAyahEvenWhenPausedNeighborIsVisible()throws Exception{
+    @Test public void numberPillHonorsANewlyOpenedAyahEvenWhenPausedNeighborIsVisible()throws Exception{
         enableRealFrames();
         app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true).commit();
         MainActivity activity=activity();
         app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=112;app.recitationAyah=2;
         invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pumpFrames(450);
-        View play=(View)field(activity,"readerListenButton");
-        assertEquals("Listen from ayah 1",play.getContentDescription());
+        View play=pill(activity,"Q:112:1");
+        assertEquals("112:1 से सुनें",play.getContentDescription());
         assertTrue(play.performClick());
         Intent request=Shadows.shadowOf(app).getNextStartedService();
         assertNotNull(request);assertEquals(RecitationService.PLAY,request.getAction());
@@ -663,11 +555,11 @@ public final class DownloadUiTest {
         MainActivity activity=activity();
         app.recitationActive=true;app.recitationPaused=true;app.recitationSurah=2;app.recitationAyah=255;
         invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pumpFrames(450);
-        View play=(View)field(activity,"readerListenButton");
-        assertEquals("Resume ayah 255",play.getContentDescription());
+        assertTrue(pill(activity,"Q:2:255").isSelected());
         View scroll=(View)field(activity,"readerScroll");
         scroll.scrollTo(0,0);pumpFrames(200);
-        assertEquals("Listen from ayah 249",play.getContentDescription());
+        View play=pill(activity,"Q:2:249");
+        assertEquals("2:249 से सुनें",play.getContentDescription());
         View banner=(View)field(activity,"recitationBannerToggle");
         assertTrue(banner.performClick());
         Intent resume=Shadows.shadowOf(app).getNextStartedService();
@@ -740,7 +632,7 @@ public final class DownloadUiTest {
             assertEquals(y,scroll.getScrollY());
             assertEquals(bounds,rect(card));assertEquals(arabicBounds,rect(verse));assertEquals(hindiBounds,rect(hindi));
             assertTrue("Arabic stays visible",arabicBounds.top>=rect(scroll).top);
-            assertTrue("Translation clears the mic",hindiBounds.bottom<=rect((View)field(activity,"voiceDock")).top);
+            assertTrue("Translation clears the mic",hindiBounds.bottom<=rect((View)field(activity,"readerScroll")).bottom);
             assertNotNull(card.getForeground());assertNull(verse.getForeground());assertNull(hindi.getForeground());
             assertFalse(verse.isActivated());assertTrue(hindi.isActivated());
             assertNotEquals(arabicInk,verse.getCurrentTextColor());
@@ -808,44 +700,22 @@ public final class DownloadUiTest {
         }
     }
 
-    @Test public void downloadedPronunciationsNeverReplaceReaderOrAyahPlay()throws Exception{
-        enableRealFrames();
-        // This fixture has one recording. Keep next-ayah prefetch out of the
-        // request count for replaying 1:1 from the two different Play buttons.
-        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.alafasy")
-                .putBoolean("chosen",true).putBoolean("continuous",false).commit();
-        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-        byte[] bytes=DownloadLifecycleTest.reciterFixture(app,1,1);
-        List<String> requests=new CopyOnWriteArrayList<>();
-        app.recitationDownloads=new RecitationDownloads(app,DownloadLifecycleTest.archive(bytes),url->{
-            requests.add(url.getPath());
-            return DownloadLifecycleTest.ayahResponse(bytes,new ByteArrayInputStream(bytes));
-        });
-        MainActivity activity=activity();
-        installAyahWordFixture(1);
-        View listen=(View)field(activity,"readerListenButton");
-        View row=(View)((Map<?,?>)field(activity,"readerPlayButtons")).get("Q:1:1");
-        for(View control:new View[]{listen,row}){
-            assertNotNull(control);assertTrue(control.performClick());
-            app.audioStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(45);
-            app.recitationStatusWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(45);
-            assertNull("Play must never open the isolated word decoder",field(app.audio,"player"));
-            Intent play=Shadows.shadowOf(app).getNextStartedService();
-            assertNotNull("Request the selected reciter even when every word is installed",play);
-            assertEquals(RecitationService.PLAY,play.getAction());
-            assertEquals(1,play.getIntExtra("surah",0));assertEquals(1,play.getIntExtra("ayah",0));
-            ServiceController<RecitationService> service=Robolectric.buildService(RecitationService.class).create();
-            try{
-                service.get().onStartCommand(play,0,1);pumpFrames(30);
-                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
-                MediaPlayer player=(MediaPlayer)field(service.get(),"player");assertNotNull(player);
-                Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
-                app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);
-                assertEquals("The second Play reuses the reciter recording",1,requests.size());
-                assertTrue(requests.get(0).endsWith("/quran-ayah-128-ar-alafasy-v1/001.zip"));
-                assertNull(field(app.audio,"player"));
-            }finally{service.destroy();pumpFrames(30);}
-        }
+    @Test public void downloadedPronunciationsNeverReplaceBundledAyahAudio()throws Exception{
+        enableRealFrames();installRecitationFixtures(1);
+        MainActivity activity=activity();installAyahWordFixture(1);
+        assertTrue(pill(activity,"Q:1:1").performClick());
+        assertNull("Play must never open the isolated word decoder",field(app.audio,"player"));
+        Intent play=Shadows.shadowOf(app).getNextStartedService();
+        assertEquals(RecitationService.PLAY,play.getAction());
+        assertEquals(1,play.getIntExtra("surah",0));assertEquals(1,play.getIntExtra("ayah",0));
+        ServiceController<RecitationService> service=Robolectric.buildService(RecitationService.class).create();
+        try{
+            service.get().onStartCommand(play,0,1);pumpFrames(30);
+            app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
+            MediaPlayer player=(MediaPlayer)field(service.get(),"player");assertNotNull(player);
+            Shadows.shadowOf(player).invokePreparedListener();assertTrue(player.isPlaying());
+            assertNull(field(app.audio,"player"));
+        }finally{service.destroy();pumpFrames(30);}
         ContentStore.Word word=app.content.words("Q:1:1").get(0);
         invoke(activity,"playWordAudio",new Class<?>[]{ContentStore.Word.class,boolean.class},word,false);
         MediaPlayer pronunciation=(MediaPlayer)field(app.audio,"player");assertNotNull(pronunciation);
@@ -855,12 +725,12 @@ public final class DownloadUiTest {
         assertNull(Shadows.shadowOf(app).getNextStartedService());
     }
 
-    @Test public void freshRecitationWithOnlyWordsInstalledHandsOffTheOtherWindowsMicrophone()throws Exception{
+    @Test public void missingAudioHandsOffTheOtherWindowsMicrophoneAndNeverSubstitutesWords()throws Exception{
         enableRealFrames();
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO);
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true);
         app.getSharedPreferences("voice_session",0).edit().putString("language","ar").putInt("provider_policy",1).commit();
-        app.getSharedPreferences("recitation",0).edit().putString("reciter","ar.husary").putBoolean("chosen",true).commit();
+        app.getSharedPreferences("recitation",0).edit().putString("reciter","retired-provider").putBoolean("chosen",true).commit();
         installRecitationFixtures(1);installAyahWordFixture(2);
         MainActivity first=activity();
         try(ActivityController<MainActivity> secondHost=Robolectric.buildActivity(MainActivity.class)){
@@ -870,21 +740,16 @@ public final class DownloadUiTest {
             PersistentVoiceController voice=(PersistentVoiceController)field(second,"voiceController");
             assertTrue("The other window owns a user-enabled microphone before fresh Play",voice.isEnabled());
             assertTrue("Verified word clips cover every word in the target ayah",app.content.words("Q:1:2").stream().allMatch(app.audio::canPlay));
-            assertFalse("The target has no saved reciter track",new File(app.getFilesDir(),"recitations-v2-coordinate/ar.husary/1/2.mp3").exists());
             assertNull(Shadows.shadowOf(app).getNextStartedService());
             assertNull("No word decoder existed before the explicit action",field(app.audio,"player"));
-            // A missing offline MP3 must try the reciter even when every word is installed.
-            List<String> requested=new CopyOnWriteArrayList<>();
-            app.recitationDownloads=new RecitationDownloads(app,url->{
-                requested.add(url.getPath());throw new java.io.IOException("offline");
-            });
+            // Missing or damaged APK data cannot trigger an online fallback.
+            app.recitationAudio=new RecitationAudio(app.getAssets());
             Intent serviceRequest=playAyahCommand(first,2);
             ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
             try{
                 serviceHost.get().onStartCommand(serviceRequest,0,1);pumpFrames(60);
                 app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pumpFrames(60);
                 assertFalse("Explicit recitation stops the other microphone",voice.isEnabled());
-                assertFalse(requested.isEmpty());assertTrue(requested.get(0).endsWith("/quran-ayah-128-ar-husary-v1/001.zip"));
                 assertNull("Offline failure cannot start a word sequence",field(app.audio,"player"));
                 assertTrue(Shadows.shadowOf(serviceHost.get()).isStoppedBySelf());
             }finally{serviceHost.destroy();}
@@ -920,15 +785,15 @@ public final class DownloadUiTest {
     }
 
 
-    @Test public void toolbarStartsAtChosenAyahAndFollowsOnlyPreparedAudioAcrossPages()throws Exception{
+    @Test public void numberPillStartsAtChosenAyahAndFollowsOnlyPreparedAudioAcrossPages()throws Exception{
         enableRealFrames();
         app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true)
-                .putString("reciter",RecitationDownloads.IDS[0]).putBoolean("continuous",true).putInt("repeat",1).commit();
+                .putBoolean("continuous",true).putInt("repeat",1).commit();
         installSurahFixtures(2,255,256,257,258);
         MainActivity activity=activity();
         invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pumpFrames(400);
-        View play=(View)field(activity,"readerListenButton");
-        assertEquals("Listen from ayah 255",play.getContentDescription());
+        View play=pill(activity,"Q:2:255");
+        assertEquals("2:255 से सुनें",play.getContentDescription());
         assertTrue(play.performClick());
         Intent start=Shadows.shadowOf(app).getNextStartedService();
         assertEquals(2,start.getIntExtra("surah",0));
@@ -956,11 +821,11 @@ public final class DownloadUiTest {
                 assertNotNull(verse);
                 int first=rect(verse).top+verse.getTotalPaddingTop();
                 assertTrue("Opening line must be visible for "+ayah,first>=rect((View)field(activity,"readerScroll")).top
-                        &&first+verse.getLayout().getLineBottom(0)<=rect((View)field(activity,"voiceDock")).top);
-                assertEquals("Pause ayah "+ayah,((View)field(activity,"readerListenButton")).getContentDescription());
-                Map<?,?> buttons=(Map<?,?>)field(activity,"readerPlayButtons");
+                        &&first+verse.getLayout().getLineBottom(0)<=rect((View)field(activity,"readerScroll")).bottom);
+                assertTrue(((View)field(activity,"recitationBannerToggle")).isShown());
+                Map<?,?> buttons=(Map<?,?>)field(activity,"readerPills");
                 for(Map.Entry<?,?> entry:buttons.entrySet())
-                    assertEquals("Only the playing ayah has a pause button",entry.getKey().equals("Q:2:"+ayah),
+                    assertEquals("Only the current pill is selected",entry.getKey().equals("Q:2:"+ayah),
                             ((View)entry.getValue()).isSelected());
                 if(ayah==257){invoke(activity,"open",new Class<?>[]{int.class,int.class},112,1);pumpFrames(250);}
                 if(ayah<258)Shadows.shadowOf(player).invokeCompletionListener();
@@ -971,7 +836,7 @@ public final class DownloadUiTest {
     @Test public void aReaderPlayTapIsNotAManualScrollAndDoesNotDelayAudioFollow() throws Exception {
         enableRealFrames();
         app.getSharedPreferences("recitation",0).edit().putBoolean("chosen",true)
-                .putString("reciter",RecitationDownloads.IDS[0]).commit();
+                .commit();
         installSurahFixtures(2,255);
         MainActivity activity=activity();
         invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);
@@ -979,7 +844,7 @@ public final class DownloadUiTest {
         View verse=(View)((Map<?,?>)field(activity,"readerVerses")).get("Q:2:255");
         android.widget.ScrollView scroll=(android.widget.ScrollView)field(activity,"readerScroll");
         scroll.scrollBy(0,rect(verse).top-rect(scroll).bottom+100);
-        View play=(View)((Map<?,?>)field(activity,"readerPlayButtons")).get("Q:2:255");
+        View play=(View)((Map<?,?>)field(activity,"readerPills")).get("Q:2:255");
         Rect location=rect(play),viewport=rect(scroll);
         assertTrue("The real button must be on screen",viewport.contains(location.centerX(),location.centerY()));
         long now=android.os.SystemClock.uptimeMillis();
@@ -1001,7 +866,7 @@ public final class DownloadUiTest {
             assertTrue(player.isPlaying());
             assertTrue("First Arabic line clears dock directly after a tap",
                     rect(verse).top+verse.getPaddingTop()+((QuranText)verse).getLayout().getLineBottom(0)
-                            <=rect((View)field(activity,"voiceDock")).top);
+                            <=rect((View)field(activity,"readerScroll")).bottom);
             assertTrue(play.isSelected());
         }finally{host.destroy();}
     }
@@ -1011,12 +876,7 @@ public final class DownloadUiTest {
     }
     private void installSurahFixtures(int surah,int... ayahs)throws Exception{
         ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/"+surah);
-        assertTrue(folder.isDirectory()||folder.mkdirs());
-        for(int ayah:ayahs){
-            File audio=new File(folder,ayah+".mp3");Files.write(audio.toPath(),new byte[1024]);
-            Files.writeString(new File(folder,ayah+".sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
-        }
+        AudioLifecycleTest.installVoices(app);
     }
     @SuppressWarnings("unchecked")
     private void installAyahWordFixture(int ayah)throws Exception{

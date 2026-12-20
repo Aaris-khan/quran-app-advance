@@ -2,10 +2,10 @@
 
 ## Entry points
 
-Today → Personalize Aaris opens Appearance, Translation/Reading, Reciter/Downloads,
-and Study (pins and collections). The Quran reader keeps word taps and translations
-under each ayah. Its action row uses Play, Bookmark, Study (book), and More, with
-48 dp targets, accessibility labels and tooltips. Study is also available in More.
+Today includes reading preferences, bookmarks and the study library. In the
+Quran reader, tap an ayah number to listen and use the headphones for settings.
+The microphone shares the toolbar with reading tools. Bookmark and More remain
+beside the ayah number. Tap a word for its meaning or open More for study.
 
 Study opens the original ayah and selected translation, translation comparison,
 word meanings, a private note, pinning, collections, recall, source-aware copying,
@@ -114,9 +114,10 @@ with sample playback and a remembered choice. Network-required voices are exclud
 using Android's Voice metadata. A missing saved voice produces a message instead
 of silently choosing another. These are device voices, not scholar recordings.
 
-Whole-ayah playback, repeat and continuous listening use the selected reciter.
-The [audio releases](../source-vault/quran-audio/RECITATION.md) support byte-range
-downloads and resume. Keep the app open for bulk downloads.
+Whole-ayah playback uses the [bundled Alafasy and Urdu recordings](../source-vault/quran-audio/RECITATION.md).
+Audio labels follow the reading translation. The mini-player hands playback
+controls to the expanded sheet and returns when you close it. Changing speed or
+mode while paused waits for you to press Play.
 
 ## Validation status
 

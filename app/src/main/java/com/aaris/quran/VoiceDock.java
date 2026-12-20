@@ -3,6 +3,7 @@ package com.aaris.quran;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -25,6 +26,7 @@ final class VoiceDock extends LinearLayout {
     private final LinearLayout statusPanel;
     private final TextView status,heard;
     private final FrameLayout button;
+    private View inlineActions;
     private final Glass.Icon icon;
     private final InputLevel level;
     private final Paint positionPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -76,8 +78,14 @@ final class VoiceDock extends LinearLayout {
         meterSize.bottomMargin=dp(context,5);button.addView(level,meterSize);
         button.setFocusable(true);button.setClickable(true);button.setOnClickListener(v->toggle.run());
         button.setOnLongClickListener(v->{options.run();return true;});
-        addView(button,new LayoutParams(dp(context,56),dp(context,56)));
+        addView(button,new LayoutParams(dp(context,48),dp(context,48)));
         update(false,false,PersistentVoiceController.State.OFF,"");
+    }
+
+    /** During capture the live transcript uses the toolbar width, never the text below it. */
+    void inlineWith(View actions){
+        inlineActions=actions;
+        refreshButton();
     }
 
     /** The caller refreshes this when its appearance/high-contrast setting changes. */
@@ -96,7 +104,7 @@ final class VoiceDock extends LinearLayout {
     @Override protected void onMeasure(int widthMeasureSpec,int heightMeasureSpec){
         int available=MeasureSpec.getMode(widthMeasureSpec)==MeasureSpec.UNSPECIFIED
             ?dp(getContext(),getResources().getConfiguration().screenWidthDp):MeasureSpec.getSize(widthMeasureSpec);
-        // Leave a readable outer gutter as well as the fixed, always-reachable 56dp button.
+        // Leave a readable outer gutter as well as the fixed 48dp button.
         int maximum=Math.max(0,Math.min(dp(getContext(),260),available-getPaddingLeft()-getPaddingRight()-dp(getContext(),80)));
         int textWidth=Math.max(0,maximum-statusPanel.getPaddingLeft()-statusPanel.getPaddingRight());
         if(status.getMaxWidth()!=textWidth)status.setMaxWidth(textWidth);
@@ -141,7 +149,9 @@ final class VoiceDock extends LinearLayout {
         if(Build.VERSION.SDK_INT>=30)button.setStateDescription(summary);
         button.setTooltipText(enabled?action:action+" · Hold for settings");
         button.setSelected(enabled);
-        boolean notice=enabled||state==PersistentVoiceController.State.UNAVAILABLE;
+        if(inlineActions!=null)inlineActions.setVisibility(enabled?GONE:VISIBLE);
+        boolean notice=enabled;
+        if(!enabled&&state==PersistentVoiceController.State.UNAVAILABLE)button.setTooltipText(fullDetail);
         statusPanel.setVisibility(notice?View.VISIBLE:View.GONE);
         boolean explain=state==PersistentVoiceController.State.UNAVAILABLE||state==PersistentVoiceController.State.RETRYING;
         CharSequence label=notice?(explain?fullDetail:summary):"";
@@ -206,7 +216,8 @@ final class VoiceDock extends LinearLayout {
 
     private void refreshButton() {
         if (!micEnabled) {
-            button.setBackground(Glass.touch(getContext(),Surface.Kind.PRIMARY,highContrast));
+            button.setBackground(inlineActions==null?Glass.touch(getContext(),Surface.Kind.PRIMARY,highContrast):
+                Glass.roundedTouch(getContext(),AudioUi.tint(.11f),Color.TRANSPARENT,14));
             return;
         }
         // Use a stable filled stop control, including between phrases.

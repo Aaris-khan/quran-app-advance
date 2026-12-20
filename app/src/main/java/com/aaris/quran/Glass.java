@@ -470,11 +470,15 @@ final class Glass {
                 case "close":c.drawLine(6,6,18,18,p);c.drawLine(6,18,18,6,p);break;
                 case "check":a.moveTo(4,12);a.lineTo(9,17);a.lineTo(20,6);c.drawPath(a,p);break;
                 case "share":c.drawCircle(5,12,2,p);c.drawCircle(19,5,2,p);c.drawCircle(19,19,2,p);c.drawLine(7,11,17,6,p);c.drawLine(7,13,17,18,p);break;
+                case "headphones":c.drawArc(3,3,21,21,180,180,false,p);c.drawLine(3,12,3,17,p);c.drawLine(21,12,21,17,p);c.drawRoundRect(3,12,8,20,2,2,p);c.drawRoundRect(16,12,21,20,2,2,p);break;
                 case "speaker":a.moveTo(4,10);a.lineTo(8,10);a.lineTo(13,6);a.lineTo(13,18);a.lineTo(8,14);a.lineTo(4,14);a.close();c.drawPath(a,p);c.drawArc(14,8,20,16,-55,110,false,p);c.drawArc(14,5,23,19,-55,110,false,p);break;
                 case "moon":a.moveTo(17,3);a.cubicTo(5,1,1,17,12,21);a.cubicTo(18,23,22,18,22,14);a.cubicTo(13,18,9,8,17,3);c.drawPath(a,p);break;
                 case "focus":c.drawLine(4,9,4,4,p);c.drawLine(4,4,9,4,p);c.drawLine(15,4,20,4,p);c.drawLine(20,4,20,9,p);c.drawLine(20,15,20,20,p);c.drawLine(20,20,15,20,p);c.drawLine(9,20,4,20,p);c.drawLine(4,20,4,15,p);c.drawCircle(12,12,2.5f,p);break;
                 case "plus":c.drawLine(12,4,12,20,p);c.drawLine(4,12,20,12,p);break;
-                case "repeat":c.drawArc(4,5,20,17,205,245,false,p);c.drawLine(5,7,5,3,p);c.drawLine(5,3,9,3,p);c.drawArc(4,7,20,19,25,245,false,p);c.drawLine(19,17,19,21,p);c.drawLine(19,21,15,21,p);break;
+                case "repeat":
+                    path.moveTo(3,11);path.lineTo(3,9);path.quadTo(3,6,6,6);path.lineTo(18,6);
+                    path.moveTo(15,3);path.lineTo(18,6);path.lineTo(15,9);
+                    c.drawPath(path,p);c.rotate(180,12,12);c.drawPath(path,p);break;
                 case "text":a.moveTo(2,19);a.lineTo(7,5);a.lineTo(12,19);c.drawPath(a,p);c.drawLine(4,14,10,14,p);
                     c.drawOval(14,11,21,19,p);c.drawLine(21,11,21,19,p);break;
                 case "more":p.setStyle(Paint.Style.FILL);for(int i=0;i<3;i++)c.drawCircle(5+i*7,12,1.25f,p);break;

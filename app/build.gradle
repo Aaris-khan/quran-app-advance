@@ -142,12 +142,16 @@ tasks.matching { it.name == 'assembleRelease' || it.name == 'bundleRelease' }.co
     }
 }
 
-// Guard the architectural invariant before any content work. Quran/Hadith/search stay local-only;
-// runtime network access is confined to explicitly requested Quran audio and Hindi Hadith downloads.
+// Quran, Hadith, search and whole-ayah playback stay local. Only an explicit request for
+// isolated word audio in a lightweight installation can use the network.
 def offlineContract = tasks.register('checkOfflineContract', Exec) {
     workingDir rootProject.projectDir
     commandLine 'python3', 'tools/check_offline_contract.py'
     inputs.file rootProject.file('tools/check_offline_contract.py')
+    inputs.file rootProject.file('tools/live-preview/AyahArchive.java')
+    inputs.file rootProject.file('tools/opus/pack.py')
+    inputs.file rootProject.file('source-vault/quran-audio/ayah-source.json')
+    inputs.dir file('src/main/assets/ayah-audio')
     inputs.file rootProject.file('app/src/main/AndroidManifest.xml')
     inputs.file rootProject.file('source-vault/quran-audio/on-demand-source-lock.json')
     inputs.dir rootProject.file('app/src/main/java')

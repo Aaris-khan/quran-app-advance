@@ -56,7 +56,7 @@ final class QuranAudioDownloadManager {
         if(surah<1||surah>114){postError(listener,surah,"Invalid Surah");return;}
         if(!busy.compareAndSet(false,true)){postError(listener,surah,"Audio download is already running");return;}
         transfer=new AudioTransfer();activeSurah=surah;lastRequestedSurah=surah;percent=0;
-        publish(new DownloadProgress(DownloadProgress.Phase.CHECKING,"Word audio · Surah "+surah,0,-1,0,1,"Surah",true,""));
+        publish(new DownloadProgress(DownloadProgress.Phase.CHECKING,"Word audio · Surah "+surah,0,-1,0,1,"Surah",""));
         try{
             io.execute(()->{
                 String failure=null;
@@ -65,7 +65,7 @@ final class QuranAudioDownloadManager {
                     else if(transfer.paused())throw new IOException("Download cancelled");
                     QuranAudioStore.PackMeta meta=store.meta(surah);
                     publish(new DownloadProgress(DownloadProgress.Phase.COMPLETE,"Word audio · Surah "+surah,
-                            meta==null?0:meta.bytes,meta==null?-1:meta.bytes,1,1,"Surah",true,""));
+                            meta==null?0:meta.bytes,meta==null?-1:meta.bytes,1,1,"Surah",""));
                     percent=100;
                 }catch(Exception e){failure=transfer.paused()?"Download cancelled":safeMessage(e);}
                 finish(failure);
@@ -76,7 +76,7 @@ final class QuranAudioDownloadManager {
     synchronized void downloadAll(Listener listener){
         if(!busy.compareAndSet(false,true)){postError(listener,0,"Audio download is already running");return;}
         transfer=new AudioTransfer();activeSurah=0;lastRequestedSurah=0;percent=-1;
-        publish(new DownloadProgress(DownloadProgress.Phase.CHECKING,"All word audio",0,store.totalBytes(),0,114,"Surahs",true,""));
+        publish(new DownloadProgress(DownloadProgress.Phase.CHECKING,"All word audio",0,store.totalBytes(),0,114,"Surahs",""));
         try{
             io.execute(()->{
                 int completed=0,current=0;long completedBytes=0;String failure=null;
@@ -92,7 +92,7 @@ final class QuranAudioDownloadManager {
                     }
                     activeSurah=0;percent=100;
                     publish(new DownloadProgress(DownloadProgress.Phase.COMPLETE,"All word audio",completedBytes,
-                            store.totalBytes(),114,114,"Surahs",true,""));
+                            store.totalBytes(),114,114,"Surahs",""));
                 }catch(Exception e){failure=transfer.paused()?"Download cancelled":safeMessage(e);}
                 finish(failure);
                 if(failure==null)postComplete(listener);else postError(listener,Math.min(114,current),failure);
@@ -121,12 +121,12 @@ final class QuranAudioDownloadManager {
         File partial=store.partialFile(surah);
         String title=total<=1?"Word audio · Surah "+surah:"All word audio · Surah "+surah;
         publish(new DownloadProgress(DownloadProgress.Phase.CONNECTING,title,completedBytes,totalBytes,completed,total,
-                total<=1?"Surah":"Surahs",true,""));
+                total<=1?"Surah":"Surahs",""));
         DownloadProgress.TransferRate rate=new DownloadProgress.TransferRate();
         TransferProgress progress=(downloaded,expected)->{
             activeSurah=surah;percent=(int)Math.max(0L,Math.min(99L,(downloaded*100L)/Math.max(1L,expected)));
             DownloadProgress update=new DownloadProgress(DownloadProgress.Phase.DOWNLOADING,
-                    title,completedBytes+downloaded,totalBytes,completed,total,total<=1?"Surah":"Surahs",true,"");
+                    title,completedBytes+downloaded,totalBytes,completed,total,total<=1?"Surah":"Surahs","");
             publish(rate.sample(update,System.nanoTime()));
         };
         try{downloadResumable(meta.url,partial,meta.bytes,progress,rate);}
@@ -147,7 +147,7 @@ final class QuranAudioDownloadManager {
         if(!store.installedSurah(surah))throw new IOException("Installed Surah pronunciation verification failed");
         // A pause during the atomic install keeps the newly verified pack. The next pack will stop.
         publish(new DownloadProgress(transfer.paused()?DownloadProgress.Phase.PAUSING:DownloadProgress.Phase.DOWNLOADING,
-                title,completedBytes+meta.bytes,totalBytes,completed+1,total,total<=1?"Surah":"Surahs",true,""));
+                title,completedBytes+meta.bytes,totalBytes,completed+1,total,total<=1?"Surah":"Surahs",""));
     }
     private void downloadResumable(String address,File target,long expectedBytes,TransferProgress listener,
                                    DownloadProgress.TransferRate rate)throws IOException{
@@ -157,7 +157,7 @@ final class QuranAudioDownloadManager {
             try{downloadAttempt(address,target,expectedBytes,listener);return;}
             catch(IOException failure){
                 if(transfer.paused())throw new IOException("Download cancelled",failure);
-                long delay=AudioTransfer.retryDelay(failure,attempt,true);
+                long delay=AudioTransfer.retryDelay(failure,attempt);
                 if(delay<0)throw failure;
                 long saved=target.length();
                 listener.changed(saved<=expectedBytes?saved:0,expectedBytes);

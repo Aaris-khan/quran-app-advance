@@ -79,7 +79,7 @@ Try `आयतुल कुर्सी` for 2:255, `surah 112` for a chapter sh
 
 ## One microphone for reading and searching
 
-Tap the mic and choose a language to start listening. You can tap the checked
+The mic sits in the toolbar above the Quran text. Tap it and choose a language to start listening. You can tap the checked
 language again or go back to cancel. Tap the same mic to stop. Android may ask
 for microphone permission on first use. Listening pauses when you leave the
 app. Aaris saves no audio recordings.
@@ -326,16 +326,23 @@ collection + number references and vocalized/plain Arabic, and preserves separat
 The search runtime also recognizes bounded book-name typos in English/Hindi/Arabic/Urdu. Exact
 phrases use indexed pagination; fuzzy text uses bounded candidate ranking, SQLite cancellation
 and independent Quran/Hadith workers. See [the runtime fix and checks](docs/SEARCH_RUNTIME_FIX_2026_09_24.md).
-Search results can be selected and shared as a local, attributed PDF through Android's share sheet. Whole-ayah recitation adds an optional
-Mishary/Al-Husary/Minshawi catalog, continuous playback and selected-reciter downloads.
-The Play sheet offers **Arabic only** (default), **Arabic + Urdu** and **Urdu only**.
-In bilingual mode each Arabic ayah is followed by its Urdu translation before the
-next ayah starts. One outline stays around the active card. The highlight moves
-from the Arabic to your selected translation without changing the text or scrolling
-again. The Urdu recording can differ in wording from the translation you read.
-Switching modes keeps the current ayah. Alafasy and the Urdu translation are included
-for all 6,236 ayahs. Husary and Minshawi use [GitHub releases](source-vault/quran-audio/RECITATION.md)
-for missing ayahs. Each successful download is cached and can be replayed offline.
+Search results can be selected and shared as a local, attributed PDF through Android's share sheet.
+
+## Listening in the Quran reader
+
+Tap an ayah number to start listening there. The current number turns green and
+shows a waveform. Tap the headphones, the active number or the mini-player title
+to open audio settings. The mini-player appears only during playback or pause.
+Tap × to stop and free the space for reading.
+
+Mishary Rashid Alafasy and the [Urdu recording](source-vault/quran-audio/RECITATION.md)
+are included offline for all 6,236 ayahs. Choose **Arabic**, **Arabic + Urdu**
+or **Urdu**. In bilingual mode, the highlight moves to the translation after the
+Arabic ends. The wording of the Urdu recording can differ from the on-screen text.
+Use the slider within the current clip. Speed options are 0.75×, 1× and 1.25×.
+Repeat plays the full selection for each ayah once, three times, five times or
+in a loop. Turn off continuous playback to finish after that ayah.
+
 Word pronunciation and linked Hindi word groups use a separate local Muallim pack.
 
 Earlier native/offline verification is recorded in [the fix report](docs/SEARCH_READING_FIXES_2026_09.md) and the

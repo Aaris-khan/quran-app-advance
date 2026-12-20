@@ -91,7 +91,7 @@ final class AudioTransfer {
     }
 
     /** A negative delay means stop and offer a manual Retry. Never shorten a server cooldown. */
-    static long retryDelay(IOException failure, int attempt, boolean wordPack) {
+    static long retryDelay(IOException failure, int attempt) {
         if (attempt >= MAX_ATTEMPTS || Thread.currentThread().isInterrupted()) return -1;
         long base = 1000L * attempt;
         if (failure instanceof ResponseFailure) {
@@ -101,8 +101,7 @@ final class AudioTransfer {
         if (failure instanceof SocketTimeoutException || failure instanceof SocketException
                 || failure instanceof UnknownHostException) return base;
         // Retain the word pack's bounded retries for short/range responses.
-        // Reciter validation, storage and decoder errors require explicit action.
-        return wordPack && !(failure instanceof InterruptedIOException) ? base : -1;
+        return !(failure instanceof InterruptedIOException) ? base : -1;
     }
 
     static String retryMessage(int attempt) {

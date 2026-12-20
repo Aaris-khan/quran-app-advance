@@ -5,33 +5,29 @@ import java.util.Locale;
 /** One immutable observation of an explicit audio download, safe to read from the UI. */
 final class DownloadProgress {
     enum Phase { IDLE, CHECKING, CONNECTING, DOWNLOADING, VERIFYING, RETRYING, PAUSING, PAUSED, FAILED, COMPLETE }
-    static final DownloadProgress IDLE=new DownloadProgress(Phase.IDLE,"",0,-1,0,0,"",true,"");
+    static final DownloadProgress IDLE=new DownloadProgress(Phase.IDLE,"",0,-1,0,0,"","");
     final Phase phase;
     final String title,message,itemName;
     final long bytesDone,bytesTotal,bytesPerSecond;
     final int itemsDone,itemsTotal;
-    // Word packs have a pinned total byte size. A reciter's batch total is known only in ayahs;
-    // its byte counters describe the current ayah, never an invented size for the entire batch.
-    final boolean byteBased;
-
     DownloadProgress(Phase phase,String title,long bytesDone,long bytesTotal,int itemsDone,int itemsTotal,
-                     String itemName,boolean byteBased,String message){
-        this(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,byteBased,message,0);
+                     String itemName,String message){
+        this(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,message,0);
     }
     private DownloadProgress(Phase phase,String title,long bytesDone,long bytesTotal,int itemsDone,int itemsTotal,
-                             String itemName,boolean byteBased,String message,long speed){
+                             String itemName,String message,long speed){
         bytesPerSecond=phase==Phase.DOWNLOADING?Math.max(0,speed):0;
         this.phase=phase;this.title=title==null?"":title;this.message=message==null?"":message;
         this.bytesTotal=bytesTotal>0?bytesTotal:-1;
         this.bytesDone=Math.max(0,bytesDone);
         this.itemsTotal=Math.max(0,itemsTotal);
         this.itemsDone=Math.max(0,Math.min(itemsDone,this.itemsTotal));
-        this.itemName=itemName==null?"":itemName;this.byteBased=byteBased;
+        this.itemName=itemName==null?"":itemName;
     }
     DownloadProgress phase(Phase phase,String message){
-        return new DownloadProgress(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,byteBased,message);
+        return new DownloadProgress(phase,title,bytesDone,bytesTotal,itemsDone,itemsTotal,itemName,message);
     }
-    // Measure new network bytes only. A saved Range prefix, cached ayahs
+    // Measure new network bytes only. A saved Range prefix, cached packs
     // and disk verification must never inflate the displayed transfer rate.
     static final class TransferRate {
         private long base,started;
@@ -47,7 +43,7 @@ final class DownloadProgress {
             if(elapsed<750_000_000L||bytes<=base||bytes==progress.bytesTotal)return progress;
             long speed=Math.round((bytes-base)*1_000_000_000d/elapsed);
             return new DownloadProgress(progress.phase,progress.title,bytes,progress.bytesTotal,progress.itemsDone,
-                    progress.itemsTotal,progress.itemName,progress.byteBased,progress.message,speed);
+                    progress.itemsTotal,progress.itemName,progress.message,speed);
         }
     }
 
@@ -57,21 +53,13 @@ final class DownloadProgress {
         if(bytesTotal<=bytesDone)return speed;
         long seconds=(long)Math.ceil((bytesTotal-bytesDone)/(double)bytesPerSecond);
         String time=seconds<60?seconds+"s":seconds<3600?(seconds+59)/60+" min":(seconds+3599)/3600+" h";
-        return speed+" · ~"+time+(byteBased?" left":"ayahs".equals(itemName)?" for this ayah":" for this track");
+        return speed+" · ~"+time+" left";
     }
 
     int percent(){
         if(phase==Phase.COMPLETE)return 100;
-        double value;
-        if(byteBased){
-            if(bytesTotal<=0)return -1;
-            value=bytesDone*100d/bytesTotal;
-        }else{
-            if(itemsTotal<=0)return -1;
-            // Multiply first so an exact 29/100 interval cannot floor to 28%.
-            double current=bytesTotal>0?Math.min(100d,bytesDone*100d/bytesTotal):0d;
-            value=(itemsDone*100d+current)/itemsTotal;
-        }
+        if(bytesTotal<=0)return -1;
+        double value=bytesDone*100d/bytesTotal;
         // Receiving the last byte is not success: validation and installation must finish first.
         return Math.max(0,Math.min(99,(int)Math.floor(value)));
     }
@@ -100,7 +88,6 @@ final class DownloadProgress {
         if(bytesTotal>0)bytes=formatBytes(Math.min(bytesDone,bytesTotal))+" / "+formatBytes(bytesTotal);
         else if(bytesDone>0)bytes=formatBytes(bytesDone)+" downloaded";
         String count=itemsTotal>0?itemsDone+"/"+itemsTotal+" "+itemName+" saved":"";
-        if(!byteBased&&!bytes.isEmpty())bytes=("ayahs".equals(itemName)?"Current ayah: ":"Current track: ")+bytes;
         bytes+=transferDetail();
         return bytes.isEmpty()?count:count.isEmpty()?bytes:bytes+" · "+count;
     }

@@ -8,12 +8,17 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Looper;
+import android.media.MediaPlayer;
+import org.robolectric.shadows.ShadowMediaPlayer;
+import org.robolectric.android.controller.ServiceController;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.PopupMenu;
+import org.robolectric.shadows.ShadowPopupMenu;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -284,6 +289,11 @@ public final class VoiceDockLayoutTest {
             assertTrue(progress instanceof QuranSearchLoader);
             assertEquals(View.GONE,progress.getVisibility());
             snapshot(activity,"search-idle.png");
+            for(String label:new String[]{"2:255","आयतुल कुर्सी","الصبر","नमाज़","दिल का सुकून"}){
+                View chip=findDescription(view(activity,"root"),"Search for "+label);
+                assertNotNull(chip);assertTouchTarget(view(activity,"body"),chip,label);
+                assertCompleteText((TextView)chip,label);
+            }
             View example=findDescription(view(activity,"root"),"Search for 2:255");
             assertNotNull(example);assertTrue(example.performClick());pump(180);
             assertWithin(view(activity,"body"),progress,"Search illustration");
@@ -312,6 +322,173 @@ public final class VoiceDockLayoutTest {
         view.draw(new Canvas(image));return image;
     }
 
+    @Test @Config(qualifiers="w360dp-h800dp-xhdpi")
+    public void yusufReaderAndLiveControls() throws Exception { exerciseAudio("yusuf",1f); }
+
+    @Test @Config(qualifiers="w320dp-h568dp-mdpi")
+    public void compactReaderAndAudio() throws Exception { exerciseAudio("small",1f); }
+
+    @Test @Config(qualifiers="ldrtl-w320dp-h640dp-mdpi")
+    public void largeTextAudioWithPinnedStart() throws Exception { exerciseAudio("large-rtl",2f); }
+
+    private void exerciseAudio(String device,float scale)throws Exception{
+        RuntimeEnvironment.setFontScale(scale);readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        AudioLifecycleTest.installVoices(app);
+        AtomicReference<MediaPlayer> decoder=new AtomicReference<>();
+        ShadowMediaPlayer.setCreateListener((player,shadow)->decoder.set(player));
+        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(18_967,-1));
+        app.getSharedPreferences("recitation",0).edit().putString("listeningMode","BOTH").apply();
+        ServiceController<RecitationService> service=Robolectric.buildService(RecitationService.class).create();
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
+            controller.create().start().resume().visible();pump(450);
+            MainActivity activity=controller.get();
+            invoke(activity,"open",new Class<?>[]{int.class,int.class},12,4);pump(600);
+            View root=view(activity,"root");
+            snapshot(activity,device+"-idle.png");
+            assertSeparate(view(activity,"voiceDock"),view(activity,"readerScroll"),"Microphone and scripture");
+            assertEquals(View.GONE,view(activity,"recitationBanner").getVisibility());
+            View pill=findDescription(root,"12:4 से सुनें");assertNotNull(pill);
+            assertTouchTarget(view(activity,"readerScroll"),pill,"Direct jump includes the number");
+            Field dialog=MainActivity.class.getDeclaredField("recitationControlsDialog");dialog.setAccessible(true);
+            assertTrue(findDescription(root,"तिलावत और ऑडियो").performClick());pump(300);
+            RecitationSheet idle=(RecitationSheet)dialog.get(activity);
+            View idleSheet=idle.getWindow().getDecorView();
+            assertTouchTarget(idleSheet,findLabel(idleSheet,"12:4 से सुनें"),"Listen before playback");
+            assertFalse(findDescription(idleSheet,"तिलावत बंद करें").isShown());
+            assertNull(Shadows.shadowOf(app).getNextStartedService());
+            snapshotSheet(activity,idle,device+"-listen.png");
+            idle.dismiss();pump(250);
+            assertTrue(pill.performClick());pump(60);
+            Intent play=Shadows.shadowOf(app).getNextStartedService();assertNotNull(play);
+            assertEquals(RecitationService.PLAY,play.getAction());assertEquals(12,play.getIntExtra("surah",0));assertEquals(4,play.getIntExtra("ayah",0));
+            service.get().onStartCommand(play,0,1);pump(30);
+            app.recitationWorker.submit(()->{}).get(10,TimeUnit.SECONDS);pump(40);
+            Shadows.shadowOf(decoder.get()).invokePreparedListener();
+            Shadows.shadowOf(decoder.get()).setCurrentPosition(6000);pump(450);
+            assertTrue(decoder.get().isPlaying());assertNotNull(app.timeline);
+            assertTouchTarget(view(activity,"readerScroll"),pill,"Playing reference");
+            snapshot(activity,device+"-playing.png");
+            assertTrue(pill.isSelected());assertTouchTarget(root,view(activity,"recitationBannerToggle"),"Pause");
+            assertTrue(view(activity,"recitationBannerInfo").performClick());pump(500);
+            RecitationSheet panel=(RecitationSheet)dialog.get(activity);
+            View sheet=panel.getWindow().getDecorView();
+            assertNotNull(findDescription(sheet,"ऑडियो की स्थिति"));
+            snapshotSheet(activity,panel,device+"-audio.png");
+            assertFalse(view(activity,"recitationBannerToggle").isShown());
+            assertTrue(findDescription(sheet,"तिलावत रोकें").isShown());
+            assertFalse(findLabel(sheet,"12:4 से सुनें").isShown());
+            assertTrue(findDescription(sheet,"तिलावत रोकें").performClick());
+            Intent pause=Shadows.shadowOf(app).getNextStartedService();
+            assertEquals(RecitationService.PAUSE,pause.getAction());
+            service.get().onStartCommand(pause,0,2);pump(200);
+            assertFalse(decoder.get().isPlaying());
+            assertNotNull(findDescription(sheet,"तिलावत जारी रखें"));
+            panel.dismiss();pump(350);snapshot(activity,device+"-paused.png");
+            assertTrue(view(activity,"recitationBannerToggle").isShown());
+            if(device.equals("yusuf")){
+                invoke(activity,"searchScreen");pump(300);
+                assertTouchTarget(root,view(activity,"recitationBannerToggle"),"Resume from search");
+                assertSeparate(view(activity,"activeScroll"),view(activity,"recitationBanner"),"Results and player");
+                snapshot(activity,"search-paused.png");
+                activity.onBackPressed();pump(400);
+                assertTrue(view(activity,"recitationBannerToggle").isShown());
+            }
+            invoke(activity,"audioControls",new Class<?>[]{com.aaris.quran.core.Ayah.class},app.content.ayah("Q:12:5"));
+            pump(400);panel=(RecitationSheet)dialog.get(activity);sheet=panel.getWindow().getDecorView();
+            snapshotSheet(activity,panel,device+"-other.png");
+            TextView start=findLabel(sheet,"12:5 से सुनें");
+            assertTouchTarget(sheet,start,"Start from a different ayah");
+            assertCompleteText(start,"Start from a different ayah");
+            if(scale==1f){
+                assertTouchTarget(sheet,findLabel(sheet,"सूरह के अंत तक चलाएँ"),"Continue");
+                changeOption(sheet,"गति · 1×",2);
+                changeOption(sheet,"दोहराव · बंद",3);
+                SharedPreferences listening=app.getSharedPreferences("recitation",0);
+                assertEquals(125,ListeningMode.speed(listening));assertEquals(ListeningMode.FOREVER,ListeningMode.repeats(listening));
+                assertCompleteText(findLabel(sheet,"गति · 1.25×"),"Selected speed");
+                assertCompleteText(findLabel(sheet,"दोहराव · ∞"),"Selected repeat");
+                assertFalse(decoder.get().isPlaying());
+            }
+            assertTrue(findLabel(sheet,"उर्दू").performClick());pump(100);
+            assertTrue("Changing mode keeps the same sheet",panel.isShowing());
+            assertEquals("TRANSLATION",app.getSharedPreferences("recitation",0).getString("listeningMode",""));
+            assertNull("Settings must not resume a paused service",Shadows.shadowOf(app).getNextStartedService());
+            assertTrue(findDescription(sheet,"तिलावत बंद करें").performClick());
+            assertNotNull(Shadows.shadowOf(app).getNextStoppedService());
+            service.destroy();service=null;pump(450);
+            assertFalse(app.recitationActive);
+            snapshotSheet(activity,panel,device+"-start.png");
+            assertTouchTarget(sheet,start,"Idle start action");
+            assertTrue(start.performClick());pump(300);
+            assertEquals(5,Shadows.shadowOf(app).getNextStartedService().getIntExtra("ayah",0));
+            assertTrue(((LinearLayout)view(activity,"bottom")).getChildAt(0).performClick());pump(450);
+            assertNull(findDescription(root,"Reciter & downloads"));
+            assertNull(findLabel(root,"Reciter & downloads"));
+            snapshot(activity,device+"-today.png");
+        }finally{if(service!=null)service.destroy();}
+    }
+    private static void changeOption(View sheet,String label,int index){
+        assertTrue(((View)findLabel(sheet,label).getParent()).performClick());
+        PopupMenu popup=ShadowPopupMenu.getLatestPopupMenu();assertNotNull(popup);
+        assertTrue(popup.getMenu().performIdentifierAction(index,0));popup.dismiss();pump(150);
+    }
+
+    @Test @Config(qualifiers="w360dp-h800dp-mdpi")
+    public void hadithTextAndNavigationClearTheMicrophone()throws Exception{
+        readyApplication();
+        QuranApp app=(QuranApp)RuntimeEnvironment.getApplication();
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        while(app.hadithLoading&&System.nanoTime()<until){pump(45);Thread.sleep(10);}
+        assertNotNull(app.hadithLoadError,app.hadith);
+        HadithStore.Record record=app.hadith.searchPage("bukhari 1",8,0).hits.get(0).record;
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
+            controller.create().start().resume().visible();pump(300);
+            MainActivity activity=controller.get();
+            invoke(activity,"hadithRecord",new Class<?>[]{String.class},record.id);
+            until=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+            while(view(activity,"hadithVoiceText")==null&&System.nanoTime()<until){pump(30);Thread.sleep(10);}
+            pump(500);
+            View text=view(activity,"hadithVoiceText"),mic=view(activity,"hadithVoiceDock");
+            assertNotNull(text);assertNotNull(mic);assertTrue(mic.isShown());
+            assertFalse(view(activity,"voiceDock").isShown());
+            assertTrue("Mic stays in the Hadith header",rect(mic)[3]<=rect(text)[1]);
+            assertSeparate(mic,findDescription(mic.getRootView(),"Back"),"Hadith navigation and microphone");
+            snapshot(mic.getRootView(),"hadith-reader.png");
+        }
+    }
+
+    @Test @Config(qualifiers="w320dp-h568dp-mdpi")
+    public void audioLanguageTracksTranslation()throws Exception{
+        readyApplication();
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
+            controller.create().start().resume().visible();pump(300);
+            MainActivity activity=controller.get();
+            for(String[] data:new String[][]{{"english_rwwad","Recitation & audio","Listen from 12:4","Arabic + Urdu"},
+                    {"urdu_junagarhi","تلاوت اور آڈیو","12:4 سے سنیں","عربی + اردو"}}){
+                set(activity,"translationId",data[0]);
+                invoke(activity,"open",new Class<?>[]{int.class,int.class},12,4);pump(400);
+                assertTrue(findDescription(view(activity,"root"),data[1]).performClick());pump(300);
+                Field dialog=MainActivity.class.getDeclaredField("recitationControlsDialog");dialog.setAccessible(true);
+                RecitationSheet panel=(RecitationSheet)dialog.get(activity);
+                View sheet=panel.getWindow().getDecorView();
+                assertTouchTarget(sheet,findLabel(sheet,data[2]),"Localized listen");
+                TextView both=findLabel(sheet,data[3]);assertTrue(both.performClick());pump(180);
+                assertTrue(both.isSelected());assertCompleteText(both,"Localized segment");
+                snapshotSheet(activity,panel,data[0]+"-listen.png");panel.dismiss();pump(150);
+            }
+        }
+    }
+
+    private static TextView findLabel(View view,String value){
+        if(view instanceof TextView&&value.contentEquals(((TextView)view).getText()))return (TextView)view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){
+            TextView match=findLabel(((ViewGroup)view).getChildAt(i),value);
+            if(match!=null)return match;
+        }
+        return null;
+    }
+
     @Test public void coldReaderSearchAndReaderRebuildKeepDockClear() throws Exception {
         readyApplication();
         try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class)){
@@ -325,6 +502,8 @@ public final class VoiceDockLayoutTest {
             assertRightCorner(activity);
             int[] root=rect(view(activity,"root")),dock=rect(view(activity,"voiceDock"));
             assertTrue("Search dock clears the viewport edge",dock[3]<=root[3]-12);
+            assertSeparate(view(activity,"voiceDock"),view(activity,"activeScroll"),"Search result text");
+            assertSeparate(view(activity,"voiceDock"),view(activity,"searchField"),"Search field");
             snapshot(activity,"single-mic-search.png");
             invoke(activity,"open",new Class<?>[]{int.class,int.class},2,255);pump(600);
             assertReaderDock(activity,"search to reader");
@@ -570,7 +749,20 @@ public final class VoiceDockLayoutTest {
         snapshot(activity.getWindow().getDecorView(),filename);
     }
     private static void snapshot(View view,String filename)throws Exception{
-        Bitmap image=render(view);
+        save(render(view),filename);
+    }
+    // Android renders a dialog in a separate window. Draw the two measured windows in z-order
+    // with the dialog's own bottom gravity and dim amount, as a device screenshot would.
+    private static void snapshotSheet(MainActivity activity,RecitationSheet dialog,String filename)throws Exception{
+        Bitmap image=render(activity.getWindow().getDecorView());
+        View sheet=dialog.getWindow().getDecorView();
+        assertTrue(sheet.getHeight()<=image.getHeight());assertEquals(image.getWidth(),sheet.getWidth());
+        Canvas canvas=new Canvas(image);
+        canvas.drawARGB(Math.round(255*dialog.getWindow().getAttributes().dimAmount),0,0,0);
+        canvas.translate(0,image.getHeight()-sheet.getHeight());sheet.draw(canvas);
+        save(image,filename);
+    }
+    private static void save(Bitmap image,String filename)throws Exception{
         Path output=Path.of(System.getProperty("aaris.simulator.output"));Files.createDirectories(output);
         try(FileOutputStream stream=new FileOutputStream(output.resolve(filename).toFile())){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,stream));}
     }
