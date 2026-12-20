@@ -437,10 +437,20 @@ def ensure_desktop(state, processes, display, port, geometry):
             say(f'Codespace port {port} is private.')
 
 
+def pack_matches(assets, database, manifest):
+    # SQLite files are ignored by git. A checkout can replace a manifest while leaving an older DB.
+    try:
+        metadata = json.loads((assets / manifest).read_text(encoding='utf-8'))
+        return isinstance(metadata, dict) and metadata.get('sqlite_sha256') == digest(assets / database)
+    except (OSError, ValueError):
+        return False
+
+
 def ensure_content(repo, state, processes, env):
     assets = repo / 'app/src/main/assets'
-    if not all((assets / name).is_file() for name in ('quran.sqlite', 'translations.sqlite')):
-        say('Building missing local Quran/translation assets once.')
+    if not (pack_matches(assets, 'quran.sqlite', 'content-manifest.json')
+            and pack_matches(assets, 'translations.sqlite', 'translations-manifest.json')):
+        say('Building missing or mismatched local Quran/translation assets once.')
         processes.run([sys.executable, 'tools/build_content.py'], cwd=repo, env=env, log=state / 'content.log')
     if not (assets / 'hadith.sqlite').is_file():
         say('Building missing local Hadith assets once.')

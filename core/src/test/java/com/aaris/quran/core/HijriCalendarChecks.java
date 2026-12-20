@@ -128,6 +128,66 @@ final class HijriCalendarChecks {
         }
     }
 
+    private static void checkLateLocalEvening() {
+        ZoneId zone = ZoneId.of("Atlantic/Reykjavik");
+        LocalDate thursday = LocalDate.of(2028, 6, 22);
+        ZonedDateTime evening = thursday.atTime(23, 59).atZone(zone);
+        ZonedDateTime sunset = thursday.plusDays(1).atTime(0, 4).atZone(zone);
+        SkyClock.SunTimes sun = SkyClock.localSolar(evening, 64.15, -21.85, SIX);
+        check(sun.estimated && sunset.equals(sun.setAt), "Thursday sunset falls on Friday's clock");
+        for (ZonedDateTime time : new ZonedDateTime[]{evening, evening.plusMinutes(1), sunset.minusNanos(1),
+                sunset, sunset.plusMinutes(1), sunset.plusHours(12)}) {
+            SkyClock.SunTimes local = SkyClock.localSolar(time, 64.15, -21.85, SIX);
+            HijriCalendar.Today day = new HijriCalendar.Today(time, 0, true, local);
+            HijriCalendar.Today midnight = new HijriCalendar.Today(time, 0, false, local);
+            LocalDate expected = time.isBefore(sunset) ? thursday : thursday.plusDays(1);
+            check(day.civil.equals(time.toLocalDate()) && day.hijri.day == HijriCalendar.from(expected, 0).day
+                    && day.friday == !time.isBefore(sunset) && midnight.friday == day.friday
+                    && midnight.hijri.day == HijriCalendar.from(time.toLocalDate(), 0).day,
+                    "Friday and lunar day across a post-midnight sunset at " + time);
+        }
+        for (int day : new int[]{15, 28}) {
+            ZonedDateTime noon = thursday.withDayOfMonth(day).atTime(12, 0).atZone(zone);
+            SkyClock.SunTimes local = SkyClock.localSolar(noon, 64.15, -21.85, SIX);
+            check(local.estimated && local.setAt.isAfter(noon), "A missing or double clock-date sunset still has a local evening");
+        }
+        check(!SkyClock.localSolar(evening, 89, 22, SIX).estimated, "Genuine polar day still needs a fixed time");
+    }
+
+    private static void checkDifferentLongitudes() {
+        // One phone clock, three places. The Hijri date changes with sunset even without a zone change.
+        LocalDate thursday = LocalDate.of(2026, 12, 17);
+        ZonedDateTime now = thursday.atTime(17, 15).atZone(INDIA);
+        SkyClock.SunTimes east = SkyClock.solar(thursday, INDIA, 26.14, 91.74, SIX);
+        SkyClock.SunTimes west = SkyClock.solar(thursday, INDIA, 19.08, 72.88, SIX);
+        SkyClock.SunTimes islands = SkyClock.solar(thursday, INDIA, 11.62, 92.73, SIX);
+        HijriCalendar.Today guwahati = new HijriCalendar.Today(now, 0, true, east);
+        HijriCalendar.Today mumbai = new HijriCalendar.Today(now, 0, true, west);
+        check(east.estimated && west.estimated && islands.estimated && islands.sunset.isBefore(now.toLocalTime())
+                && west.sunset.isAfter(now.toLocalTime()), "Andaman and Mumbai differ on the same clock");
+        check(guwahati.friday && !mumbai.friday && guwahati.hijri.day == mumbai.hijri.day + 1
+                && guwahati.civil.equals(mumbai.civil), "Only the east has crossed Thursday sunset");
+        for (String id : new String[]{"Pacific/Kiritimati", "Pacific/Pago_Pago", "Asia/Kathmandu",
+                "America/New_York", "Australia/Adelaide"}) {
+            ZoneId zone = ZoneId.of(id);
+            double[] coords = switch (id) {
+                case "Pacific/Kiritimati" -> new double[]{1.87, -157.43};
+                case "Pacific/Pago_Pago" -> new double[]{-14.28, -170.70};
+                case "Asia/Kathmandu" -> new double[]{27.72, 85.32};
+                case "Australia/Adelaide" -> new double[]{-34.93, 138.60};
+                default -> new double[]{40.71, -74.01};
+            };
+            for (LocalDate date : new LocalDate[]{LocalDate.of(2026, 3, 8), LocalDate.of(2026, 11, 1),
+                    LocalDate.of(2026, 12, 31), LocalDate.of(2028, 2, 29)}) {
+                SkyClock.SunTimes sun = SkyClock.localSolar(date.atTime(12, 0).atZone(zone), coords[0], coords[1], SIX);
+                check(sun.estimated && sun.setAt.toLocalDate().equals(date) && sun.sunset.isAfter(LocalTime.NOON)
+                        && !new HijriCalendar.Today(sun.setAt.minusSeconds(1), 0, true, sun).afterSunset
+                        && new HijriCalendar.Today(sun.setAt, 0, true, sun).rolledOver,
+                        "Exact local sunset in " + id + " on " + date);
+            }
+        }
+    }
+
     private static void checkSolarClocks() {
         // USNO /api/rstt/oneday, city-centre coordinates, UTC+05:30. Times are approximate.
         checkSunset("2024-02-29", 28.61, 77.21, "18:21");
@@ -258,6 +318,8 @@ final class HijriCalendarChecks {
         checkRepeatedEvening();
         checkDawnBeforeMidnight();
         checkSolarClocks();
+        checkDifferentLongitudes();
+        checkLateLocalEvening();
         int sacred = 0, white = 0, occasions = 0;
         for (LocalDate d = LocalDate.of(2026, 6, 17); ; d = d.plusDays(1)) {
             HijriCalendar h = HijriCalendar.from(d, 0);

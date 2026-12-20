@@ -1,5 +1,8 @@
 package com.aaris.quran.core;
 
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /** Algorithm-neutral ledger projection. Conservative scheduler v1, deliberately not advertised as FSRS. */
@@ -7,6 +10,14 @@ public final class Recall {
     private Recall() {}
     public static final String VERSION="conservative-2";
     public static final long MINUTE=60_000L, DAY=86_400_000L;
+    /** Display calendar days in the current zone. Scheduled intervals remain elapsed time. */
+    public static String dueLabel(long dueMillis, ZonedDateTime now) {
+        Instant due = Instant.ofEpochMilli(dueMillis);
+        if (!due.isAfter(now.toInstant())) return "Due now";
+        long days = ChronoUnit.DAYS.between(now.toLocalDate(), due.atZone(now.getZone()).toLocalDate());
+        return days <= 0 ? "Later today" : days == 1 ? "Tomorrow" : "In " + days + " days";
+    }
+
     public enum Kind { SEEN, PEEK, DEEP, ENROLL, REVEAL, AGAIN, HARD, GOOD, EASY, PAUSE, RESUME }
     public static final class Event {
         public final String id,target,session,context,schedulerVersion;

@@ -3,6 +3,7 @@
 import importlib.util
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -199,6 +200,27 @@ class PinnedDependencyChecks(unittest.TestCase):
 
 
 class WatcherChecks(unittest.TestCase):
+    def test_preview_rebuilds_a_stale_database_after_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            assets = repo / 'app/src/main/assets'
+            assets.mkdir(parents=True)
+            (assets / 'hadith.sqlite').touch()
+            for database, manifest in [('quran.sqlite', 'content-manifest.json'),
+                                       ('translations.sqlite', 'translations-manifest.json')]:
+                (assets / database).write_bytes(b'current')
+                (assets / manifest).write_text(json.dumps({'sqlite_sha256': preview.digest(assets / database)}))
+            processes = Mock()
+            preview.ensure_content(repo, repo, processes, {})
+            processes.run.assert_not_called()
+            for database in ('quran.sqlite', 'translations.sqlite'):
+                (assets / database).write_bytes(b'old')
+                preview.ensure_content(repo, repo, processes, {})
+                processes.run.assert_called_once_with([sys.executable, 'tools/build_content.py'],
+                                                      cwd=repo, env={}, log=repo / 'content.log')
+                (assets / database).write_bytes(b'current')
+                processes.reset_mock()
+
     def test_long_run_streams_current_heartbeat_and_keeps_complete_log(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
