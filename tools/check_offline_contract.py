@@ -2,7 +2,7 @@
 """Static guard for Aaris's offline-first isolated-word Quran pronunciation contract.
 
 Quran text, Hadith, search, learning and recall remain local. Runtime network access is allowed only
-after a user requests audio. Pronunciation itself must use complete isolated word
+after a user requests isolated word audio. Recitation uses only APK assets. Pronunciation itself must use complete isolated word
 clips; timestamp slicing of a full-Surah recording is forbidden.
 """
 import hashlib
@@ -22,8 +22,8 @@ AUDIO_PLAYER=APP_JAVA/"com/aaris/quran/WordAudioPlayer.java"
 AUDIO_LOCK=ROOT/"source-vault/quran-audio/on-demand-source-lock.json"
 AUDIO_CATALOG=ASSETS/"quran-audio-word-catalog.json"
 RELEASE_BASE="https://github.com/sundamunda299-rok/quran-app-advance/releases/download/"
-AYAH_CATALOG=APP_JAVA/"com/aaris/quran/AyahArchive.java"
-RECITATION_DOWNLOADER=APP_JAVA/"com/aaris/quran/RecitationDownloads.java"
+AYAH_CATALOG=ROOT/"tools/live-preview/AyahArchive.java"
+RECITATION_AUDIO=APP_JAVA/"com/aaris/quran/RecitationAudio.java"
 
 # This helper can only cancel an existing transfer or inspect its retry headers.
 AUDIO_TRANSFER=APP_JAVA/"com/aaris/quran/AudioTransfer.java"
@@ -56,8 +56,10 @@ def fail(message):
 def check_ayah_catalog(count):
     lock=json.loads((ROOT/"source-vault/quran-audio/ayah-source.json").read_text())
     archive=AYAH_CATALOG.read_text()
-    remote=(AYAH_CATALOG.parent/"RemoteAudioConfig.java").read_text()
-    voices={"ar.alafasy","ar.husary","ar.minshawi"}
+    remote=(RECITATION_AUDIO.parent/"RemoteAudioConfig.java").read_text()
+    voices={"ar.alafasy"}
+    if {p.stem for p in (ASSETS/"ayah-audio").glob("*.idx")} != voices:
+        fail("expected only the Alafasy recitation index")
     if (lock.get("schema")!=1 or lock.get("releaseBase")!=RELEASE_BASE
             or set(lock.get("editions",{}))!=voices or RELEASE_BASE not in remote
             or "RemoteAudioConfig.resolve" not in archive
@@ -176,7 +178,7 @@ def main():
             continue
         for prefix in NETWORK_IMPORTS:
             if re.search(r"^\s*import\s+"+re.escape(prefix),text,re.MULTILINE):
-                if path.resolve() not in {AUDIO_DOWNLOADER.resolve(),RECITATION_DOWNLOADER.resolve()}:
+                if path.resolve() != AUDIO_DOWNLOADER.resolve():
                     offenders.append(f"{path.relative_to(ROOT)} imports {prefix}*")
     if offenders:
         fail("; ".join(offenders))
@@ -185,22 +187,17 @@ def main():
            for p in ASSETS.rglob("*")):
         fail("Hadith Hindi data cannot be bundled with the Arabic edition")
 
-    recitation=RECITATION_DOWNLOADER.read_text(encoding="utf-8")
-    if ('cdn.islamic.network' in recitation or 'AyahArchive.url(reciter,a.surah)' not in recitation or
-        'RecitationAddress.globalNumber(a)' not in recitation or
-        'archive.clip(reciter,global)' not in recitation or
-        'clip.sha256.equals(sha)' not in recitation or
-        'connection.setRequestProperty("Range",clip.range(existing))' not in recitation or
-        'setInstanceFollowRedirects(true)' not in recitation or
-        'connection.getURL().getProtocol()' not in recitation or
-        'redirected away from HTTPS' not in recitation or
-        'connection.setRequestProperty("Range","bytes="+existing+"-")' not in recitation or
-        'connection.setRequestProperty("If-Range",state.validator)' not in recitation or
-        'connection.getHeaderField("Content-Range")' not in recitation or
-        'ayahReady(reciter,a,QuranReference.ayahCount(a.surah))' not in recitation or
-        'verifiedAudioFile(audio,digest,expectedLength)' not in recitation or
-        'expected.equals(ContentStore.hash(audio))' not in recitation):
-        fail("optional whole-ayah audio lost its pinned source, resumable HTTPS boundary or local corruption check")
+    recitation=RECITATION_AUDIO.read_text(encoding="utf-8")
+    service=(RECITATION_AUDIO.parent/"RecitationService.java").read_text(encoding="utf-8")
+    packs=re.findall(r'OfflineOpus\.load\(assets, "([a-z]+)", (\d+)\)',recitation)
+    if (sorted(packs)!=[("alafasy","6236"),("urdu","6236")] or
+            "bundled.bind(next);" not in service or "setDataSource(" in service or
+            (RECITATION_AUDIO.parent/"RecitationDownloads.java").exists()):
+        fail("whole-ayah listening must use only the bundled Arabic and Urdu clips")
+    packer=(ROOT/"tools/opus/pack.py").read_text(encoding="utf-8")
+    if not all(token in packer for token in ('AR["editions"]["ar.alafasy"]','VOICE["indexSha256"]',
+            'Unreviewed 37:152','sha(data) == t["sha256"]')):
+        fail("offline packaging lost the checked Alafasy or Urdu source")
 
     if not AUDIO_DOWNLOADER.is_file() or not AUDIO_STORE.is_file() or not AUDIO_PLAYER.is_file() or not AUDIO_LOCK.is_file():
         fail("isolated-word Quran pronunciation wiring is incomplete")

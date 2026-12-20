@@ -316,7 +316,10 @@ def main():
     assert 'release_base!=RELEASE_BASE+"quran-word-audio-muallim-v1-9796e08"' in offline_contract_text, 'Offline contract must bind runtime word-audio packs to the public distribution release through the catalog'
     assert 'if(Build.VERSION.SDK_INT>=21)spinner.setIndeterminateTintList' not in main_activity_text, 'minSdk 26 must not retain obsolete API-21 spinner compatibility branches'
     word_audio_player_text = (ROOT / 'app/src/main/java/com/aaris/quran/WordAudioPlayer.java').read_text(encoding='utf-8')
-    recitation_downloads_text = (ROOT / 'app/src/main/java/com/aaris/quran/RecitationDownloads.java').read_text(encoding='utf-8')
+    app_java = ROOT / 'app/src/main/java/com/aaris/quran'
+    recitation_audio_text = (app_java / 'RecitationAudio.java').read_text(encoding='utf-8')
+    sheet_text = (app_java / 'RecitationSheet.java').read_text(encoding='utf-8')
+    audio_ui_text = (app_java / 'AudioUi.java').read_text(encoding='utf-8')
     listening_mode_text = (ROOT / 'app/src/main/java/com/aaris/quran/ListeningMode.java').read_text(encoding='utf-8')
     recitation_service_text = (ROOT / 'app/src/main/java/com/aaris/quran/RecitationService.java').read_text(encoding='utf-8')
     ambient_service_text = (ROOT / 'app/src/main/java/com/aaris/quran/AmbientRecallService.java').read_text(encoding='utf-8')
@@ -335,26 +338,16 @@ def main():
     audio_install_end = quran_audio_store_text.index('\n    private static SurahIndex parseIndex', audio_install_start)
     audio_install = quran_audio_store_text[audio_install_start:audio_install_end]
     assert 'SurahIndex index=parseIndex(target,meta,false);' in audio_install and 'try{writeMarker(marker,markerValue(target,meta));}catch(IOException ignored){}' in audio_install, 'Installing a verified word-audio pack must not roll back solely because its optimization marker cannot be written'
-    assert 'legacyRoot=new File(c.getFilesDir(),"recitations-v1")' in recitation_downloads_text and 'void cleanupLegacyCache()' in recitation_downloads_text, 'Wrong-coordinate legacy recitation bytes must have an explicit cleanup path'
-    assert 'connection.setInstanceFollowRedirects(true)' in recitation_downloads_text and 'connection.setInstanceFollowRedirects(false)' not in recitation_downloads_text, 'Whole-ayah recitation downloads must tolerate normal HTTPS CDN redirects'
-    assert 'connection.getURL().getProtocol()' in recitation_downloads_text and 'redirected away from HTTPS' in recitation_downloads_text, 'Recitation redirect handling must reject transport downgrade'
-    assert 'connection.setRequestProperty("Range",clip.range(existing))' in recitation_downloads_text and 'connection.setRequestProperty("If-Range",state.validator)' in recitation_downloads_text, 'Interrupted whole-ayah downloads must resume only against the validator-bound remote representation'
-    assert 'connection.getHeaderField("Content-Range")' in recitation_downloads_text and 'AudioHttpRange.Range range=response==206?AudioHttpRange.parse(connection.getHeaderField("Content-Range"),start,objectBytes,declared)' in recitation_downloads_text and 'long responseLength=range==null?declared:range.length;' in recitation_downloads_text, 'Resumed whole-ayah bytes must validate the returned range and enforce its interval length before appending'
-    assert 'range.end>=clip.offset+clip.length' in recitation_downloads_text and 'clip.sha256.equals(sha)' in recitation_downloads_text, 'Only the catalogued MP3 bytes can become a saved ayah'
-    assert 'ResumeState readResumeState' in recitation_downloads_text and 'writeResumeState(resume,stableValidator,total)' in recitation_downloads_text, 'Whole-ayah resume metadata must survive cancellation so the current ayah can continue instead of restarting'
-    assert 'Incomplete audio; retry will resume' in recitation_downloads_text and 'finally{' in recitation_downloads_text, 'Interrupted whole-ayah transfers must preserve valid partial bytes for retry'
-    assert 'clearPartial(temporary,resume)' in recitation_downloads_text, 'Invalid or unbound whole-ayah partials must be discarded before reuse'
-    assert 'directory.getUsableSpace()' in recitation_downloads_text and 'STORAGE_HEADROOM_BYTES' in recitation_downloads_text, 'Whole-ayah downloads must fail cleanly before exhausting known available storage'
-    assert 'recitationDownloadWorker.execute(recitationDownloads::cleanupLegacyCache);' in quran_app_text, 'Legacy recitation cleanup must run away from the Android UI thread'
+    assert 'OfflineOpus.load(assets, "alafasy", 6236)' in recitation_audio_text and 'OfflineOpus.load(assets, "urdu", 6236)' in recitation_audio_text
+    assert 'RecitationDownloads' not in recitation_service_text and 'java.net.' not in recitation_service_text
     assert 'private boolean ensureWindowEnvironment()' in ambient_service_text and 'if(display==null)return false;' in ambient_service_text and 'createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null)' in ambient_service_text, 'Ambient recall must wait for a display-associated window context instead of using a non-visual Service context on API 30+'
     assert 'if(!ensureWindowEnvironment()){handler.removeCallbacks(tick);handler.postDelayed(this::prepareCard,1000L);return;}' in ambient_service_text, 'A transiently unavailable display must retry the pending recall card without crashing or consuming the recall interval'
     assert 'layout.setPadding(left,top,right,bottom);overlay.setPadding(left,top,right,bottom);' in main_activity_text, 'Interactive UI must consume system/IME insets without insetting the full-screen themed backdrop'
     assert 'if(observer!=null)observer.onTouchEvent(event);' in main_activity_text and 'return super.dispatchTouchEvent(event);' in main_activity_text, 'Reader swipe observation must continue to dispatch events to ayah children'
     assert 'readerControls(linkedFatiha);' in main_activity_text and 'body.addView(controls,new LinearLayout.LayoutParams(-1,-2));' in main_activity_text, 'Reader utilities must stay above the verse scroll view, outside page-swipe observation'
-    assert 'if(!quietReader){TextView interaction=text(this,"Tap a word for meaning · Tap a card or ⋯ for ayah tools · Swipe sideways to turn pages"' in main_activity_text, 'Reader affordance hint must explain word taps, ayah tools and sideways paging without appearing in focus reading'
-    assert 'String listenTitle=activeAyah?(pausedAyah?"Resume":"Pause"):"Listen";' in main_activity_text and 'String listenIcon=activeAyah&&!pausedAyah?"pause":"play";' in main_activity_text and 'ayahShortcut(listenIcon,listenTitle,' in main_activity_text and 'ayahShortcut(saved?"bookmark-filled":"bookmark",saved?"Saved":"Save",' in main_activity_text and 'ayahShortcut("share","Share",' in main_activity_text and 'primary("Listen from "+a.surah+":"+a.number' in main_activity_text, 'Ayah tools must keep listening language, playback state and the three most common actions consistent and immediately scannable'
-    assert 'private void refreshAyahActionPlaybackUi()' in main_activity_text and 'ayahActionDialog=dialog;ayahActionListen=listen;ayahActionListenId=a.id;' in main_activity_text and 'refreshAyahActionPlaybackUi();' in main_activity_text and 'if(ayahActionDialog==dialog){ayahActionDialog=null;ayahActionListen=null;ayahActionListenId=null;}' in main_activity_text, 'Open Ayah tools must stay synchronized with external play, pause and resume state without leaking stale sheet views'
-    assert 'addGroupRow(study,settingsRow("book","Translations & compare"' in main_activity_text and 'settingsRow("speaker","Reciter & audio"' in main_activity_text and 'actionRow("copy","Copy ayah"' in main_activity_text and 'actionRow("speaker","Listen to translation · Device voice"' in main_activity_text, 'Ayah tools must distinguish navigable destinations from immediate actions instead of showing misleading chevrons everywhere'
+    assert 'ayahShortcut("headphones",audioUi.label(' in main_activity_text and '()->audioControls(a)' in main_activity_text
+    assert 'audioUi.new AyahPill(' in main_activity_text and '()->playAyah(a)' in main_activity_text
+    assert 'addGroupRow(study,settingsRow("book","Translations & compare"' in main_activity_text and 'actionRow("copy","Copy ayah"' in main_activity_text and 'actionRow("speaker","Listen to translation · Device voice"' in main_activity_text, 'Ayah tools must distinguish navigable destinations from immediate actions instead of showing misleading chevrons everywhere'
     assert 'settingsRow("repeat","Practice next-ayah transition"' in main_activity_text and 'settingsRow("book","Continue from this ayah"' in main_activity_text and 'settingsRow("next","Continue from this ayah"' not in main_activity_text, 'Ayah tool rows must avoid duplicate leading and trailing navigation chevrons'
     assert 'evidenceSelected?"Evidence · Selected":"Add to evidence"' in main_activity_text and 'selectedEvidence.remove(a.id);selectionTrace.remove(a.id);toast("Removed from evidence")' in main_activity_text, 'Reader evidence selection must show current state and support removing an accidental selection in place'
     assert 'HorizontalScrollView quickActions' not in main_activity_text and 'controls.addView(tools,new LinearLayout.LayoutParams(-1,-2));' in main_activity_text, 'Core reader utilities must stay visible without a horizontally hidden control strip'
@@ -363,29 +356,28 @@ def main():
     assert 'titles.addView(label("QURAN · OFFLINE"))' in main_activity_text and 's.name+" · Ayahs "+readerStart+"–"+Math.min(s.count,readerStart+7)' in main_activity_text, 'The fixed reader header must keep Surah and visible ayah range discoverable while scrolling'
     assert 'iconButton("focus","Focus reading",()->{quietReader=true;show();})' in main_activity_text and 'case "focus":' in glass_text, 'Focus reading must use a dedicated focus glyph instead of a theme-like moon icon'
     assert 'iconButton("text","Reading style",this::appearanceStudio)' in main_activity_text, 'Reader style controls must stay directly reachable through a compact icon instead of routing through general settings'
-    assert 'readerListenButton=(FrameLayout)primaryIconButton("play","Listen from ayah "+readerStart' in main_activity_text and 'addReaderTool(tools,readerListenButton,true,inlineEdition);' in main_activity_text and 'if(target!=null)toggleReaderPlayback(target);' in main_activity_text, 'Reader quick actions must expose icon-only primary playback with an accessible name'
-    assert 'private Ayah readerListenTarget()' in main_activity_text and 'app.recitationAyah>=readerStart&&app.recitationAyah<=last' in main_activity_text and 'return content.ayah("Q:"+readerSurah+":"+readerStart);' in main_activity_text, 'Reader primary playback must follow the active ayah when it is on the visible page instead of unexpectedly restarting the page first ayah'
-    assert 'button.setContentDescription(description);' in main_activity_text and 'button.setTooltipText(description);' in main_activity_text and 'icon.setType(currentPage&&!paused?"pause":"play")' in main_activity_text and 'refreshReaderListenUi();' in main_activity_text, 'Reader play and pause symbols and accessible actions must stay synchronized'
+    assert 'iconButton("headphones",audioUi.title(),()->audioControls(visibleReaderAyah()))' in main_activity_text
+    assert 'readerListenButton' not in main_activity_text and 'readerPlayButtons' not in main_activity_text
+    assert 'audioUi.bindToggle(recitationBannerToggle,state)' in main_activity_text and 'button.setTooltipText(action)' in audio_ui_text
     assert 'wordAudioReaderButton=(FrameLayout)iconButton("download",wordAudioReaderLabel(readerSurah),()->audioSurahPrompt(readerSurah))' in main_activity_text and 'private void updateWordAudioReaderButton(FrameLayout target,String label)' in main_activity_text and 'icon.setType(installed?"check":"download")' in main_activity_text and 'value>=0?"Word audio download · "+value+"%":"Downloading word audio"' in main_activity_text, 'Word-audio state must stay compact, visible and semantic without widening the reader toolbar'
-    assert 'operationBanner.setVisibility((active>0||reciterVisible||wordVisible)&&!quietReader?View.VISIBLE:View.GONE);' in main_activity_text and 'if(operationDownloadProgress!=null&&(quietReader||reciterVisible&&wordVisible))operationDownloadProgress.setVisibility(View.GONE);' in main_activity_text, 'Focus reading must suppress background-task chrome and progress bars while preserving the running work'
+    assert 'operationBanner.setVisibility((active>0||wordVisible)&&!quietReader?View.VISIBLE:View.GONE);' in main_activity_text
     assert 'new LinearLayout.LayoutParams(0,dp(this,48),1)' in main_activity_text and 'size.setMarginStart(dp(this,8))' in main_activity_text and 'addReaderTool(tools,wordAudioReaderButton,false,inlineEdition);' in main_activity_text, 'Reader utilities must share an aligned 48dp minimum touch row with RTL-aware spacing'
     assert 'TextView counter=text(this,"Ayahs "+readerStart+"–"+Math.min(s.count,readerStart+7)+" of "+s.count' in main_activity_text, 'Reader paging must describe the visible ayah range without adding text Next/Previous buttons'
     assert 'LinearLayout panel=card(page,Surface.Kind.MUSHAF);panel.setBackground(Glass.touch(this,Surface.Kind.MUSHAF,highContrast));Glass.cardMotion(panel);' in main_activity_text and 'panel.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);ayahActions(a);});panel.setTooltipText("Ayah actions");' in main_activity_text and 'ObjectAnimator.ofFloat(view,View.SCALE_X,.993f)' in glass_text, 'Ayah cards should expose ripple, tactile tap-to-actions and restrained large-surface press motion'
     assert 'recitationBanner=recitationMiniPlayer()' in main_activity_text and 'recitationBanner=button("",()->audioControls' not in main_activity_text, 'Active recitation must use one compact transport surface instead of the legacy text-only banner'
-    assert 'primaryIconButton("pause","Pause recitation"' in main_activity_text and 'iconButton("close","Exit focus reading"' in main_activity_text, 'Playback and focus-reading controls must remain visually discoverable with icon-first affordances'
+    assert 'AudioUi.icon(this,"pause","",true,' in main_activity_text and 'iconButton("close","Exit focus reading"' in main_activity_text, 'Playback and focus-reading controls must remain visually discoverable with icon-first affordances'
     assert 'if(!wasVisible){recitationBanner.setVisibility(View.VISIBLE);Glass.reveal(recitationBanner);}' in main_activity_text, 'The recitation mini-player should reveal smoothly when playback becomes active'
-    assert 'Glass.dismiss(recitationBanner' in main_activity_text and 'static void dismiss(View view,Runnable finished)' in glass_text, 'The recitation mini-player must dismiss with motion instead of disappearing abruptly'
+    assert 'Glass.dismiss(closing' in main_activity_text and 'static void dismiss(View view,Runnable finished)' in glass_text, 'The recitation mini-player must dismiss with motion instead of disappearing abruptly'
     assert 'setAlpha(.72f);setScaleX(.86f);setScaleY(.86f);' in glass_text and 'setDuration(120L)' in glass_text, 'Play/pause glyph changes should use one restrained reduced-motion-aware icon transition'
-    assert 'private void setReaderOfflineBadge(FrameLayout button,boolean offline)' in main_activity_text and 'tick.setTag("reader-offline-badge")' in main_activity_text and 'case "check":' in glass_text, 'Downloaded recitation state should use one tiny semantic check badge without widening the ayah toolbar'
     assert 'app.recitationBuffering=buffering' in recitation_service_text and 'app.recitationBuffering?Glass.PlaybackState.LOADING:Glass.PlaybackState.PLAYING' in main_activity_text, 'Display must follow the service buffering state'
-    assert 'recitationBannerEyebrow.setText(state.label.toUpperCase(Locale.ROOT)+" · "+address)' in main_activity_text and 'recitationBannerLabel.setText(surahName)' in main_activity_text, 'Mini-player must keep a stable Surah title alongside the current ayah and playback state'
-    assert 'Glass.playbackOutline(recitationBanner,state,false,true)' in main_activity_text and 'state!=PlaybackState.PAUSED&&motionEnabled()' in glass_text and 'owner.getWindowVisibility()==View.VISIBLE&&owner.isShown()' in glass_text, 'Playback motion must follow the active visible state and reduced-motion settings'
+    assert 'recitationBannerEyebrow.setText(status+" · "+address)' in main_activity_text and 'recitationBannerLabel.setText(name+' in main_activity_text
+    assert 'Glass.playbackOutline((View)verse.getParent(),state,false,false)' in main_activity_text and 'state!=PlaybackState.PAUSED&&motionEnabled()' in glass_text
     assert 'icon.setType(saved?"bookmark-filled":"bookmark")' in main_activity_text and 'case "bookmark-filled":' in glass_text, 'Saved ayahs need an unmistakable filled bookmark state without adding text clutter'
     assert 'f.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);action.run();});' in main_activity_text, 'Icon controls should provide subtle system-respecting tactile confirmation'
     assert 'chip.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click.run();});' in main_activity_text, 'Compact action chips should provide subtle system-respecting tactile confirmation'
     voice_dock_text = (ROOT / 'app/src/main/java/com/aaris/quran/VoiceDock.java').read_text(encoding='utf-8')
     assert 'voiceDock=new VoiceDock(this,this::voiceSearch,this::voiceOptions)' in main_activity_text and 'new Glass.Icon(context,"mic")' in voice_dock_text, 'Voice search must expose the accessible embedded microphone symbol'
-    assert 'voiceLayer.setLayoutDirection(View.LAYOUT_DIRECTION_LTR)' in main_activity_text and 'Gravity.END|Gravity.BOTTOM' in main_activity_text, 'The microphone must stay in the requested right corner without changing the reader text direction'
+    assert 'attachInlineVoice(tools);' in main_activity_text and 'toolbar.addView(dock,lp)' in main_activity_text, 'Reader microphone must not float over text'
     assert 'Stop microphone' in voice_dock_text and 'button.setContentDescription' in voice_dock_text and 'button.setOnLongClickListener' in voice_dock_text, 'The dock must expose Stop and discoverable voice/language options'
     assert 'b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click.run();});' in main_activity_text and 'v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);boolean saved=learning.toggleBookmark' in main_activity_text, 'Text CTAs and bookmark actions should keep restrained tactile confirmation'
     assert 'box.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click.run();});' in main_activity_text, 'Dashboard quick actions should use the same restrained tactile confirmation as the rest of the app'
@@ -398,11 +390,9 @@ def main():
     assert 'v.setBackground(Glass.touch(this,tab==index?Surface.Kind.PRIMARY:Surface.Kind.NAV,highContrast));' in main_activity_text and 'v.setContentDescription(title+(tab==index?", selected":""))' in main_activity_text, 'Bottom navigation must retain ripple feedback, a clear primary selected surface and explicit selected accessibility state'
     assert 'row.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);open(s.id,1);});' in main_activity_text, 'Opening a Surah from the library should use the same restrained tactile confirmation as other navigable rows'
     assert 'Glass.Icon filterIcon=new Glass.Icon(this,"search")' in main_activity_text and 'iconButton("close","Clear Surah search",()->filter.setText(""))' in main_activity_text and 'No Surah matches this name or number.' in main_activity_text, 'Quran library filtering must look searchable, offer an immediate clear affordance and explain an empty result instead of showing a blank screen'
-    assert 'recitationBannerPrevious.setContentDescription(previousDescription);recitationBannerPrevious.setTooltipText(previousDescription);' in main_activity_text and 'recitationBannerNext.setContentDescription(nextDescription);recitationBannerNext.setTooltipText(nextDescription);' in main_activity_text, 'Mini-player boundary labels must stay synchronized for TalkBack and long-press tooltips'
-    assert 'recitationBannerPrevious=iconButton("skip-previous","Previous ayah"' in main_activity_text and 'recitationBannerNext=iconButton("skip-next","Next ayah"' in main_activity_text and 'case "skip-previous":' in glass_text and 'case "skip-next":' in glass_text, 'Media transport must use skip glyphs that are visually distinct from Quran page-navigation chevrons'
-    assert 'pad(info,10,4);info.setMinimumHeight(dp(this,48));info.setGravity(Gravity.CENTER_VERTICAL);' in main_activity_text and 'info.setBackground(Glass.touch(this,Surface.Kind.BUTTON,highContrast));' in main_activity_text, 'Mini-player center details must keep a full touch target and visible ripple affordance'
-    assert 'infoSize.setMarginStart(dp(this,4));infoSize.setMarginEnd(dp(this,4));bar.addView(info,infoSize);' in main_activity_text, 'Mini-player center details need breathing room between transport controls'
-    assert 'recitationBannerInfo.setContentDescription(infoDescription);recitationBannerInfo.setTooltipText(infoDescription);' in main_activity_text, 'Mini-player visible tooltip and accessibility description must stay synchronized with playback state'
+    assert 'AudioUi.describe(recitationBannerPrevious,' in main_activity_text and 'AudioUi.describe(recitationBannerNext,' in main_activity_text
+    assert 'info.setMinimumHeight(dp(this,48));' in main_activity_text and 'AudioUi.describe(recitationBannerInfo,' in main_activity_text
+    assert 'AudioUi.icon(this,"close",audioUi.stop(),false,()->transport(RecitationService.STOP))' in main_activity_text
     assert 'button("Review due word",()->review(w.id))' in main_activity_text and 'Selected word · Review meaning' not in main_activity_text, 'Reader recall CTA should describe the actual due-word action instead of implying an active selection'
     assert 'Tap the bookmark icon on any ayah to save it here.' in main_activity_text and 'settingsRow("bookmark",content.surah(a.surah).name+" · Ayah "+a.number' in main_activity_text, 'Bookmarks should teach the direct reader affordance and render saved items as navigable rows'
     assert 'iconButton("back","Back",this::onBackPressed)' in main_activity_text and '"Back to reading"' not in main_activity_text, 'Unified search Back must retain its accurate label and share the hardware Back route'
@@ -410,7 +400,7 @@ def main():
     assert 'styleSearchScope(chip,scopes[i],searchScope==i)' in main_activity_text and 'styleSearchScope(scopeChips[j],scopes[j],searchScope==j)' in main_activity_text, 'Initial and changed search scopes must use the same accessible selection styling'
     search_scope_style = main_activity_text.split('    private void styleSearchScope(', 1)[1].split('\n    }', 1)[0]
     assert 'chip.setSelected(selected);chip.setContentDescription(name+(selected?", selected":""))' in search_scope_style and 'int fill=selected?Appearance.readable(appearance.accent,appearance.background):appearance.buttonSurface()' in search_scope_style and 'chip.setBackground(Glass.roundedTouch(this,fill,' in search_scope_style, 'Search scopes must expose semantic selected state, a spoken selected label and a distinct selected surface'
-    assert 'choice.setSelected(current);choice.setContentDescription(optionName+(current?", selected":""))' in main_activity_text and 'repeat.setSelected(current);repeat.setContentDescription("Repeat "+n+(current?", selected":""))' in main_activity_text, 'Reciter and repeat choices must expose semantic selected state for accessibility'
+    assert 'segment.setSelected(on);' in sheet_text and '.setCheckable(true).setChecked(n==current)' in sheet_text
     assert 'b.setSelected(current);b.setContentDescription(name+(current?", selected":""))' in main_activity_text, 'Word-meaning language choices must expose semantic selected state for accessibility'
     assert 'settingsRow("download","Export backup",this::backup)' in main_activity_text and 'settingsRow("cards","Restore backup",this::restorePicker)' in main_activity_text, 'Backup settings must describe the actual export and restore actions without ambiguous duplicate wording'
     assert 'private LinearLayout sheet(String title){return sheet(title,null);}' in main_activity_text and 'private LinearLayout sheet(String title,Runnable back)' in main_activity_text and 'if(back!=null){' in main_activity_text and 'iconButton("back","Back",back)' in main_activity_text, 'Nested bottom sheets need one native icon-only back affordance while root sheets keep the existing close-only header'
@@ -425,11 +415,10 @@ def main():
     assert 'setLayoutDirection(View.LAYOUT_DIRECTION_RTL);' in quran_text_source and 'setGravity(Gravity.START);setIncludeFontPadding(true);' in quran_text_source, 'Quran text must keep intrinsic RTL layout while aligning to semantic START'
     assert 'performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);tapped.onClick(this);performClick();' in quran_text_source, 'Tapping a Quran word should give one subtle system-respecting confirmation before opening meaning'
     assert 'overlay.addView(ribbon,params);Glass.reveal(ribbon);' in main_activity_text, 'Word meaning peek should enter with the shared reduced-motion-aware reveal instead of appearing abruptly'
-    assert 'int glyphSize=primary?25:23;' in main_activity_text and 'primaryIconButton("play","Listen to ayah "+a.number' in main_activity_text and 'String action=current?(paused?"Resume":"Pause"):"Listen to";' in main_activity_text and 'new LinearLayout.LayoutParams(dp(this,52),dp(this,52));playSize.setMarginEnd' in main_activity_text, 'Per-ayah playback should use one stable icon-first primary control, consistent listening language and a full touch target instead of width-changing text'
-    assert 'for(Map.Entry<String,FrameLayout> entry:readerPlayButtons.entrySet())' in main_activity_text and 'icon.setType(current&&!paused?"pause":"play");' in main_activity_text and 'icon.invalidate();' in main_activity_text, 'Reader playback state must update the original icon control without adding a second playback surface'
-    assert 'List<FrameLayout> recitationPlayButtons=new ArrayList<>()' in main_activity_text and 'List<FrameLayout> playButtons' in main_activity_text and 'FrameLayout play=playButtons.get(i);' in main_activity_text and 'setReaderOfflineBadge(play,true);' in main_activity_text and '!(play instanceof LinearLayout)' not in main_activity_text and 'refreshReaderPlaybackUi();' in main_activity_text, 'Async offline-recitation discovery must stay type-safe after icon-first controls and update the compact saved-offline badge'
-    assert 'if(activeDialog==dialog){activeDialog=null;if(tab==1&&reading&&!isFinishing()&&!isDestroyed())show();}' in main_activity_text, 'Closing recitation controls from the reader must refresh reciter, download and playback affordances'
-    assert 'int[] repeatOptions={1,3,5};' in main_activity_text and 'repeatSize.setMarginStart(dp(this,6))' in main_activity_text, 'Repeat choices must share narrow-screen width instead of crowding each other'
+    assert 'readerPills.put(a.id,reference);' in main_activity_text and 'entry.getValue().bind(state);' in main_activity_text
+    assert 'if(state==PlaybackState.IDLE)play.run();else details.run();' in audio_ui_text
+    assert 'wave.moving=value==PlaybackState.PLAYING;' in audio_ui_text and 'ValueAnimator.areAnimatorsEnabled()' in audio_ui_text
+    assert 'new int[]{75,100,125}' in sheet_text and 'new int[]{1,3,5,ListeningMode.FOREVER}' in sheet_text
     assert 'dialog.show();Glass.revealSheet(outer);' in main_activity_text and 'static <T extends View> T revealSheet(T view)' in glass_text and 'setTranslationY(dp(view.getContext(),14))' in glass_text and 'setDuration(180L)' in glass_text, 'Bottom sheets should use a restrained bottom-origin reduced-motion-aware entrance motion'
     assert 'translated.setLayoutDirection(translationRtl?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);translated.setGravity(Gravity.START)' in main_activity_text, 'Translation alignment must follow the translation language instead of the phone locale'
     assert 'private boolean step(int delta)' in recitation_service_text and 'if(surah<114){surah++;ayah=1;return true;}' in recitation_service_text and 'if(surah>1){surah--;ayah=app.content.surah(surah).count;return true;}' in recitation_service_text, 'Manual recitation transport must cross Surah boundaries in both directions'
@@ -484,7 +473,7 @@ def main():
     assert 'boolean sameHadithQuery=nextQuery.equals(hadithQuery);' in main_activity_text and 'if(!sameHadithQuery)selectedHadith.clear();' in main_activity_text, 'Same-query Hadith refreshes must preserve user selection while genuinely new queries clear stale IDs'
     assert 'selectedHadith.size()>=ResearchExport.MAX_RECORDS' in main_activity_text and 'Select up to "+ResearchExport.MAX_RECORDS+" Hadith records per PDF' in main_activity_text, 'Hadith selection UI must enforce the same export cap before the user reaches PDF generation'
     assert 'hadithBrowseWorker=worker("hadith-browse")' in quran_app_text, 'Missing dedicated Hadith browse worker'
-    assert 'recitationStatusWorker=worker("recitation-status")' in quran_app_text, 'Recitation download status scans need a dedicated background worker'
+    assert 'recitationAudio=new RecitationAudio(getAssets());' in quran_app_text
     def java_method(name, return_type='void', marker=None):
         marker = marker or f'    private {return_type} {name}('
         start = main_activity_text.index(marker)
@@ -507,8 +496,7 @@ def main():
     assert 'QuranApp.ResearchPdfResult result=app.takeResearchPdfResult();' in research_pdf_delivery and 'Intent.ACTION_SEND' in research_pdf_delivery, 'The resumed Activity must atomically claim and share one pending PDF result'
     assert 'ResearchFiles.discard(getApplicationContext(),result.uri)' in research_pdf_delivery, 'If no receiving app exists, the claimed PDF cache file must be discarded'
     today_method = java_method('today')
-    assert 'final Ayah resumeTarget=resume;' in today_method and 'audioControls(resumeTarget)' in today_method, 'Today recitation controls must target the exact ayah shown in Where You Left Off'
-    assert 'audioControls(content.ayah("Q:"+readerSurah+":"+readerStart))' not in today_method, 'Today recitation controls must not regress to the canonical 8-ayah page start'
+    assert 'audioControls(' not in today_method and 'Reciter & downloads' not in today_method, 'Today should resume reading directly'
     for method in ('hadithCollection', 'hadithBook'):
         assert 'hadithBrowseWorker.submit' in java_method(method), f'{method} must load Hadith data off the UI thread'
     assert 'hadithRecord(id,bookId,chapterId,back,"",false);' in java_method('hadithRecord') and 'new HadithRecordReader(store,bookId,chapterId,back).load(id,highlightQuery,highlightContiguous);' in main_activity_text, 'Hadith details must open through the scoped reader with highlight evidence owned by that request'
@@ -545,54 +533,27 @@ def main():
     assert 'more.setEnabled(true);more.setText("Show 50 more matches");' in quran_search_page and 'Retry below.' in quran_search_page, 'Quran pagination failures must restore the same retry control'
     assert 'catch(CancellationException ignored){ui.post' in quran_search_page and 'searchGeneration.get()==generation&&more!=null&&more.isAttachedToWindow()' in quran_search_page, 'Cancelled Quran pagination must restore retry only while the same search is still active'
     assert 'list.removeView(more)' not in quran_search_batch and 'loadQuranResults(list,response,end,status,generation,more)' in quran_search_batch, 'Quran load-more taps must not destroy their only retry affordance before success'
-    recitation_status = java_method('fillRecitationSurahDownloads')
-    recitation_rows = java_method('appendRecitationSurahDownloads')
     recitation_controls = java_method('audioControls')
-    reader_recitation_verify = java_method('verifyReaderRecitationState')
-    current_recitation_verify = java_method('verifyCurrentRecitationState')
-    reader_method = java_method('reader')
-    assert 'int markedCompleteState(String reciter,int surah,int ayahs)' in recitation_downloads_text, 'Render hot paths need a non-blocking recitation completion tri-state'
-    assert 'verifiedCompletions.contains(key)' in recitation_downloads_text and 'missingCompletions.contains(key)||invalidCompletions.contains(key)?0:-1' in recitation_downloads_text, 'Recitation tri-state must expose complete only after strong whole-Surah verification and remain filesystem-free on render hot paths'
-    assert 'markedComplete(' not in reader_method, 'Quran reader rendering must not parse recitation completion markers on the Android UI thread'
-    assert 'markedCompleteState(' in reader_method and 'verifyReaderRecitationState(' in reader_method, 'Quran reader must render from cached recitation state and verify unknown state asynchronously'
-    assert 'recitationStatusWorker.execute' in reader_recitation_verify and 'downloads.ready(' in reader_recitation_verify, 'Reader recitation verification must strongly verify the visible Surah on the dedicated background status worker'
-    assert 'pageId.equals(renderedPage)' in reader_recitation_verify and 'play.isAttachedToWindow()' in reader_recitation_verify, 'Async reader recitation status must reject stale or detached UI'
-    assert 'markedComplete(' not in recitation_controls, 'Opening or tapping recitation controls must not parse completion markers on the Android UI thread'
-    assert 'markedCompleteState(' in recitation_controls and 'verifyCurrentRecitationState(' in recitation_controls, 'Recitation controls must use cached state with asynchronous verification for unknown status'
-    assert 'String savedReciter=preferences.getString("reciter",RecitationDownloads.IDS[0]);' in recitation_controls and 'String voice=RecitationDownloads.valid(savedReciter);' in recitation_controls, 'Recitation controls must normalize stale saved reciter ids before rendering or verification'
-    assert 'if(!voice.equals(savedReciter))preferences.edit().putString("reciter",voice).apply();' in recitation_controls, 'Recovered reciter selection must be persisted so async status checks use the same canonical id'
-    assert 'recitationStatusWorker.execute' in current_recitation_verify and 'downloads.ready(' in current_recitation_verify, 'Current-Surah recitation status verification must strongly verify every saved ayah off the Android UI thread'
-    assert 'dialog.isShowing()' in current_recitation_verify and 'status.isAttachedToWindow()' in current_recitation_verify, 'Recitation sheet status results must be lifecycle-safe'
-    assert 'private volatile int recitationListGeneration;' in main_activity_text, 'Recitation status generation must be visible across UI and background threads'
-    assert 'recitationListGeneration++' in recitation_controls and 'setOnDismissListener' in recitation_controls, 'Closing recitation controls must invalidate any stale background status scan'
-    assert 'recitationStatusWorker.execute' in recitation_status, 'Recitation Surah status discovery must run off the Android UI thread'
-    assert 'markedComplete(' in recitation_status and 'ready(' not in recitation_status, 'Bulk 114-Surah inventory discovery must stay marker-based and avoid hashing the whole recitation library'
-    assert 'markedComplete(' not in recitation_rows, 'Rendering the 114-Surah download list must not perform filesystem status reads on the UI thread'
-    assert '!list.isAttachedToWindow()' in recitation_rows, 'Detached recitation sheets must stop incremental row rendering'
+    assert 'new RecitationSheet(' in recitation_controls and 'dialog.show();refreshRecitation();' in recitation_controls
+    assert 'player.setVisibility(active?View.VISIBLE:View.GONE)' in sheet_text
+    assert 'listen.setVisibility(active&&(followCurrent||matches())?View.GONE:View.VISIBLE)' in sheet_text, 'Never duplicate the current playback action'
+    assert 'if(expanded)recitationBanner.setVisibility(View.INVISIBLE)' in main_activity_text
+    assert 'recitationDownloads' not in main_activity_text and 'recitationDownloads' not in quran_app_text
+    assert 'getString("reciter"' not in main_activity_text + recitation_service_text
+    assert 'drag==app.timeline' in sheet_text, 'A seek cannot spill into a different ayah'
+    assert 'continuous.setOnCheckedChangeListener' in sheet_text
     play_start = main_activity_text.index('    private void playAyah(Ayah a){')
     play_end = main_activity_text.index('\n    private void audioControls', play_start)
     play_flow = main_activity_text[play_start:play_end]
-    assert 'commandRecitation(RecitationService.PLAY,a.surah,a.number)' in play_flow, 'Ayah Play must use the selected reciter'
+    assert 'commandRecitation(RecitationService.PLAY,a.surah,a.number)' in play_flow, 'Ayah Play must use the bundled recording'
     assert all(token not in play_flow for token in ('app.wordAudio','app.audio','audioStatusWorker','content.words(','ayahReady(')), 'Play must not depend on pronunciation packs or run cache verification on the UI thread'
     assert 'playSequence' not in word_audio_player_text and 'playGroup(Collections.singletonList(word))' in word_audio_player_text, 'A word tap must own only one pronunciation'
     assert 'app.audio.playGroup(selection.words)' in java_method('linkedWordDetails'), 'Only a requested group should queue linked pronunciations'
-    assert 'app.recitationWorker.submit' in recitation_service_text and 'app.recitationDownloads.obtain(voice,record)' in recitation_service_text, 'Recitation checks and downloads run on the service worker'
-    assert 'ayahReady(reciter,a,QuranReference.ayahCount(a.surah))' in recitation_downloads_text, 'Verify the selected reciter before reusing a saved MP3'
-    assert 'private static boolean verifiedAudioFile(File audio,File digest,long expectedLength)' in recitation_downloads_text, 'Whole-ayah cache reuse needs one strong digest verifier for completed and paused recitations'
-    assert 'expected.matches("[a-f0-9]{64}")&&expected.equals(ContentStore.hash(audio))' in recitation_downloads_text, 'Saved recitation reuse must verify the actual MP3 bytes, not only file length'
-    ayah_ready_start = recitation_downloads_text.index('    boolean ayahReady(')
-    ayah_ready_end = recitation_downloads_text.index('\n    /** Strong whole-Surah verification.', ayah_ready_start)
-    ayah_ready = recitation_downloads_text[ayah_ready_start:ayah_ready_end]
-    assert 'verifiedAudioFile(audio,digest,expectedLength)' in ayah_ready, 'Completed Surah playback selection must reject same-length corrupted ayah audio'
-    strong_ready_start = recitation_downloads_text.index('    boolean ready(')
-    strong_ready_end = recitation_downloads_text.index('\n    private static final class ResumeState', strong_ready_start)
-    strong_ready = recitation_downloads_text[strong_ready_start:strong_ready_end]
-    assert 'verifiedAudioFile(audio,digest,lengths[i])' in strong_ready, 'Whole-Surah completion verification must bind every cached MP3 to its SHA-256 sidecar'
-    assert 'verifiedCompletions.add(key)' in strong_ready and 'invalidCompletions.add(key)' in strong_ready, 'Strong verification must be the only source of cached whole-Surah complete/invalid state'
-    assert 'return !invalidCompletions.contains(key)&&completionLengths(reciter,surah,ayahs)!=null;' in recitation_downloads_text, 'Bulk inventory may trust only the app completion marker and must honor any corruption already detected this process'
-    assert 'verifiedCompletions.add(key)' not in ayah_ready and 'invalidCompletions.add(key)' in ayah_ready, 'Verifying one ayah must never promote the entire Surah and a failed ayah digest must invalidate its Surah status'
+    assert 'app.recitationWorker.submit' in recitation_service_text
+    assert 'audio.includes(selected)?audio.clip(record,translation):null' in recitation_service_text
+    assert 'pack.find(record.surah, record.number, 0)' in recitation_audio_text, 'Select the exact bundled ayah in both phases'
+    assert 'bundled.bind(next);' in recitation_service_text and 'setDataSource(' not in recitation_service_text
     assert 'commandGeneration!=app.recitationPlaybackGeneration()' in recitation_service_text and 'if(!ownsPlayback(token))return;' in recitation_service_text, 'Stop and Mic must cancel stale reciter commands and decoder callbacks'
-    assert 'markedCompleteState(reciter,readerSurah,' in main_activity_text and 'if(saved!=Boolean.TRUE.equals(button.getTag()))setReaderOfflineBadge(button,saved);' in main_activity_text, 'A stale offline badge must clear during playback refresh'
     assert 'repeatRemaining' not in recitation_service_text and 'boolean continuous=true' not in recitation_service_text, 'Active recitation must not cache repeat/continue settings for the whole playback session'
     assert 'resetRepeat();play();' in recitation_service_text, 'A fresh Play command must start a fresh repeat cycle'
     assert 'private int generation,mediaCommandGeneration;' in recitation_service_text, 'Media-session readiness handoff needs an independent command generation'
@@ -606,48 +567,23 @@ def main():
     assert 'registerReceiver(noisy,noisyFilter,Context.RECEIVER_NOT_EXPORTED)' in recitation_service_text, 'Audio-route receiver must stay private on modern Android'
     assert 'if(noisyReceiverRegistered){unregisterReceiver(noisy);noisyReceiverRegistered=false;}' in recitation_service_text, 'Recitation must release its noisy-route receiver with the Service lifecycle'
     assert 'mode.completed(phase,repeatCompleted,repeatPreference(),continuousPreference(),' in recitation_service_text, 'Read the current playback settings at completion'
-    assert 'case REPEAT:repeatCompleted++;phase=mode.first();play();' in recitation_service_text and 'if(repeatsDone+1<repeat)return After.REPEAT;' in listening_mode_text, 'Each repeat must begin with the first selected phase'
-    assert listening_mode_text.index('if(this==BOTH&&phase==Phase.ARABIC)return After.TRANSLATE;') < listening_mode_text.index('if(repeatsDone+1<repeat)'), 'Complete the Urdu translation before considering repeat or advance'
-    # Both descriptor bounds must come from the same captured record, even if a
-    # newer command changes the service's mutable ayah while the worker runs.
-    for token in ('case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play(true);',
-                  'translation?app.recitationDownloads.obtainUrdu(record.surah):null',
-                  'long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);',
-                  'long length=translation?track.length(record.number,continuous):file.length()-start;',
-                  'offlineClip(voice,translation,record)',
-                  'prepare(token,bundled,null,0,0,null)',
-                  'if(bundled!=null)bundled.bind(next);',
-                  'prepare(token,null,file,start,length,continuous?track:null)',
-                  'next.setDataSource(stream.getFD(),start,length);'):
-        assert token in recitation_service_text, 'Use the bounded translation for the same ayah: '+token
-    assert 'return this==TRANSLATION&&repeat==1&&continuous;' in listening_mode_text and 'continuousTrack.ayahAt(firstInStream,player.getCurrentPosition())' in recitation_service_text, 'Continuous Urdu playback must follow the actual media clock'
-    assert 'case ADVANCE:ayah++;resetRepeat();play(true);' in recitation_service_text and 'if(continuousTrack!=null){stopRecitation();return;}' in recitation_service_text, 'Advance by one ayah with the prefetched clip or stop at the end of the Urdu stream'
-    audio_controls = java_method('audioControls')
-    assert 'if(id.equals(voice))return;' in audio_controls, 'Tapping the already-selected reciter must not restart active playback'
-    restart_listening = java_method('restartListeningMode')
-    assert 'if(app.recitationActive&&!app.recitationPaused)' in restart_listening and 'commandRecitation(RecitationService.RESTART_CURRENT,app.recitationSurah,app.recitationAyah);' in restart_listening, 'Live switches must keep the playing ayah and respect pause'
+    assert 'case REPEAT:repeatCompleted++;phase=mode.first();play();' in recitation_service_text
+    assert listening_mode_text.index('if(this==BOTH&&phase==Phase.ARABIC)return After.TRANSLATE;') < listening_mode_text.index('if(repeat==FOREVER||repeatsDone+1<repeat)'), 'Bilingual repetition must include both phases'
+    for token in ('case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play();',
+                  'case ADVANCE:ayah++;resetRepeat();play();', 'app.timeline=new Timeline(p)',
+                  'ListeningMode.speed(preferences)', 'app.timeline=null'):
+        assert token in recitation_service_text, 'Missing bounded playback behavior: '+token
+    assert 'if(mode==selected())return;' in sheet_text and 'if(app.recitationActive&&!app.recitationPaused)command.accept(RecitationService.RESTART_CURRENT);' in sheet_text
     restart = recitation_start.split('if(RESTART_CURRENT.equals(action)){', 1)[1].split('}else if(PLAY.equals(action))', 1)[0]
     assert 'if(stopped||paused||!app.recitationActive)return;' in restart
-    assert restart.index('syncContinuousPosition();') < restart.index('selectAudio();resetRepeat();play();'), 'Read the audible ayah before changing mode'
-    assert 'if(listening!=ListeningMode.TRANSLATION)restartListeningMode();' in audio_controls and 'restartListeningMode();' in java_method('listeningChoices'), 'Apply live changes to the active audio phases'
-    assert 'String selected=listening.downloadKey(voice);' in audio_controls and 'listeningChoices(page,a,preferences,listening);' in audio_controls, 'The Play sheet and download list must share the selected mode'
+    assert 'selectAudio();resetRepeat();play();' in restart
     recitation_command = main_activity_text.split('private void commandRecitation(', 1)[1].split('private void prepareDeviceVoice(', 1)[0]
-    assert 'if(voiceEnabled())stopVoice(false);' in recitation_command and 'RecitationService.command(this,action,surah,ayah);' in recitation_command, 'Explicit reciter transport must hand microphone ownership back before sending the requested command'
-    assert 'Switching voice or mode restarts the current ayah' in audio_controls, 'Reciter UI must explain the live-switch behavior instead of silently showing stale playback'
-    assert 'recitationControlsStop=iconButton("stop","Stop recitation"' in audio_controls and 'button("Stop playback"' not in audio_controls, 'Recitation transport must use the compact native stop control instead of a redundant text button'
-    recitation_controls_ui = java_method('refreshRecitationControlsUi')
-    assert 'refreshRecitationControlsUi();' in java_method('refreshRecitation') and 'recitationControlsDialog=dialog;' in audio_controls and 'recitationControlsTransport=transport;' in audio_controls, 'Open recitation controls must consume the same live playback state notifications as the reader and mini-player'
-    assert 'boolean canPrevious=surah>1||ayah>1,canNext=surah<114||ayah<content.surah(surah).count;' in recitation_controls_ui, 'Recitation sheet transport must model Quran boundaries from the live playing ayah'
-    assert 'recitationControlsPrevious.setEnabled(canPrevious);recitationControlsPrevious.setAlpha(canPrevious?1f:.42f);' in recitation_controls_ui and 'recitationControlsNext.setEnabled(canNext);recitationControlsNext.setAlpha(canNext?1f:.42f);' in recitation_controls_ui, 'Recitation sheet boundary controls must live-update instead of remaining tappable no-ops'
-    assert 'icon.setType(paused?"play":"pause")' in recitation_controls_ui and 'Glass.PlaybackState state=recitationState(active);' in recitation_controls_ui and 'status.setText(state.label+" · "+location)' in recitation_controls_ui, 'Recitation sheet must live-update pause/resume state and the current ayah'
-    assert audio_controls.index('page.addView(transport)') < audio_controls.index('Choose a reciter for Arabic.'), 'Active playback controls must be reachable before the reciter settings'
-    assert 'page.addView(transport);refreshRecitationControlsUi();' in audio_controls, 'Recitation sheet must bind its original controls'
-    recitation_dismiss = audio_controls.split('if(recitationControlsDialog==dialog){', 1)[1].split('}', 1)[0]
-    for view in ('recitationControlsDialog', 'recitationControlsTransport', 'recitationControlsStatus', 'recitationControlsToggle', 'recitationControlsPrevious', 'recitationControlsNext', 'recitationControlsStop', 'recitationCurrentDownloadStatus', 'recitationCurrentDownloadButton', 'recitationSurahDownloadList', 'recitationDownloadStatus', 'recitationDownloadProgress', 'recitationPauseButton', 'wordAudioDownloadStatus', 'wordAudioDownloadProgress', 'wordAudioPauseButton'):
-        assert view + '=null;' in recitation_dismiss, 'Recitation sheet must clear every bound view reference on dismiss: ' + view
-    assert 'case "stop":c.drawRoundRect(6,6,18,18,1.5f,1.5f,p);break;' in glass_source, 'Stop transport must use the shared icon engine rather than a one-off view'
-    move = recitation_service_text.split('private void move(int delta){', 1)[1].split('private void pause()', 1)[0]
-    assert move.index('syncContinuousPosition();') < move.index('if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}'), 'Manual navigation must step from the audible ayah and start a fresh repeat cycle'
+    assert 'if(voiceEnabled())stopVoice(false);' in recitation_command and 'RecitationService.command(this,action,surah,ayah);' in recitation_command, 'Explicit playback must hand off the microphone'
+    assert 'if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}' in recitation_service_text
+    assert 'recitationControlsDialog.refresh(' in java_method('refreshRecitation') and 'recitationControlsDialog=null;' in recitation_controls
+    assert 'previous.setEnabled(s>1||a>1)' in sheet_text and 'next.setEnabled(s<114||a<app.content.surah(s).count)' in sheet_text
+    assert 'copy.bindToggle(toggle,state);' in sheet_text and 'RecitationService.STOP' in sheet_text
+    assert 'timeline.removeCallbacks(tick)' in sheet_text and 'prefs.unregisterOnSharedPreferenceChangeListener(settings)' in sheet_text
     assert 'Intent home=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)' in recitation_service_text, 'Recitation notification must reuse the existing reader task instead of stacking another MainActivity'
     assert 'if(app!=null&&app.recitationActive)home.putExtra(OPEN_READER,true).putExtra(OPEN_SURAH,surah).putExtra(OPEN_AYAH,ayah);' in recitation_service_text, 'Active recitation notifications must carry the currently playing ayah without misrouting the initial preparing notification'
     assert 'PendingIntent.getActivity(this,10,home,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE)' in recitation_service_text, 'Recitation notification must launch the lifecycle-safe reader intent'
@@ -662,7 +598,9 @@ def main():
     assert 'button.setContentDescription(action);button.setTooltipText(action);button.setSelected(saved);' in main_activity_text, 'Bookmark toggles must update accessibility state immediately'
     assert 'source.setMinimumHeight(dp(this,48));source.setFocusable(true);source.setContentDescription("Quran source · Tanzil Project · Uthmani 1.1 · Open source details");source.setTooltipText("Open source details");' in main_activity_text, 'Reader source action must keep a full touch target and explicit accessibility affordance'
     assert 'chip.setMinimumHeight(dp(this,48));' in main_activity_text and 'chip.setFocusable(true);chip.setClickable(true);' in main_activity_text, 'Compact recall actions must keep the Android 48dp minimum touch target and keyboard/TalkBack focusability'
-    assert 'item.setMinimumHeight(dp(this,48));' in main_activity_text and 'item.setFocusable(true);item.setClickable(true);' in main_activity_text, 'Recitation download rows must keep the Android 48dp minimum touch target and keyboard/TalkBack focusability'
+    reader_method = java_method('reader')
+    assert 'setMinimumHeight(dp(context,48));' in audio_ui_text and 'setFocusable(true);' in audio_ui_text, 'The ayah number needs a focusable 48dp target'
+    assert 'chip.setMinimumHeight(d(48));chip.setFocusable(true);' in sheet_text
     assert 'icon.color=saved?Appearance.readable(appearance.accent,appearance.buttonSurface()):appearance.buttonInk();icon.invalidate();' in main_activity_text, 'Saved bookmark feedback must remain readable in the active appearance'
     assert 'FrameLayout bookmark=(FrameLayout)iconButton("bookmark","Save ayah",()->{});' in reader_method and 'updateBookmarkButton(bookmark,bookmarkIcon,pageBookmarks.contains(a.id));' in reader_method, 'Reader bookmark controls must bind their initial saved state'
     assert 'readerBookmarkButtons.put(a.id,bookmark);' in reader_method and 'boolean saved=learning.toggleBookmark(a.id);updateReaderBookmarkUi(a.id,saved);toast(saved?"Ayah saved":"Bookmark removed");' in reader_method, 'Reader bookmark toggles must repaint the live control without a full reader rebuild'

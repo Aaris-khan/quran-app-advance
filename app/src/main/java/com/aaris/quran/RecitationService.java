@@ -6,8 +6,6 @@ import android.media.*;
 import android.media.session.*;
 import android.os.*;
 import com.aaris.quran.core.Ayah;
-import java.io.File;
-import java.io.FileInputStream;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -21,13 +19,21 @@ public final class RecitationService extends Service {
     static final String OPEN_READER="recitation.open_reader",OPEN_SURAH="recitation.open_surah",OPEN_AYAH="recitation.open_ayah";
     private QuranApp app;private MediaPlayer player;private MediaSession session;private AudioManager audio;private AudioFocusRequest focus;
     private final Handler main=new Handler(Looper.getMainLooper());private Future<?> pending;private int generation,mediaCommandGeneration;private boolean destroyed,resumeAfterTransientFocusLoss,noisyReceiverRegistered;
-    private int surah=1,ayah=1,repeatCompleted;private boolean paused,buffering;private String reciter;
+    private int surah=1,ayah=1,repeatCompleted;private boolean paused,buffering;
     private ListeningMode mode=ListeningMode.ARABIC;
     private ListeningMode.Phase phase=ListeningMode.Phase.ARABIC;
-    private UrduAudio.Track continuousTrack;
-    private int firstInStream;
-    private long playbackGeneration;
     private boolean stopped;
+    private SharedPreferences preferences;
+    private float playbackSpeed=1f;
+    private final SharedPreferences.OnSharedPreferenceChangeListener settingsChanged=(prefs,key)->{
+        if(destroyed||stopped)return;
+        if("repeat".equals(key))repeatCompleted=0;
+        // setPlaybackParams may start a paused MediaPlayer. Defer it until explicit resume.
+        if("speedPercent".equals(key)&&player!=null&&!paused&&!buffering&&ownsPlayback(generation)){
+            applySpeed(player);update();
+        }
+    };
+    private long playbackGeneration;
     private final BroadcastReceiver noisy=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())){
@@ -67,7 +73,9 @@ public final class RecitationService extends Service {
         IntentFilter noisyFilter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(noisy,noisyFilter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(noisy,noisyFilter);
         noisyReceiverRegistered=true;
-        reciter=getSharedPreferences("recitation",0).getString("reciter",RecitationDownloads.IDS[0]);startForeground(42,notification("Preparing recitation"));
+        preferences=getSharedPreferences("recitation",0);
+        preferences.registerOnSharedPreferenceChangeListener(settingsChanged);
+        startForeground(42,notification("Preparing recitation"));
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null){stopRecitation();return START_NOT_STICKY;}
@@ -95,7 +103,6 @@ public final class RecitationService extends Service {
                 // The playback clock may have crossed a boundary since the last UI update.
                 // A queued settings change must never revive a paused or finished session.
                 if(stopped||paused||!app.recitationActive)return;
-                syncContinuousPosition();
                 app.prepareExplicitRecitationPlayback();
                 selectAudio();resetRepeat();play();
             }else if(PLAY.equals(action)){
@@ -127,107 +134,51 @@ public final class RecitationService extends Service {
         return !destroyed&&token==generation&&playbackGeneration==app.recitationPlaybackGeneration();
     }
     private void selectAudio(){
-        SharedPreferences prefs=getSharedPreferences("recitation",0);
-        reciter=RecitationDownloads.valid(prefs.getString("reciter",RecitationDownloads.IDS[0]));
-        mode=ListeningMode.from(prefs.getString("listeningMode",""));
+        mode=ListeningMode.from(preferences.getString("listeningMode",""));
     }
-    private Future<?> prefetch;
-    private void cancelTransfers(){
-        if(prefetch!=null){prefetch.cancel(true);prefetch=null;}
+    private void cancelPending(){
         if(pending!=null){pending.cancel(true);pending=null;}
-        app.recitationDownloads.cancelPlaybackFetch();
     }
     private ListeningMode.After afterClip(){
         return mode.completed(phase,repeatCompleted,repeatPreference(),continuousPreference(),
                 ayah==app.content.surah(surah).count);
     }
-    private void preloadNextClip(){
-        // Urdu-only playback already owns the whole Surah. Let the repeat/continuous
-        // policy decide whether this clip will actually lead to a new recording.
-        if(mode==ListeningMode.TRANSLATION)return;
-        ListeningMode.After next=afterClip();
-        if(next!=ListeningMode.After.TRANSLATE&&next!=ListeningMode.After.ADVANCE)return;
-        boolean translation=next==ListeningMode.After.TRANSLATE;
-        int chapter=surah,verse=ayah+1;
-        String voice=reciter;
-        String key=translation?ListeningMode.TRANSLATION.downloadKey(voice):voice;
-        if(app.recitationDownloads.markedCompleteState(key,chapter,app.content.surah(chapter).count)>0)return;
-        // The same worker handles playback and its one pending successor. An automatic
-        // handover queues behind the transfer and reuses the verified file.
-        try{
-            prefetch=app.recitationWorker.submit(()->{
-                try{
-                    if(translation)app.recitationDownloads.obtainUrdu(chapter);
-                    else{
-                        Ayah upcoming=app.content.ayah("Q:"+chapter+":"+verse);
-                        if(upcoming!=null)app.recitationDownloads.obtain(voice,upcoming);
-                    }
-                }catch(Exception ignored){/* The foreground request retries and reports errors. */}
-            });
-        }catch(RejectedExecutionException ignored){/* Playback can still request the track. */}
-    }
-    private void play(){play(false);}
-    private void play(boolean continuePrefetch){
+    private void play(){
         stopped=false;
         resumeAfterTransientFocusLoss=false;
         int token=++generation;
         playbackGeneration=app.recitationPlaybackGeneration();
-        if(!continuePrefetch)cancelTransfers();
+        cancelPending();
         releasePlayer();
         paused=false;buffering=true;app.recitationActive=true;
         if(app.audio!=null)app.audio.stop();
         Ayah record=app.content.ayah("Q:"+surah+":"+ayah);
         if(record==null){stopRecitation();return;}
         update();
-        String voice=reciter;
         boolean translation=phase==ListeningMode.Phase.TRANSLATION;
-        boolean continuous=mode.uninterrupted(repeatPreference(),continuousPreference());
-        pending=null;
+        ListeningMode selected=mode;
         try{
             pending=app.recitationWorker.submit(()->{
-                try{
-                    OfflineOpus.Clip bundled=app.recitationDownloads.offlineClip(voice,translation,record);
-                    if(bundled!=null){
-                        main.post(()->prepare(token,bundled,null,0,0,null));
-                        return;
-                    }
-                    UrduAudio.Track track=translation?app.recitationDownloads.obtainUrdu(record.surah):null;
-                    File source=translation?track.file:app.recitationDownloads.obtain(voice,record);
-                    File file=translation?source:ReviewedRecitation.playback(source,app.recitationDownloads,app.content,voice,record);
-                    long start=translation?track.start(record.number):RecitationDownloads.recitationStart(voice,record,file);
-                    long length=translation?track.length(record.number,continuous):file.length()-start;
-                    main.post(()->prepare(token,null,file,start,length,continuous?track:null));
-                }catch(Exception e){
-                    main.post(()->{if(ownsPlayback(token))fail(translation?
-                            "Urdu audio unavailable. Check storage or retry the Surah download.":
-                            app.recitationDownloads.included("ar.alafasy")&&!"ar.alafasy".equals(voice)?
-                            "This reciter is unavailable. Choose Alafasy to listen offline.":
-                            "Recitation unavailable. Check your connection or download the reciter’s audio.");});
-                }
+                RecitationAudio audio=app.recitationAudio;
+                OfflineOpus.Clip clip=audio!=null&&audio.includes(selected)?audio.clip(record,translation):null;
+                main.post(()->prepare(token,clip));
             });
         }catch(RejectedExecutionException rejected){fail("Audio could not start");}
     }
-    private void prepare(int token,OfflineOpus.Clip bundled,File file,long start,long length,UrduAudio.Track streamTrack){
+    private void prepare(int token,OfflineOpus.Clip bundled){
         if(!ownsPlayback(token))return;
+        pending=null;
+        if(bundled==null){fail("Offline audio is missing or damaged. Reinstall the full app.");return;}
         try{
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){fail("Audio focus unavailable");return;}
             MediaPlayer next=new MediaPlayer();player=next;
             next.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            if(bundled!=null)bundled.bind(next);
-            else if(phase==ListeningMode.Phase.ARABIC&&start==0)next.setDataSource(file.getAbsolutePath());
-            else{
-                // Android duplicates the descriptor. A precise byte limit protects the next ayah
-                // even if the main thread is busy or the device is asleep.
-                try(FileInputStream stream=new FileInputStream(file)){
-                    next.setDataSource(stream.getFD(),start,length);
-                }
-                if(streamTrack!=null){continuousTrack=streamTrack;firstInStream=ayah;}
-            }
+            bundled.bind(next);
             next.setOnPreparedListener(p->{
                 if(!ownsPlayback(token)||player!=p)return;
                 try{p.start();}catch(RuntimeException failure){fail("Audio could not play");return;}
-                buffering=false;paused=false;update();startTracking();preloadNextClip();
+                app.timeline=new Timeline(p);applySpeed(p);buffering=false;paused=false;update();
             });
             next.setOnErrorListener((p,what,extra)->{
                 if(ownsPlayback(token)&&player==p)fail("Audio could not play");
@@ -235,45 +186,43 @@ public final class RecitationService extends Service {
             });
             next.setOnCompletionListener(p->{
                 if(!ownsPlayback(token)||player!=p||paused)return;
-                if(continuousTrack!=null){stopRecitation();return;}
                 switch(afterClip()){
-                    case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play(true);break;
+                    case TRANSLATE:phase=ListeningMode.Phase.TRANSLATION;play();break;
                     case REPEAT:repeatCompleted++;phase=mode.first();play();break;
-                    case ADVANCE:ayah++;resetRepeat();play(true);break;
+                    case ADVANCE:ayah++;resetRepeat();play();break;
                     default:stopRecitation();
                 }
             });
             next.prepareAsync();
         }catch(Exception e){fail("Audio could not play");}
     }
-    private final Runnable trackPosition=new Runnable(){
-        @Override public void run(){
-            if(continuousTrack==null||player==null||paused||buffering||!ownsPlayback(generation))return;
-            if(syncContinuousPosition())update();
-            main.postDelayed(this,100);
+    /** Identity changes at each clip boundary so an in-flight drag cannot seek the next ayah. */
+    static final class Timeline {
+        private final MediaPlayer source;
+        Timeline(MediaPlayer source){this.source=source;}
+        int duration(){try{return source.getDuration();}catch(IllegalStateException ended){return 0;}}
+        int elapsed(){try{return source.getCurrentPosition();}catch(IllegalStateException ended){return 0;}}
+        void seek(int ms){
+            try{source.seekTo(ms,MediaPlayer.SEEK_CLOSEST);}
+            catch(IllegalStateException ended){/* The service already moved on. */}
         }
-    };
-    // A transport tap can arrive just after a cue and before the next display tick.
-    private boolean syncContinuousPosition(){
-        return ownsPlayback(generation)&&readContinuousPosition();
     }
-    private boolean readContinuousPosition(){
-        if(continuousTrack==null||player==null||paused||buffering)return false;
-        int current;
-        try{current=continuousTrack.ayahAt(firstInStream,player.getCurrentPosition());}
-        catch(IllegalStateException ended){return false;}
-        if(current<=ayah)return false;
-        ayah=current;
-        return true;
+
+    private void applySpeed(MediaPlayer current){
+        float requested=ListeningMode.speed(preferences)/100f;
+        if(requested==playbackSpeed)return;
+        try{
+            current.setPlaybackParams(new PlaybackParams().allowDefaults().setSpeed(requested));
+            playbackSpeed=requested;
+        }catch(IllegalArgumentException|IllegalStateException unsupported){
+            preferences.edit().putInt("speedPercent",Math.round(playbackSpeed*100)).apply();
+            android.widget.Toast.makeText(this,"This playback speed is unavailable",android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
-    private void startTracking(){
-        main.removeCallbacks(trackPosition);
-        if(continuousTrack!=null)main.post(trackPosition);
-    }
-    private int repeatPreference(){return Math.max(1,Math.min(5,getSharedPreferences("recitation",0).getInt("repeat",1)));}
-    private boolean continuousPreference(){return getSharedPreferences("recitation",0).getBoolean("continuous",true);}
+    private int repeatPreference(){return ListeningMode.repeats(preferences);}
+    private boolean continuousPreference(){return preferences.getBoolean("continuous",true);}
     private void resetRepeat(){repeatCompleted=0;phase=mode.first();}
-    private String label(){String name=app!=null&&app.content!=null?app.content.surah(surah).name:"Surah "+surah;return (phase==ListeningMode.Phase.TRANSLATION?"Urdu translation":RecitationDownloads.NAMES[RecitationDownloads.index(reciter)])+" · "+name+" · "+surah+":"+ayah;}
+    private String label(){String name=app!=null&&app.content!=null?app.content.surah(surah).name:"Surah "+surah;return (phase==ListeningMode.Phase.TRANSLATION?"Urdu translation":RecitationAudio.NAME)+" · "+name+" · "+surah+":"+ayah;}
     private boolean step(int delta){
         if(app.content==null||delta==0)return false;
         if(delta>0){
@@ -287,9 +236,7 @@ public final class RecitationService extends Service {
         return false;
     }
     private void move(int delta){
-        boolean advanced=syncContinuousPosition();
         if(step(delta)){app.prepareExplicitRecitationPlayback();selectAudio();resetRepeat();play();}
-        else if(advanced)update();
     }
     private void pause(){
         if(stopped||destroyed)return;
@@ -300,33 +247,28 @@ public final class RecitationService extends Service {
         pausePlayback(true);
     }
     private void pausePlayback(boolean releaseFocus){
-        main.removeCallbacks(trackPosition);
-        cancelTransfers();
+        cancelPending();
         boolean retained=false;
         if(player!=null)try{
             if(player.isPlaying()){player.pause();retained=true;}
         }catch(IllegalStateException ended){/* Release a decoder that cannot pause. */}
-        // Mic has already cancelled queued Play callbacks. Take one synchronous
-        // snapshot of the attached decoder at rest before publishing PAUSED.
-        readContinuousPosition();
         if(!retained){generation++;releasePlayer();}
         buffering=false;paused=true;update();if(releaseFocus)abandonFocus();
     }
     private void resume(){
-        // Headsets can repeat Play while a clip is still being fetched
+        // Headsets can repeat Play while a clip is still being resolved
         // or prepared. Only its accepted onPrepared may publish PLAYING.
         if(app.recitationActive&&!paused&&playbackGeneration==app.recitationPlaybackGeneration())return;
         resumeAfterTransientFocusLoss=false;
         playbackGeneration=app.recitationPlaybackGeneration();
-        ListeningMode previousMode=mode;String previousVoice=reciter;
+        ListeningMode previousMode=mode;
         selectAudio();
-        if(mode!=previousMode||(mode!=ListeningMode.TRANSLATION&&!reciter.equals(previousVoice))
-                ||continuousTrack!=null&&!mode.uninterrupted(repeatPreference(),continuousPreference())){
+        if(mode!=previousMode){
             resetRepeat();play();return;
         }
         if(player!=null)try{
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){buffering=false;paused=true;update();return;}
-            buffering=false;player.start();paused=false;update();startTracking();preloadNextClip();return;
+            buffering=false;player.start();applySpeed(player);paused=false;update();return;
         }catch(IllegalStateException ignored){}
         play();
     }
@@ -339,7 +281,7 @@ public final class RecitationService extends Service {
         app.main.post(app.recitationChanged);
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,message).build());
         int state=buffering?PlaybackState.STATE_BUFFERING:paused?PlaybackState.STATE_PAUSED:PlaybackState.STATE_PLAYING;
-        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==PlaybackState.STATE_PLAYING?1:0).build());getSystemService(NotificationManager.class).notify(42,notification(message));}
+        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_STOP|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==PlaybackState.STATE_PLAYING?playbackSpeed:0).build());getSystemService(NotificationManager.class).notify(42,notification(message));}
     private PendingIntent action(String action,int request){
         Intent intent=new Intent(this,RecitationService.class).setAction(action)
             .putExtra(PLAYBACK_GENERATION,app.recitationPlaybackGeneration());
@@ -367,7 +309,7 @@ public final class RecitationService extends Service {
         // so an already queued prepared/focus callback cannot play during that interval.
         stopped=true;
         generation++;mediaCommandGeneration++;resumeAfterTransientFocusLoss=false;
-        cancelTransfers();
+        cancelPending();
         releasePlayer();abandonFocus();buffering=false;paused=true;
         clearPlaybackUi();
         stopSelf();
@@ -379,7 +321,7 @@ public final class RecitationService extends Service {
     }
     private void fail(String message){android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();stopRecitation();}
     private void abandonFocus(){if(audio!=null&&focus!=null)try{audio.abandonAudioFocusRequest(focus);}catch(RuntimeException ignored){}}
-    private void releasePlayer(){main.removeCallbacks(trackPosition);continuousTrack=null;MediaPlayer old=player;player=null;if(old!=null)try{old.release();}catch(RuntimeException ignored){}}
-    @Override public void onDestroy(){destroyed=true;generation++;mediaCommandGeneration++;buffering=false;cancelTransfers();main.removeCallbacksAndMessages(null);if(noisyReceiverRegistered){unregisterReceiver(noisy);noisyReceiverRegistered=false;}releasePlayer();abandonFocus();if(session!=null){session.setActive(false);session.release();}clearPlaybackUi();super.onDestroy();}
+    private void releasePlayer(){app.timeline=null;playbackSpeed=1f;MediaPlayer old=player;player=null;if(old!=null)try{old.release();}catch(RuntimeException ignored){}}
+    @Override public void onDestroy(){destroyed=true;preferences.unregisterOnSharedPreferenceChangeListener(settingsChanged);generation++;mediaCommandGeneration++;buffering=false;cancelPending();main.removeCallbacksAndMessages(null);if(noisyReceiverRegistered){unregisterReceiver(noisy);noisyReceiverRegistered=false;}releasePlayer();abandonFocus();if(session!=null){session.setActive(false);session.release();}clearPlaybackUi();super.onDestroy();}
     @Override public IBinder onBind(Intent intent){return null;}
 }

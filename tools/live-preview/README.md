@@ -100,9 +100,11 @@ Native layout regressions (run with the watcher stopped; no display required):
 python3 tools/live_preview.py --check-layout
 ```
 
-Three actual-app tests exercise cold opening, search/reader navigation, navigation
-visibility, and the microphone/status dock at 200% text size in a 320 dp RTL
-viewport. They use native Canvas rendering with frame advancement and write PNG
+The tests exercise cold opening, search and reader navigation, the inline
+microphone, and playback at 320 and 360 dp including 200% text and RTL layout.
+The Yusuf 12:4 case drives RecitationService with a controlled Android media
+clock and checks both windows, including the pinned start action for 12:5.
+The screenshots draw the reader and the bottom dialog with its own dim amount. They use native Canvas rendering with frame advancement and write PNG
 snapshots into the printed generation directory. They do not simulate a speech
 provider or validate microphone hardware.
 

@@ -34,9 +34,10 @@ public final class QuranApp extends Application {
     // Metadata and exact references must remain available while either full-text index is busy.
     final ExecutorService searchDetailsWorker=worker("search-details");
     final ExecutorService recitationWorker=worker("recitation");
-    final ExecutorService recitationStatusWorker=worker("recitation-status");
+
     final ExecutorService readerWorker=worker("reader-prefetch");
-    volatile RecitationDownloads recitationDownloads;
+    volatile RecitationAudio recitationAudio;
+    RecitationService.Timeline timeline; // Main thread only, while a clip is prepared.
     volatile boolean recitationActive,recitationPaused,recitationBuffering,recitationTranslation;
     volatile int recitationSurah=1,recitationAyah=1;
     volatile String recitationLabel="";
@@ -52,7 +53,7 @@ public final class QuranApp extends Application {
     Runnable researchPdfChanged,preparedExportChanged,restoreImportChanged;
     final ExecutorService audioWorker=worker("audio");
     final ExecutorService audioStatusWorker=worker("audio-status");
-    final ExecutorService recitationDownloadWorker=worker("recitation-download");
+
     final Handler main=new Handler(Looper.getMainLooper());
     final AtomicBoolean researchPdfBusy=new AtomicBoolean(false);
     final AtomicBoolean exportPrepareBusy=new AtomicBoolean(false);
@@ -177,12 +178,11 @@ public final class QuranApp extends Application {
     @Override public void onCreate(){
         super.onCreate();
         Glass.apply(Appearance.load(this));
-        // Once after upgrading, expose the new modes in the existing first-listen picker.
+        // Mode, repeats and continuous playback carry over independently of the retired voice picker.
         android.content.SharedPreferences listening=getSharedPreferences("recitation",0);
-        if(!listening.contains("listeningMode"))listening.edit().putString("listeningMode","ARABIC").putBoolean("chosen",false).apply();
-        recitationDownloads=new RecitationDownloads(this);
-        recitationDownloadWorker.execute(recitationDownloads::cleanupLegacyCache);
-        recitationDownloadWorker.execute(this::cleanupLegacyBukhariDownloads);
+        if(listening.contains("reciter")||listening.contains("chosen"))
+            listening.edit().remove("reciter").remove("chosen").apply();
+        audioStatusWorker.execute(this::cleanupLegacyBukhariDownloads);
         AmbientSettings.processStarted(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks(){
             public void onActivityStarted(Activity a){startedActivities++;visibility();}
@@ -196,7 +196,7 @@ public final class QuranApp extends Application {
         });
         exports=new ExportStaging(new File(getFilesDir(),"export-staging"));io.execute(()->{
             try{
-                recitationDownloads.openBundledAudio(getAssets());
+                recitationAudio=new RecitationAudio(getAssets());
                 content=new ContentStore(this);learning=new LearningStore(this);learning.getWritableDatabase();
                 try{translations=new TranslationStore(this);}catch(Exception e){translationError=e.getMessage();}
                 try{

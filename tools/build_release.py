@@ -205,7 +205,7 @@ def main():
         with zipfile.ZipFile(signed) as z:
             required = ['AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/quran.sqlite', 'assets/fonts/AmiriQuran.ttf']
             audio_metadata = ['quran-audio-word-catalog.json', 'urdu-audio.json']
-            audio_metadata += [f'ayah-audio/{voice}.idx' for voice in ('ar.alafasy', 'ar.husary', 'ar.minshawi')]
+            audio_metadata.append('ayah-audio/ar.alafasy.idx')
             for filename in audio_metadata:
                 if z.read('assets/' + filename) != (assets / filename).read_bytes():
                     raise SystemExit('APK audio metadata mismatch for ' + filename)

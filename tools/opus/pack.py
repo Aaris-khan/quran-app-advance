@@ -145,7 +145,7 @@ def arabic(cache, writer):
                 ordinal += 1
                 data = z.read(f"{ordinal:04}.mp3")
                 require(len(data) == length and sha(data) == digest.hex(), f"Alafasy {s}:{a}")
-                # Match RecitationDownloads.recitationStart. The locked master repeats 37:151.
+                # The locked master repeats 37:151. Apply the reviewed cut before encoding.
                 if (s, a) == (37, 152):
                     require(sha(data) == "64e7499e7977a274137f5a6c494f540a1096bd8d6468d2d546ab5f96ac124e77",
                             "Unreviewed 37:152")

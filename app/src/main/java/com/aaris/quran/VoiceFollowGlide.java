@@ -35,7 +35,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     private boolean readingQuran;
     private View card;
     private TextView text;
-    private int offset = -1, wordIndex = -1, bottomOcclusionPx;
+    private int offset = -1, wordIndex = -1;
     private boolean enabled, posted, applyingScroll, disposed, originalKeepScreenOn;
     private boolean observing, revealTarget, waitingForLayout;
     private int openingTop = Integer.MIN_VALUE;
@@ -65,14 +65,6 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
             scroll.setKeepScreenOn(originalKeepScreenOn);
             clearTarget();
         }
-    }
-
-    /** Height obscured by the mic/navigation, measured upward from the scroll viewport bottom. */
-    void setBottomOcclusionPx(int pixels) {
-        int next = Math.max(0, pixels);
-        if (bottomOcclusionPx == next) return;
-        bottomOcclusionPx = next;
-        schedule();
     }
 
     /** A trailing spacer this tall allows even the final source line to reach the anchor. */
@@ -325,7 +317,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     }
 
     private float readableHeight() {
-        return VoiceGlideMotion.readableHeight(scroll.getHeight(), scroll.getPaddingTop(), scroll.getPaddingBottom(), bottomOcclusionPx);
+        return VoiceGlideMotion.readableHeight(scroll.getHeight(), scroll.getPaddingTop(), scroll.getPaddingBottom(), 0);
     }
 
     private int lineReveal() {
@@ -333,7 +325,7 @@ final class VoiceFollowGlide implements Choreographer.FrameCallback, View.OnAtta
     }
 
     private float opticalTarget() {
-        return VoiceGlideMotion.opticalAnchor(scroll.getHeight(), scroll.getPaddingTop(), scroll.getPaddingBottom(), bottomOcclusionPx);
+        return VoiceGlideMotion.opticalAnchor(scroll.getHeight(), scroll.getPaddingTop(), scroll.getPaddingBottom(), 0);
     }
 
     private double distanceToAnchor() {

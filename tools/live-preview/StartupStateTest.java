@@ -7,6 +7,7 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Looper;
+import android.view.View;
 import android.widget.EditText;
 import com.aaris.quran.core.ReadingPosition;
 import com.aaris.quran.core.UnifiedQuery;
@@ -96,6 +97,24 @@ public final class StartupStateTest {
             query.setText("1:1");
             Bundle current=new Bundle();host.pause().saveInstanceState(current).stop();
             assertEquals("Later saves must use the user's new query, not the startup snapshot","1:1",current.getString("query"));
+        }
+    }
+
+    @Test public void restoringSearchShowsTheLocalizedPausedPlayerWithoutOpeningAReader()throws Exception{
+        Bundle saved=new Bundle();
+        saved.putBoolean("search_open",true);
+        app.recitationActive=true;app.recitationPaused=true;
+        app.recitationSurah=12;app.recitationAyah=4;
+        try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
+            host.create(saved).start().resume().visible();MainActivity activity=host.get();
+            sourceReady.countDown();
+            await(()->ready(activity)&&hasSearchField(activity),30);
+            View info=(View)field(activity,"recitationBannerInfo");
+            assertTrue(info.isShown());
+            assertTrue(info.getContentDescription().toString().contains("12:4"));
+            assertEquals("तिलावत जारी रखें",((View)field(activity,"recitationBannerToggle")).getContentDescription());
+            assertTrue(app.recitationPaused);
+            assertNull(Shadows.shadowOf(app).getNextStartedService());
         }
     }
 

@@ -130,7 +130,7 @@ public final class ReaderFollowTest {
             ViewGroup opening = (ViewGroup)card.getChildAt(card.indexOfChild(active)+1);
             TextView text = (TextView)opening.getChildAt(1);
             assertEquals(app.content.ayah("Q:2:1").arabic, text.getText().toString());
-            assertTrue(windowY(text)+text.getHeight() <= windowY((View)field(activity,"voiceDock")));
+            assertTrue(windowY(text)+text.getHeight() <= readerBottom(activity));
             invoke(activity,"stopVoice");pump(90);
             assertEquals(children,card.getChildCount());
         }
@@ -211,14 +211,14 @@ public final class ReaderFollowTest {
                     heard.getLayout().getText().toString().contains(total+"/"+total));
         }
         ScrollView scroll=(ScrollView)field(activity,"readerScroll");
-        assertTrue("Live Arabic cannot paint behind the microphone",scroll.getClipToPadding());
-        assertTrue(windowY(scroll)+scroll.getHeight()-scroll.getPaddingBottom()<=windowY(mic));
+        assertTrue("The toolbar mic and its feedback must end before the text viewport",
+                windowY(mic)+mic.getHeight()<=windowY(scroll));
         assertTrue(windowY(active)+active.voiceLineCenterY()>windowY(scroll));
         assertTrue(windowY(excerpt)>windowY(active)+active.voiceLineCenterY());
-        assertTrue("The next Arabic line fits before the microphone",
-                windowY(excerpt)+excerpt.getTotalPaddingTop()+excerpt.getLayout().getLineBottom(0)<=windowY(mic));
-        assertTrue("The bottom of the upcoming Arabic clears the microphone",
-                windowY(excerpt)+excerpt.getHeight()<=windowY(mic));
+        assertTrue("The next Arabic line fits inside the reader",
+                windowY(excerpt)+excerpt.getTotalPaddingTop()+excerpt.getLayout().getLineBottom(0)<=readerBottom(activity));
+        assertTrue("The bottom of the upcoming Arabic fits inside the reader",
+                windowY(excerpt)+excerpt.getHeight()<=readerBottom(activity));
         if (ayah == 282 && scroll.getHeight() >= 700 && scroll.getWidth() >= 400)
             assertTrue("Use the spare viewport for upcoming Arabic", excerpt.getMaxLines() >= 3);
         VoiceDockLayoutTest.snapshot(activity,"live-opening-2-"+ayah+"-"+scroll.getWidth()+".png");
@@ -237,7 +237,7 @@ public final class ReaderFollowTest {
             pump(60);
             QuranText arrived = verse(activity,nextId);
             assertTrue("Skip the translation before settling the incoming line",
-                    windowY(arrived) + arrived.voiceLineCenterY() < windowY(mic));
+                    windowY(arrived) + arrived.voiceLineCenterY() < readerBottom(activity));
             pump(440);
             assertEquals(nextId,field(activity,"voiceAnchorId"));
             assertTrue("The word counter switches with the actual highlight",
@@ -245,7 +245,7 @@ public final class ReaderFollowTest {
             assertEquals(count,card.getChildCount());
             QuranText confirmed=verse(activity,nextId);
             float y=windowY(confirmed)+confirmed.voiceLineCenterY();
-            assertTrue("The real line takes over the preview without overshoot",y>=windowY(scroll)&&y<windowY(mic));
+            assertTrue("The real line takes over the preview without overshoot",y>=windowY(scroll)&&y<readerBottom(activity));
         }
         invoke(activity,"stopVoice");pump(100);
         assertEquals(count,card.getChildCount());
@@ -323,7 +323,7 @@ public final class ReaderFollowTest {
             ViewGroup band=(ViewGroup)card.getChildAt(card.indexOfChild(active)+1);
             TextView preview=(TextView)band.getChildAt(1);
             assertEquals(3,preview.getMaxLines());
-            assertTrue(windowY(preview)+preview.getHeight()<=windowY((View)field(activity,"voiceDock")));
+            assertTrue(windowY(preview)+preview.getHeight()<=readerBottom(activity));
             assertTrue(windowY(active)+active.voiceLineCenterY()>windowY((View)field(activity,"readerScroll")));
             assertNull("No speech has been accepted for the next ayah",field(activity,"pendingVoiceTarget"));
             assertEquals(-1,field(next,"voiceStart"));
@@ -632,8 +632,8 @@ public final class ReaderFollowTest {
             assertTrue("The newest line comes into view without a long chase",
                     Math.abs((Double)result(glide,"distanceToAnchor"))<scroll.getHeight()*.4);
             pump(12000);assertSettled(glide);
-            assertTrue("The active original word is visibly above the microphone",wordWindowY(text,active.start)>windowY(scroll)
-                &&wordWindowY(text,active.start)<windowY((View)field(activity,"voiceDock")));
+            assertTrue("The active original word is visible inside the reader",wordWindowY(text,active.start)>windowY(scroll)
+                &&wordWindowY(text,active.start)<readerBottom(activity));
             assertEquals(original,text.getText().toString());assertArrayEquals("Voice paint does not rewrap the source",lines,lineStarts(text.getLayout()));
 
             touch(scroll,MotionEvent.ACTION_DOWN);scroll.scrollBy(0,-140);touch(scroll,MotionEvent.ACTION_UP);pump(30);
@@ -807,6 +807,10 @@ public final class ReaderFollowTest {
     private static VoiceFollowGlide glide(MainActivity activity) throws Exception {return (VoiceFollowGlide)field(activity,"readerGlide");}
     private static QuranText verse(MainActivity activity,String id) throws Exception {return (QuranText)((Map<?,?>)field(activity,"readerVerses")).get(id);}
     private static void assertSettled(VoiceFollowGlide glide) throws Exception {assertTrue("Active line/card reaches its optical anchor",Math.abs((Double)result(glide,"distanceToAnchor"))<=3);}
+    private static int readerBottom(MainActivity activity)throws Exception{
+        ScrollView viewport=(ScrollView)field(activity,"readerScroll");
+        return windowY(viewport)+viewport.getHeight()-viewport.getPaddingBottom();
+    }
     private static int windowY(View view){int[] at=new int[2];view.getLocationInWindow(at);return at[1];}
     private static float wordWindowY(QuranText view,int sourceOffset){Layout layout=view.getLayout();int line=layout.getLineForOffset(view.utf16OffsetForCodePoint(sourceOffset));
         return windowY(view)+view.getTotalPaddingTop()-view.getScrollY()+(layout.getLineTop(line)+layout.getLineBottom(line))/2f;}

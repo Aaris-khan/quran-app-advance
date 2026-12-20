@@ -26,7 +26,7 @@ final class OfflineOpus {
         try {
             return new OfflineOpus(assets, "voice/" + name, expected);
         } catch (FileNotFoundException missing) {
-            return null; // Existing lightweight packages can still use the legacy downloader.
+            return null; // The owning feature decides how to present a missing install-time pack.
         } catch (IOException | RuntimeException e) {
             Log.w("OfflineOpus", "Cannot use local pack " + name, e);
             return null;

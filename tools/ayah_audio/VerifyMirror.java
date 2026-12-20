@@ -58,6 +58,7 @@ public final class VerifyMirror {
     }
 
     public static void main(String[] args) throws Exception {
+        require(args.length == 1 && "ar.alafasy".equals(args[0]), "Expected ar.alafasy");
         String voice = args[0];
         AyahArchive catalog = new AyahArchive(name -> Files.newInputStream(ASSETS.resolve(name)));
         String prefix = AyahArchive.url(voice, 1).replace("001.zip", "");

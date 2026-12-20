@@ -178,10 +178,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
-            assertTrue(folder.isDirectory()||folder.mkdirs());
-            File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
-            Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+            AudioLifecycleTest.installVoices(app);
             ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
             try{
                 RecitationService.command(activity,RecitationService.PLAY,1,1);
@@ -209,10 +206,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
-            assertTrue(folder.isDirectory()||folder.mkdirs());
-            File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
-            Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+            AudioLifecycleTest.installVoices(app);
             ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
             try{
                 RecitationService service=serviceHost.get();
@@ -252,10 +246,7 @@ public final class VoiceDispatchTest {
         try(ActivityController<MainActivity> host=Robolectric.buildActivity(MainActivity.class)){
             host.create().start().resume().visible();pump(30);MainActivity activity=host.get();
             ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-            File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
-            assertTrue(folder.isDirectory()||folder.mkdirs());
-            File audio=new File(folder,"1.mp3");Files.write(audio.toPath(),new byte[1024]);
-            Files.writeString(new File(folder,"1.sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
+            AudioLifecycleTest.installVoices(app);
             ServiceController<RecitationService> serviceHost=Robolectric.buildService(RecitationService.class).create();
             try{
                 RecitationService service=serviceHost.get();
@@ -455,12 +446,7 @@ public final class VoiceDispatchTest {
 
     private void installPlaybackFixtures(int... ayahs)throws Exception{
         ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(60_000,-1));
-        File folder=new File(app.getFilesDir(),"recitations-v2-coordinate/"+RecitationDownloads.IDS[0]+"/1");
-        assertTrue(folder.isDirectory()||folder.mkdirs());
-        for(int ayah:ayahs){
-            File audio=new File(folder,ayah+".mp3");Files.write(audio.toPath(),new byte[1024]);
-            Files.writeString(new File(folder,ayah+".sha256").toPath(),ContentStore.hash(audio),StandardCharsets.UTF_8);
-        }
+        AudioLifecycleTest.installVoices(app);
     }
     private MediaPlayer playSavedRecitation(MainActivity activity,RecitationService service,int ayah)throws Exception{
         RecitationService.command(activity,RecitationService.PLAY,1,ayah);
